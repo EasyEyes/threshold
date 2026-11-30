@@ -28,9 +28,23 @@ describe("RSVP spoken finish phrases", () => {
     );
     expect(stripRsvpSpeechFinishPhrase("know", "en").finished).toBe(false);
   });
+  it("removes consecutive trailing commands without removing earlier speech", () => {
+    expect(
+      stripRsvpSpeechFinishPhrase(
+        "don't know cat dog I don't know. I do not know. Dunno.",
+        "en-US",
+      ),
+    ).toEqual({ text: "don't know cat dog", finished: true });
+    expect(
+      stripRsvpSpeechFinishPhrase("I don't know, don't know", "en"),
+    ).toEqual({ text: "", finished: true });
+  });
   it("supports custom localized phrases and disabling the command", () => {
     expect(
       stripRsvpSpeechFinishPhrase("کتاب نمی‌دانم", "fa", "نمی‌دانم"),
+    ).toEqual({ text: "کتاب", finished: true });
+    expect(
+      stripRsvpSpeechFinishPhrase("کتاب نمی‌دانم نمی‌دانم", "fa", "نمی‌دانم"),
     ).toEqual({ text: "کتاب", finished: true });
     expect(
       stripRsvpSpeechFinishPhrase("cat don't know", "en", "").finished,

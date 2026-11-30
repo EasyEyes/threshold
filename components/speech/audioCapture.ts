@@ -99,6 +99,7 @@ export class PcmMicrophoneCapture {
   private pendingSamples: number[] = [];
   private frameSource?: MicrophoneAudioFrameSource;
   private initializePromise?: Promise<void>;
+  private draining = false;
   private inputStarted = false;
   private active = false;
   private closed = false;
@@ -141,6 +142,7 @@ export class PcmMicrophoneCapture {
 
   /** Starts local audio input without emitting PCM chunks until start(). */
   startInput(): void {
+    this.assertNotDraining();
     if (this.closed || !this.frameSource) {
       throw new MicrophoneError(
         this.closed ? "sessionClosed" : "invalidConfiguration",
@@ -153,6 +155,7 @@ export class PcmMicrophoneCapture {
   }
 
   start(): void {
+    this.assertNotDraining();
     if (this.closed || !this.frameSource) {
       throw new MicrophoneError(
         this.closed ? "sessionClosed" : "invalidConfiguration",
@@ -173,6 +176,32 @@ export class PcmMicrophoneCapture {
     if (!this.active) return;
     this.active = false;
     this.emitPending(true);
+  }
+
+  /** Keeps accepting queued frames until the worklet acknowledges the stop. */
+  async stopAndDrain(): Promise<void> {
+    this.assertNotDraining();
+    const source = this.frameSource;
+    if (!this.active || !this.inputStarted || !source?.stopAndDrain) {
+      this.stop();
+      return;
+    }
+    this.draining = true;
+    try {
+      await source.stopAndDrain();
+      this.inputStarted = false;
+    } finally {
+      this.draining = false;
+      this.stop();
+    }
+  }
+
+  private assertNotDraining(): void {
+    if (this.draining)
+      throw new MicrophoneError(
+        "invalidConfiguration",
+        "Microphone capture is draining.",
+      );
   }
 
   subscribe(listener: PcmAudioChunkListener): () => void {
