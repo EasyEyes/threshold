@@ -17,6 +17,7 @@ class FakeMicrophoneSession implements MicrophoneSession {
   readonly frameDurationMs = (this.frameSize / this.sampleRate) * 1000;
   readonly startFrameSource = jest.fn();
   readonly stopFrameSource = jest.fn();
+  drainFrameSource?: () => Promise<void>;
   readonly closeFrameSource = jest.fn(() => {
     this.listener = undefined;
   });
@@ -42,6 +43,7 @@ class FakeMicrophoneSession implements MicrophoneSession {
     return {
       start: this.startFrameSource,
       stop: this.stopFrameSource,
+      stopAndDrain: this.drainFrameSource,
       close: this.closeFrameSource,
     };
   }
@@ -159,6 +161,47 @@ describe("generic microphone PCM capture", () => {
     expect(microphone.startFrameSource).toHaveBeenCalledTimes(2);
     await capture.close();
     expect(microphone.stopFrameSource).toHaveBeenCalledTimes(2);
+  });
+
+  it("flushes queued tail samples after the worklet reports that it stopped", async () => {
+    const microphone = new FakeMicrophoneSession();
+    microphone.drainFrameSource = jest.fn(async () => {
+      await Promise.resolve();
+      microphone.emit(new Float32Array(12).fill(0.5));
+    });
+    const capture = new PcmMicrophoneCapture(microphone);
+    const chunks: Int16Array[] = [];
+    capture.subscribe((chunk) => chunks.push(chunk.samples));
+    await capture.initialize();
+    capture.start();
+    microphone.emit(new Float32Array(48).fill(0.25));
+
+    const draining = capture.stopAndDrain();
+    expect(chunks).toHaveLength(0);
+    await draining;
+
+    expect(chunks.map((samples) => Array.from(samples))).toEqual([
+      [...Array(16).fill(8192), ...Array(4).fill(16384)],
+    ]);
+    expect(microphone.stopFrameSource).not.toHaveBeenCalled();
+    microphone.emit(new Float32Array(48));
+    expect(chunks).toHaveLength(1);
+    await capture.close();
+  });
+
+  it("uses ordinary stop when the audio frame source cannot drain", async () => {
+    const microphone = new FakeMicrophoneSession();
+    const capture = new PcmMicrophoneCapture(microphone);
+    const listener = jest.fn();
+    capture.subscribe(listener);
+    await capture.initialize();
+    capture.start();
+    microphone.emit(new Float32Array(48));
+    await capture.stopAndDrain();
+
+    expect(microphone.stopFrameSource).toHaveBeenCalledTimes(1);
+    expect(listener.mock.calls[0][0].samples).toHaveLength(16);
+    await capture.close();
   });
 
   it("requires initialization before starting local input", () => {
