@@ -18,6 +18,14 @@ class EasyEyesMicrophoneCaptureProcessor extends AudioWorkletProcessor {
       } else if (event.data?.type === "stop") {
         this.capturing = false;
         this.offset = 0;
+      } else if (event.data?.type === "stop-and-drain") {
+        this.capturing = false;
+        if (this.offset > 0) {
+          const tail = this.frame.slice(0, this.offset);
+          this.port.postMessage(tail, [tail.buffer]);
+        }
+        this.offset = 0;
+        this.port.postMessage({ type: "drained", id: event.data.id });
       }
     };
   }

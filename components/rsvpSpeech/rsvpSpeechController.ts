@@ -88,6 +88,7 @@ export interface RsvpSpeechCapturePort {
   startInput(): void;
   start(): void;
   stop(): void;
+  stopAndDrain?(): Promise<void>;
   subscribe(listener: (chunk: PcmAudioChunk) => void): () => void;
   close(): Promise<void>;
 }
@@ -465,6 +466,7 @@ export class RsvpSpeechController {
   /** Stop new audio, flush its tail, then wait for the provider's final result. */
   finishResponse(): boolean {
     if (
+      this.closeRequested ||
       this.responseWindowStartedAt === undefined ||
       this.finishRequested ||
       !this.session ||
@@ -473,15 +475,28 @@ export class RsvpSpeechController {
       return false;
     this.finishRequested = true;
     this.clearResponseControls();
+    void this.drainAndCommit(this.session);
+    return true;
+  }
+
+  private async drainAndCommit(session: RsvpSpeechSessionPort): Promise<void> {
     try {
       this.assertMicrophoneReady();
-      this.capture?.stop();
+      if (this.capture?.stopAndDrain) await this.capture.stopAndDrain();
+      else this.capture?.stop();
+      if (
+        this.closeRequested ||
+        this.session !== session ||
+        session.state !== "listening"
+      )
+        return;
       if (this.audioChunkCount === 0)
         throw new Error(
           "No microphone audio reached the transcription session.",
         );
-      this.session.requestCommit();
+      session.requestCommit();
     } catch (error) {
+      if (this.closeRequested || this.session !== session) return;
       this.failureValue = asControllerError(
         "captureFailed",
         "RSVP speech could not finish recording.",
@@ -489,13 +504,12 @@ export class RsvpSpeechController {
       );
       this.stateValue = "failed";
       try {
-        this.session.cancelUtterance();
+        session.cancelUtterance();
       } catch {
         /* Cleanup is best effort. */
       }
       void this.releaseResources();
     }
-    return true;
   }
 
   private readonly handleFinishKey = (event: KeyboardEvent): void => {

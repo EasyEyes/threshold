@@ -343,6 +343,102 @@ describe("RsvpSpeechController", () => {
     await controller.close();
   });
 
+  it("commits once, after the last queued audio chunk reaches the provider", async () => {
+    const drain = deferred<void>();
+    const capture = Object.assign(new FakeCapture(), {
+      stopAndDrain: jest.fn(() => drain.promise),
+    });
+    const harness = makeHarness({ capture });
+    const controller = new RsvpSpeechController(
+      makeConfiguration(),
+      harness.dependencies,
+    );
+    await controller.prepare();
+    controller.startCapture();
+    controller.allowProviderFinalization();
+    expect(controller.finishResponse()).toBe(true);
+    expect(controller.finishResponse()).toBe(false);
+    expect(harness.session.requestCommit).not.toHaveBeenCalled();
+    capture.emit(quietChunk());
+    drain.resolve(undefined);
+    await drain.promise;
+
+    expect(harness.session.pushAudio).toHaveBeenCalledTimes(1);
+    expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+    expect(harness.session.pushAudio.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.session.requestCommit.mock.invocationCallOrder[0],
+    );
+    await controller.close();
+  });
+
+  it("does not commit if the trial is closed while the microphone is draining", async () => {
+    const drain = deferred<void>();
+    const capture = Object.assign(new FakeCapture(), {
+      stopAndDrain: jest.fn(() => drain.promise),
+    });
+    const harness = makeHarness({ capture });
+    const controller = new RsvpSpeechController(
+      makeConfiguration(),
+      harness.dependencies,
+    );
+    await controller.prepare();
+    controller.startCapture();
+    capture.emit(quietChunk());
+    controller.allowProviderFinalization();
+    expect(controller.finishResponse()).toBe(true);
+
+    await controller.close();
+    drain.resolve(undefined);
+    await drain.promise;
+
+    expect(harness.session.cancelUtterance).toHaveBeenCalledTimes(1);
+    expect(harness.session.requestCommit).not.toHaveBeenCalled();
+    expect(controller.state).toBe("closed");
+  });
+
+  it("does not start draining if the trial is already closing", async () => {
+    const capture = Object.assign(new FakeCapture(), {
+      stopAndDrain: jest.fn(async () => undefined),
+    });
+    const harness = makeHarness({ capture });
+    const controller = new RsvpSpeechController(
+      makeConfiguration(),
+      harness.dependencies,
+    );
+    await controller.prepare();
+    controller.startCapture();
+    capture.emit(quietChunk());
+    controller.allowProviderFinalization();
+
+    const closing = controller.close();
+    expect(controller.finishResponse()).toBe(false);
+    await closing;
+
+    expect(capture.stopAndDrain).not.toHaveBeenCalled();
+    expect(harness.session.requestCommit).not.toHaveBeenCalled();
+  });
+
+  it("cancels the utterance rather than committing incomplete audio when the drain fails", async () => {
+    const capture = Object.assign(new FakeCapture(), {
+      stopAndDrain: jest.fn().mockRejectedValue(new Error("Drain timed out")),
+    });
+    const harness = makeHarness({ capture });
+    const controller = new RsvpSpeechController(
+      makeConfiguration(),
+      harness.dependencies,
+    );
+    await controller.prepare();
+    controller.startCapture();
+    capture.emit(quietChunk());
+    controller.allowProviderFinalization();
+    expect(controller.finishResponse()).toBe(true);
+    await expect(controller.waitForResult()).rejects.toThrow();
+
+    expect(harness.session.cancelUtterance).toHaveBeenCalledTimes(1);
+    expect(harness.session.requestCommit).not.toHaveBeenCalled();
+    await controller.close();
+  });
+
   it("keeps recording through presentation and starts both response limits at final-word offset", async () => {
     jest.useFakeTimers();
     const harness = makeHarness();

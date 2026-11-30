@@ -59,6 +59,7 @@ export type MicrophoneAudioFrameListener = (
 export interface MicrophoneAudioFrameSource {
   start(): void;
   stop(): void;
+  stopAndDrain?(): Promise<void>;
   close(): void;
 }
 
@@ -90,6 +91,7 @@ const DEFAULT_ANALYSER_FFT_SIZE = 2048;
 const MIN_ANALYSER_FFT_SIZE = 32;
 const MAX_ANALYSER_FFT_SIZE = 32768;
 const CAPTURE_FRAME_SIZE = 2048;
+const CAPTURE_DRAIN_TIMEOUT_MS = 1000;
 
 const createFloatTimeDomainBuffer = (length: number) =>
   new Float32Array(length);
@@ -452,8 +454,24 @@ class BrowserMicrophoneSession implements MicrophoneSession {
       );
       const silentOutput = this.audioContext.createGain();
       silentOutput.gain.value = 0;
+      let closed = false;
+      let nextDrainId = 0;
+      let pendingDrain:
+        | { id: number; settle: (error?: Error) => void }
+        | undefined;
       const handleMessage = (event: MessageEvent<unknown>): void => {
-        if (event.data instanceof Float32Array) emit(event.data);
+        const message = event.data;
+        if (message instanceof Float32Array) emit(message);
+        else if (
+          pendingDrain &&
+          message &&
+          typeof message === "object" &&
+          "type" in message &&
+          message.type === "drained" &&
+          "id" in message &&
+          message.id === pendingDrain.id
+        )
+          pendingDrain.settle();
       };
       captureNode.port.addEventListener("message", handleMessage);
       captureNode.port.start();
@@ -461,17 +479,52 @@ class BrowserMicrophoneSession implements MicrophoneSession {
       captureNode.connect(silentOutput);
       silentOutput.connect(this.audioContext.destination);
 
-      let closed = false;
       return {
         start: () => {
           if (!closed) captureNode.port.postMessage({ type: "start" });
         },
         stop: () => {
-          if (!closed) captureNode.port.postMessage({ type: "stop" });
+          if (closed) return;
+          pendingDrain?.settle(new Error("Microphone drain was cancelled."));
+          captureNode.port.postMessage({ type: "stop" });
+        },
+        stopAndDrain: () => {
+          if (closed || pendingDrain)
+            return Promise.reject(
+              new Error("Microphone capture cannot drain."),
+            );
+          return new Promise<void>((resolve, reject) => {
+            const id = ++nextDrainId;
+            const settle = (error?: Error): void => {
+              clearTimeout(timer);
+              pendingDrain = undefined;
+              if (error) reject(error);
+              else resolve();
+            };
+            const timer = setTimeout(
+              () => settle(new Error("Microphone drain timed out.")),
+              CAPTURE_DRAIN_TIMEOUT_MS,
+            );
+            pendingDrain = { id, settle };
+            try {
+              captureNode.port.postMessage({ type: "stop-and-drain", id });
+            } catch (error) {
+              settle(
+                new MicrophoneError(
+                  "audioGraphUnavailable",
+                  "Could not drain microphone audio.",
+                  error,
+                ),
+              );
+            }
+          });
         },
         close: () => {
           if (closed) return;
           closed = true;
+          pendingDrain?.settle(
+            new Error("Microphone capture closed while draining."),
+          );
           captureNode.port.removeEventListener("message", handleMessage);
           captureNode.port.close();
           disconnectAudioNode(captureNode);
