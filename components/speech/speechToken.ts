@@ -1,7 +1,32 @@
 import { getEasyEyesBaseUrl } from "../easyeyesBaseUrl";
 import { TranscriberError } from "./transcriber";
 
-export type SpeechProvider = "elevenlabs" | "deepgram" | "chirp3";
+export type GoogleRelayProvider = "chirp3" | "gemini-live";
+export type SpeechProvider = "elevenlabs" | "deepgram" | GoogleRelayProvider;
+
+export const isGoogleRelayProvider = (
+  provider: unknown,
+): provider is GoogleRelayProvider =>
+  provider === "chirp3" || provider === "gemini-live";
+
+export const getSpeechRelayUrl = (
+  value: string,
+  provider: GoogleRelayProvider,
+): string => {
+  const url = new URL(value);
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (
+    (url.protocol !== "wss:" && !(local && url.protocol === "ws:")) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !==
+      (provider === "gemini-live" ? "/v1/gemini/stream" : "/v1/stream")
+  )
+    throw new Error("Invalid speech relay URL.");
+  return url.toString();
+};
 
 export interface SpeechCredential {
   readonly token: string;
@@ -130,22 +155,13 @@ export const createSpeechCredentialProvider = (
           { retryable: true },
         );
       }
-      if (provider === "chirp3") {
+      if (isGoogleRelayProvider(provider)) {
         if (typeof body.websocketUrl !== "string")
           throw new Error("Missing speech relay URL.");
-        const url = new URL(body.websocketUrl);
-        const local =
-          url.hostname === "localhost" || url.hostname === "127.0.0.1";
-        if (
-          (url.protocol !== "wss:" && !(local && url.protocol === "ws:")) ||
-          url.username ||
-          url.password ||
-          url.search ||
-          url.hash ||
-          url.pathname !== "/v1/stream"
-        )
-          throw new Error("Invalid speech relay URL.");
-        return { token: body.token, websocketUrl: url.toString() };
+        return {
+          token: body.token,
+          websocketUrl: getSpeechRelayUrl(body.websocketUrl, provider),
+        };
       }
       return { token: body.token };
     } catch (error) {
