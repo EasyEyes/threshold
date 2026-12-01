@@ -1,5 +1,8 @@
 import { PcmMicrophoneCapture } from "../speech/audioCapture";
-import { GoogleChirp3Transcriber } from "../speech/googleChirp3Transcriber";
+import {
+  GoogleChirp3Transcriber,
+  GoogleGeminiLiveTranscriber,
+} from "../speech/googleRelayTranscriber";
 import {
   DeepgramRealtimeTranscriber,
   type DeepgramRealtimeTranscriberOptions,
@@ -26,6 +29,7 @@ import {
 import {
   createSpeechTokenProvider,
   createSpeechCredentialProvider,
+  isGoogleRelayProvider,
   type SpeechProvider,
   type SpeechTokenRequestContext,
 } from "../speech/speechToken";
@@ -161,7 +165,7 @@ const normalizeConfiguration = (
   if (
     configuration.provider !== "elevenlabs" &&
     configuration.provider !== "deepgram" &&
-    configuration.provider !== "chirp3"
+    !isGoogleRelayProvider(configuration.provider)
   ) {
     throw new RsvpSpeechControllerError(
       "invalidConfiguration",
@@ -259,11 +263,18 @@ const normalizeConfiguration = (
 const createDefaultTranscriber = (
   configuration: Readonly<RsvpSpeechTrialConfiguration>,
 ): StreamingTranscriber => {
-  if (configuration.provider === "chirp3") {
-    return new GoogleChirp3Transcriber({
-      credentialProvider: createSpeechCredentialProvider("chirp3", {
-        requestContext: configuration.requestTokenContext,
-      }),
+  if (isGoogleRelayProvider(configuration.provider)) {
+    const Transcriber =
+      configuration.provider === "gemini-live"
+        ? GoogleGeminiLiveTranscriber
+        : GoogleChirp3Transcriber;
+    return new Transcriber({
+      credentialProvider: createSpeechCredentialProvider(
+        configuration.provider,
+        {
+          requestContext: configuration.requestTokenContext,
+        },
+      ),
       utteranceId: configuration.utteranceId,
       languageCode: configuration.languageCode,
       keyterms: configuration.targetWords,
@@ -395,7 +406,7 @@ export class RsvpSpeechController {
 
   startCapture(): void {
     if (
-      this.configuration.provider === "chirp3" &&
+      isGoogleRelayProvider(this.configuration.provider) &&
       this.stateValue === "failed" &&
       this.failureValue
     )
@@ -532,7 +543,7 @@ export class RsvpSpeechController {
 
   private readonly handleSessionEvent: SpeechSessionListener = (event) => {
     if (
-      this.configuration.provider === "chirp3" &&
+      isGoogleRelayProvider(this.configuration.provider) &&
       event.type === "error" &&
       !event.utteranceId &&
       !this.closeRequested &&
@@ -540,7 +551,9 @@ export class RsvpSpeechController {
     ) {
       this.failureValue = asControllerError(
         "preparationFailed",
-        "Chirp 3 disconnected before recording started.",
+        this.configuration.provider === "chirp3"
+          ? "Chirp 3 disconnected before recording started."
+          : "Gemini Live disconnected before recording started.",
         event.error,
       );
       if (this.stateValue === "ready") {

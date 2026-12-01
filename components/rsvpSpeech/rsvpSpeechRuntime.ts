@@ -4,9 +4,10 @@ import {
   RsvpSpeechControllerError,
   type RsvpSpeechTrialConfiguration,
 } from "./rsvpSpeechController";
-import type {
-  SpeechProvider,
-  SpeechTokenRequestContext,
+import {
+  isGoogleRelayProvider,
+  type SpeechProvider,
+  type SpeechTokenRequestContext,
 } from "../speech/speechToken";
 import type { SpeechUtteranceResult } from "../speech/speechSession";
 import { getGlossary } from "../../parameters/glossaryRegistry";
@@ -106,18 +107,18 @@ const normalizeProvider = (value: unknown): SpeechProvider => {
   if (typeof value !== "string") {
     throw new RsvpSpeechControllerError(
       "invalidConfiguration",
-      `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, or chirp3.`,
+      `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
     );
   }
   const normalized = value.trim().toLowerCase();
   if (normalized === "elevenlabs") return "elevenlabs";
-  if (normalized === "chirp3") return "chirp3";
+  if (isGoogleRelayProvider(normalized)) return normalized;
 
   if (normalized === "deepgram" || normalized === "deepgram.")
     return "deepgram";
   throw new RsvpSpeechControllerError(
     "invalidConfiguration",
-    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, or chirp3.`,
+    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
   );
 };
 
@@ -155,7 +156,7 @@ export const resolveRsvpSpeechProviderLanguageCode = (
       "The condition language is required for RSVP speech recognition.",
     );
   }
-  if (provider === "chirp3") {
+  if (isGoogleRelayProvider(provider)) {
     const languageDefaults: Readonly<Record<string, string>> = {
       en: "en-US",
       fa: "fa-IR",
@@ -403,7 +404,7 @@ export const startRsvpSpeechCapture = (
       });
     return true;
   } catch (error) {
-    if (controller.configuration?.provider === "chirp3")
+    if (isGoogleRelayProvider(controller.configuration?.provider))
       runtime.captureStartedAtMs = undefined;
     return storeFailure(error);
   }
