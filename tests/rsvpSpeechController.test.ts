@@ -3,7 +3,10 @@ import * as elevenLabsAdapter from "../components/speech/elevenLabsRealtimeTrans
 import * as deepgramAdapter from "../components/speech/deepgramRealtimeTranscriber";
 import { DeepgramRealtimeTranscriber } from "../components/speech/deepgramRealtimeTranscriber";
 import { ElevenLabsRealtimeTranscriber } from "../components/speech/elevenLabsRealtimeTranscriber";
-import { GoogleChirp3Transcriber } from "../components/speech/googleChirp3Transcriber";
+import {
+  GoogleChirp3Transcriber,
+  GoogleGeminiLiveTranscriber,
+} from "../components/speech/googleRelayTranscriber";
 import { SpeechSessionError } from "../components/speech/speechSession";
 import type {
   SpeechSessionState,
@@ -649,6 +652,7 @@ describe("RsvpSpeechController", () => {
     ["elevenlabs", ElevenLabsRealtimeTranscriber],
     ["deepgram", DeepgramRealtimeTranscriber],
     ["chirp3", GoogleChirp3Transcriber],
+    ["gemini-live", GoogleGeminiLiveTranscriber],
   ] as const)(
     "constructs the selected %s adapter",
     async (provider, Adapter) => {

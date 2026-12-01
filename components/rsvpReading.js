@@ -67,6 +67,7 @@ import {
   injectRsvpSpeechTranscriptForSimulation,
   startRsvpSpeechCapture,
 } from "./rsvpSpeech/rsvpSpeechRuntime.ts";
+import { isGoogleRelayProvider } from "./speech/speechToken.ts";
 import { registerRsvpSpeechResult } from "./rsvpSpeech/rsvpSpeechRegistrar.ts";
 import { simulateActive } from "./simulatedState.ts";
 
@@ -695,7 +696,9 @@ export const _rsvpReading_trialRoutineEachFrame = (t, frameN, instructions) => {
       const started = startRsvpSpeechCapture();
       if (
         !started &&
-        rsvpSpeechRuntime.controller?.configuration.provider === "chirp3"
+        isGoogleRelayProvider(
+          rsvpSpeechRuntime.controller?.configuration.provider,
+        )
       )
         return false;
     }

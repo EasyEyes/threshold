@@ -212,6 +212,17 @@ describe("RSVP speech trial configuration", () => {
     expect(config.languageCode).toBe("en-US");
   });
 
+  it("accepts Gemini Live as a separate RSVP condition provider", () => {
+    const config = buildRsvpSpeechTrialConfiguration({
+      ...baseSetup(),
+      provider: "gemini-live",
+    });
+    expect(config.provider).toBe("gemini-live");
+    expect(resolveRsvpSpeechProviderLanguageCode("gemini-live", "en-GB")).toBe(
+      "en-GB",
+    );
+  });
+
   it.each([
     ["en", "en-US"],
     ["fa", "fa-IR"],

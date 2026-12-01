@@ -1,4 +1,7 @@
-import { GoogleChirp3Transcriber } from "../components/speech/googleChirp3Transcriber";
+import {
+  GoogleChirp3Transcriber,
+  GoogleGeminiLiveTranscriber,
+} from "../components/speech/googleRelayTranscriber";
 import { SpeechSession } from "../components/speech/speechSession";
 import type { DeepgramWebSocketLike } from "../components/speech/deepgramRealtimeTranscriber";
 import type { TranscriberEvent } from "../components/speech/transcriber";
@@ -28,16 +31,22 @@ class FakeSocket {
       ?.forEach((listener) => listener({ data: JSON.stringify(value) }));
   }
 }
-const create = () => {
+const create = (provider: "chirp3" | "gemini-live" = "chirp3") => {
   const socket = new FakeSocket();
-  const transcriber = new GoogleChirp3Transcriber({
+  const isGemini = provider === "gemini-live";
+  const Transcriber = isGemini
+    ? GoogleGeminiLiveTranscriber
+    : GoogleChirp3Transcriber;
+  const transcriber = new Transcriber({
     utteranceId: "trial",
     languageCode: "en-US",
     keyterms: ["cat", "dog", "fish"],
     targetKeytermBiasEnabled: true,
     credentialProvider: async () => ({
       token: "temporary-ticket",
-      websocketUrl: "wss://relay.run.app/v1/stream",
+      websocketUrl: isGemini
+        ? "wss://relay.run.app/v1/gemini/stream"
+        : "wss://relay.run.app/v1/stream",
     }),
     webSocketFactory: () => socket as unknown as DeepgramWebSocketLike,
   });
@@ -48,7 +57,8 @@ const create = () => {
     socket.message({
       type: "ready",
       utteranceId: "trial",
-      model: "chirp_3",
+      provider,
+      model: isGemini ? "gemini-3.5-transcribe-live" : "chirp_3",
       languageCode: "en-US",
       sampleRate: 16000,
     });
@@ -56,6 +66,36 @@ const create = () => {
   };
   return { socket, transcriber, ready };
 };
+
+describe("Google Gemini Live transcriber", () => {
+  it("hands committed segments to the shared speech session and waits for completion", async () => {
+    const h = create("gemini-live");
+    const session = new SpeechSession(h.transcriber, {
+      externallyControlledEnd: true,
+      maximumUtteranceDurationMs: 20000,
+    });
+    const connecting = session.connect();
+    await h.ready();
+    await connecting;
+    expect(h.transcriber.connectionInfo).toMatchObject({
+      provider: "gemini-live",
+      model: "gemini-3.5-transcribe-live",
+    });
+    const result = session.beginUtterance("trial");
+    h.socket.message({ type: "partial", utteranceId: "trial", text: "wrong" });
+    h.socket.message({
+      type: "segment",
+      utteranceId: "trial",
+      text: "cat dog",
+    });
+    session.requestCommit();
+    h.socket.message({ type: "segment", utteranceId: "trial", text: "fish" });
+    expect(session.state).toBe("finalizing");
+    h.socket.message({ type: "complete", utteranceId: "trial" });
+    await expect(result).resolves.toMatchObject({ text: "cat dog fish" });
+    await session.close();
+  });
+});
 
 describe("Google Chirp 3 transcriber", () => {
   it("sends its ticket in the initial message rather than the WebSocket URL", async () => {
