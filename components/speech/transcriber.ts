@@ -109,6 +109,8 @@ export interface StreamingTranscriber {
   beginUtterance(utteranceId: string): void;
   sendAudio(utteranceId: string, chunk: PcmAudioChunk): void;
   requestCommit(utteranceId: string, endStream?: boolean): void;
+  /** Whether the audio was flushed and the session can use its committed text at the deadline. */
+  canCompleteAtFinalizationDeadline?(utteranceId: string): boolean;
   endUtterance(utteranceId: string): void;
   cancelUtterance(utteranceId: string): void;
   subscribe(listener: TranscriberListener): () => void;

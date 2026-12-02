@@ -318,6 +318,14 @@ export class SpeechSession {
     this.setState("finalizing", utteranceId);
     this.finalizationTimer = globalThis.setTimeout(() => {
       if (this.pending?.id !== utteranceId) return;
+      if (this.transcriber.canCompleteAtFinalizationDeadline?.(utteranceId)) {
+        this.completeUtterance(
+          utteranceId,
+          this.accumulatedCommittedText(),
+          this.now(),
+        );
+        return;
+      }
       const error = new SpeechSessionError(
         "finalizationTimeout",
         "The speech utterance did not produce a committed transcript in time.",

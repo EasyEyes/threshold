@@ -260,6 +260,27 @@ const normalizeConfiguration = (
   });
 };
 
+const settledRsvpSpeechAnswer = (
+  configuration: Readonly<RsvpSpeechTrialConfiguration>,
+  text: string,
+) =>
+  stripRsvpSpeechFinishPhrase(
+    text,
+    configuration.languageCode,
+    configuration.finishPhrase ?? RSVP_SPEECH_FINISH_PHRASE,
+  );
+
+const allTargetsCorrect = (
+  configuration: Readonly<RsvpSpeechTrialConfiguration>,
+  answer: string,
+) =>
+  hasAllRsvpSpeechTargets(
+    answer,
+    configuration.targetWords,
+    configuration.languageCode,
+    configuration.ignoreWordOrder ?? true,
+  );
+
 const createDefaultTranscriber = (
   configuration: Readonly<RsvpSpeechTrialConfiguration>,
 ): StreamingTranscriber => {
@@ -279,6 +300,14 @@ const createDefaultTranscriber = (
       languageCode: configuration.languageCode,
       keyterms: configuration.targetWords,
       targetKeytermBiasEnabled: configuration.targetKeytermBiasEnabled,
+      ...(configuration.provider === "gemini-live" && {
+        canFinishWithSettledText: (text: string) => {
+          const answer = settledRsvpSpeechAnswer(configuration, text);
+          return (
+            answer.finished || allTargetsCorrect(configuration, answer.text)
+          );
+        },
+      }),
     });
   }
   const tokenProvider = createSpeechTokenProvider(configuration.provider, {
@@ -343,6 +372,7 @@ export class RsvpSpeechController {
   private hasUnsettledText = false;
   private settledAllCorrect = false;
   private finishRequested = false;
+  private captureDrained = false;
   private audioChunkCount = 0;
   private responseTimer?: ReturnType<typeof setInterval>;
   private readonly vad = new EnergyVoiceActivityDetector({
@@ -505,6 +535,9 @@ export class RsvpSpeechController {
         throw new Error(
           "No microphone audio reached the transcription session.",
         );
+      if (this.configuration.provider === "gemini-live")
+        this.assertMicrophoneReady();
+      this.captureDrained = true;
       session.requestCommit();
     } catch (error) {
       if (this.closeRequested || this.session !== session) return;
@@ -513,6 +546,8 @@ export class RsvpSpeechController {
         "RSVP speech could not finish recording.",
         error,
       );
+      if (this.configuration.provider === "gemini-live")
+        this.inputFailure = this.failureValue;
       this.stateValue = "failed";
       try {
         session.cancelUtterance();
@@ -571,30 +606,24 @@ export class RsvpSpeechController {
     }
     this.hasUnsettledText = false;
     this.latestSettledText = event.text;
-    const answer = stripRsvpSpeechFinishPhrase(
-      event.text,
-      this.configuration.languageCode,
-      this.configuration.finishPhrase ?? RSVP_SPEECH_FINISH_PHRASE,
-    );
-    this.settledAllCorrect = hasAllRsvpSpeechTargets(
-      answer.text,
-      this.configuration.targetWords,
-      this.configuration.languageCode,
-      this.configuration.ignoreWordOrder ?? true,
-    );
+    const answer = settledRsvpSpeechAnswer(this.configuration, event.text);
+    this.settledAllCorrect = allTargetsCorrect(this.configuration, answer.text);
     this.allCorrectSince = undefined;
-    // Run on the next timer tick: this segment's event must finish dispatching
-    // before a new finalization request can be sent.
+    // Let this segment finish dispatching before requesting finalization.
+    if (
+      this.configuration.provider === "gemini-live" &&
+      (answer.finished || this.settledAllCorrect)
+    )
+      queueMicrotask(() => this.checkResponseEnd());
   };
 
   private checkResponseEnd(): void {
     if (this.finishRequested || this.responseWindowStartedAt === undefined)
       return;
     const now = performance.now();
-    const response = stripRsvpSpeechFinishPhrase(
+    const response = settledRsvpSpeechAnswer(
+      this.configuration,
       this.latestSettledText,
-      this.configuration.languageCode,
-      this.configuration.finishPhrase ?? RSVP_SPEECH_FINISH_PHRASE,
     );
     if (response.finished && !this.hasUnsettledText) {
       this.finishResponse();
@@ -607,8 +636,9 @@ export class RsvpSpeechController {
     if (!this.hasUnsettledText && this.settledAllCorrect) {
       this.allCorrectSince ??= now;
       if (
+        this.configuration.provider === "gemini-live" ||
         now - Math.max(silenceSince, this.allCorrectSince) >=
-        RSVP_SPEECH_CONFIRMATION_MS
+          RSVP_SPEECH_CONFIRMATION_MS
       ) {
         this.finishResponse();
         return;
@@ -672,7 +702,9 @@ export class RsvpSpeechController {
           if (
             health.state === "ready" ||
             this.closeRequested ||
-            this.finishRequested
+            (this.finishRequested &&
+              (this.configuration.provider !== "gemini-live" ||
+                this.captureDrained))
           )
             return;
           this.inputFailure = new RsvpSpeechControllerError(
