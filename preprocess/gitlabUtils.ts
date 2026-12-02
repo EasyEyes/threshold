@@ -3205,31 +3205,11 @@ const readPavloviaBody = async (response: Response): Promise<any> => {
 const pavloviaErrorMessage = (body: any): string =>
   collectPavloviaErrorText(body).join(" ").trim();
 
-// Local testing only: in the DevTools Console run
-//   localStorage.simulatePavloviaNoCredit = "1"
-// to make activation fail as if the study had no Pavlovia credit.
-const simulatingPavloviaNoCredit = (): boolean => {
-  if (typeof window === "undefined") return false;
-  if (!["localhost", "127.0.0.1"].includes(window.location.hostname))
-    return false;
-  try {
-    return window.localStorage.getItem("simulatePavloviaNoCredit") === "1";
-  } catch {
-    return false;
-  }
-};
-
 export const runExperiment = async (
   user: User,
   newRepo: Repository,
   experimentUrl: string,
 ) => {
-  if (simulatingPavloviaNoCredit()) {
-    console.warn(
-      "[Pavlovia activation] Simulating a no-credit rejection (localStorage.simulatePavloviaNoCredit).",
-    );
-    return { activationFailure: "insufficient-credits" as const };
-  }
   const runClient = GitLabOAuthClient.loadFromStorage(
     getAuthConfig().clientId,
     getAuthConfig().redirectUri,
@@ -3340,28 +3320,80 @@ export const getExperimentStatus = async (user: User, newRepo: Repository) => {
  * Whether Pavlovia will refuse participants for lack of credit. Pavlovia
  * accepts RUNNING without credit and only checks when a participant opens a
  * session, so status2 alone can't tell. A study runs on an unexpired
- * institutional license (runMode LICENSE) or on available credits.
+ * institutional license (runMode LICENSE) or on credits assigned to it.
+ * `nbAvailableCredits` is the account's unassigned pool, not this study's.
  */
-export const pavloviaRecordNeedsCredit = (record: any, now = new Date()) => {
+export const pavloviaCreditDecision = (
+  record: any,
+  now = new Date(),
+): { needsCredit: boolean; reason: string } => {
   const experiment = record?.experiment;
-  if (!experiment) return false;
+  if (!experiment)
+    return { needsCredit: false, reason: "Pavlovia returned no study record" };
   const license = experiment.license;
   const licenseExpired =
     !!license?.expirationDate && new Date(license.expirationDate) < now;
-  if (experiment.runMode === "LICENSE" && license && !licenseExpired)
-    return false;
-  const available = Number(record?.credits?.nbAvailableCredits);
-  return Number.isFinite(available) && available <= 0;
+  const licenseName = license?.institutionName ?? "institutional";
+  if (
+    license &&
+    !licenseExpired &&
+    (experiment.runMode === "LICENSE" || experiment.runMode == null)
+  )
+    return {
+      needsCredit: false,
+      reason: `covered by the ${licenseName} license until ${license.expirationDate}`,
+    };
+  const assigned = Number(record?.credits?.nbAssignedCredits);
+  const reserved = Number(record?.credits?.nbReservedCredits) || 0;
+  if (!Number.isFinite(assigned))
+    return {
+      needsCredit: false,
+      reason: "Pavlovia sent no credit numbers, so EasyEyes cannot tell",
+    };
+  if (assigned > 0 || reserved > 0)
+    return {
+      needsCredit: false,
+      reason: `${assigned} credit(s) assigned to this study`,
+    };
+  const noLicense = !license
+    ? "no institutional license"
+    : licenseExpired
+    ? `the ${licenseName} license expired on ${license.expirationDate}`
+    : `running mode is ${experiment.runMode}, not LICENSE`;
+  return {
+    needsCredit: true,
+    reason: `${noLicense}, and no credits are assigned to this study`,
+  };
 };
+
+export const pavloviaRecordNeedsCredit = (record: any, now = new Date()) =>
+  pavloviaCreditDecision(record, now).needsCredit;
 
 export const getPavloviaNeedsCredit = async (
   user: User,
   newRepo: Repository,
 ): Promise<boolean> => {
-  if (simulatingPavloviaNoCredit()) return true;
-  return pavloviaRecordNeedsCredit(
-    await getPavloviaExperimentRecord(user, newRepo),
+  const record = await getPavloviaExperimentRecord(user, newRepo);
+  const { needsCredit, reason } = pavloviaCreditDecision(record);
+  // Log only these fields: the record also carries the user's oauthToken.
+  console.log(
+    `[Pavlovia credit] Study ${newRepo.id}: ${
+      needsCredit ? "NEEDS CREDIT" : "can run"
+    }, ${reason}.`,
+    {
+      status2: record?.experiment?.status2,
+      runMode: record?.experiment?.runMode,
+      license: record?.experiment?.license
+        ? {
+            institutionName: record.experiment.license.institutionName,
+            expirationDate: record.experiment.license.expirationDate,
+            approvals: record.experiment.license.approvals,
+          }
+        : null,
+      credits: record?.credits ?? null,
+    },
   );
+  return needsCredit;
 };
 
 export const setExperimentSaveFormat = async (

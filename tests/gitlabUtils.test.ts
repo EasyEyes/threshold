@@ -281,9 +281,35 @@ describe("pavloviaRecordNeedsCredit", () => {
     );
   });
 
-  it("lets a credit-mode study run while it has available credit", () => {
+  it("lets a credit-mode study run while credits are assigned to it", () => {
     expect(
       pavloviaRecordNeedsCredit(record({ runMode: "CREDIT" }, 5), now),
+    ).toBe(false);
+  });
+
+  it("needs credit when the account has purchased credits but none are assigned to this study", () => {
+    expect(
+      pavloviaRecordNeedsCredit(
+        {
+          credits: {
+            nbAssignedCredits: 0,
+            nbReservedCredits: 0,
+            nbConsumedCredits: 0,
+            nbAvailableCredits: 300,
+          },
+          experiment: { status2: "RUNNING", runMode: "CREDIT" },
+        },
+        now,
+      ),
+    ).toBe(true);
+  });
+
+  it("trusts a valid license on a study whose running mode is not set yet", () => {
+    expect(
+      pavloviaRecordNeedsCredit(
+        record({ status2: "INACTIVE", license: nyuLicense }),
+        now,
+      ),
     ).toBe(false);
   });
 
