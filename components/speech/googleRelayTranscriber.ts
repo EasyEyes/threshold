@@ -28,6 +28,7 @@ export interface GoogleRelayTranscriberOptions {
   readonly webSocketFactory?: DeepgramWebSocketFactory;
   readonly connectTimeoutMs?: number;
   readonly now?: () => number;
+  readonly canFinishWithSettledText?: (text: string) => boolean;
 }
 
 const errorCodes = new Set<TranscriberErrorCode>([
@@ -47,6 +48,10 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
   private active = false;
   private finishing = false;
   private expectedClose = false;
+  private audioFlushed = false;
+  private supportsSettledCompletion = false;
+  private readonly settledSegments: string[] = [];
+  private hasPendingInterim = false;
   private readonly listeners = new Set<TranscriberListener>();
   private connectPromise?: Promise<TranscriberConnectionInfo>;
   private resolveConnect?: (info: TranscriberConnectionInfo) => void;
@@ -148,6 +153,9 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
                 ? this.options.keyterms
                 : [],
               useKeyterms: this.options.targetKeytermBiasEnabled,
+              ...(this.provider === "gemini-live" && {
+                settledCompletion: true,
+              }),
             }),
           );
         } catch {
@@ -246,7 +254,21 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
         `${this.name} is already finalizing.`,
       );
     this.finishing = true;
-    this.socket!.send(JSON.stringify({ type: "finish", utteranceId: id }));
+    const settledRevision = this.settledCompletionRevision();
+    this.socket!.send(
+      JSON.stringify({ type: "finish", utteranceId: id, settledRevision }),
+    );
+  }
+  canCompleteAtFinalizationDeadline(id: string): boolean {
+    return (
+      this.provider === "gemini-live" &&
+      this.active &&
+      this.finishing &&
+      this.audioFlushed &&
+      id === this.options.utteranceId &&
+      this.stateValue === "ready" &&
+      this.socket?.readyState === 1
+    );
   }
   endUtterance(id: string): void {
     if (!this.active || id !== this.options.utteranceId)
@@ -286,6 +308,8 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
 
   private readonly handleMessage = (event: MessageEvent<unknown>): void => {
     if (this.stateValue === "closed" || this.stateValue === "failed") return;
+    if (this.provider === "gemini-live" && !this.active && this.expectedClose)
+      return;
     try {
       if (typeof event.data !== "string")
         throw new Error("Non-text relay response.");
@@ -321,6 +345,8 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
           languageCode: message.languageCode,
           sampleRate: 16000,
         };
+        this.supportsSettledCompletion =
+          this.provider === "gemini-live" && message.settledCompletion === true;
         this.stateValue = "ready";
         this.resolveConnect?.(this.info);
         this.clearConnect();
@@ -328,7 +354,13 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
       }
       if (!this.active) throw new Error("No active trial.");
       const receivedAtMs = this.now();
-      if (message.type === "complete" && this.finishing) {
+      if (
+        message.type === "audioFlushed" &&
+        this.provider === "gemini-live" &&
+        this.finishing
+      ) {
+        this.audioFlushed = true;
+      } else if (message.type === "complete" && this.finishing) {
         this.expectedClose = true;
         this.emit({
           type: "commit",
@@ -341,6 +373,16 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
         message.type === "segment" &&
         typeof message.text === "string"
       ) {
+        const text = message.text.trim();
+        const interimText =
+          this.provider === "gemini-live" &&
+          typeof message.interimText === "string"
+            ? message.interimText.trim()
+            : "";
+        if (this.provider === "gemini-live" && text) {
+          this.settledSegments.push(text);
+          this.hasPendingInterim = !!interimText;
+        }
         this.emit({
           type: "commit",
           utteranceId: this.options.utteranceId,
@@ -348,17 +390,23 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
           receivedAtMs,
           finalAcknowledgement: false,
         });
+        if (interimText) this.emitInterim(interimText, receivedAtMs);
+        if (this.finishing && text) {
+          const settledRevision = this.settledCompletionRevision();
+          if (settledRevision !== undefined)
+            this.socket!.send(
+              JSON.stringify({
+                type: "acceptSettled",
+                utteranceId: this.options.utteranceId,
+                settledRevision,
+              }),
+            );
+        }
       } else if (
         message.type === "partial" &&
         typeof message.text === "string"
       ) {
-        this.emit({
-          type: "partial",
-          utteranceId: this.options.utteranceId,
-          text: message.text,
-          receivedAtMs,
-          settled: false,
-        });
+        this.emitInterim(message.text, receivedAtMs);
       } else throw new Error("Unexpected relay response.");
     } catch {
       this.fail(
@@ -370,6 +418,25 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
       );
     }
   };
+  private emitInterim(text: string, receivedAtMs: number): void {
+    if (this.provider === "gemini-live") this.hasPendingInterim = true;
+    this.emit({
+      type: "partial",
+      utteranceId: this.options.utteranceId,
+      text,
+      receivedAtMs,
+      settled: false,
+    });
+  }
+  private settledCompletionRevision(): number | undefined {
+    if (
+      this.supportsSettledCompletion &&
+      !this.hasPendingInterim &&
+      this.settledSegments.length &&
+      this.options.canFinishWithSettledText?.(this.settledSegments.join(" "))
+    )
+      return this.settledSegments.length;
+  }
   private assertReady(): void {
     if (this.stateValue !== "ready" || this.socket?.readyState !== 1)
       throw new TranscriberError("notConnected", `${this.name} is not ready.`);
