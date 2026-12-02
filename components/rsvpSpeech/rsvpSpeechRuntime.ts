@@ -104,21 +104,17 @@ let activeClosePromise: Promise<void> | undefined;
 const defaultNow = (): number => performance.now();
 
 const normalizeProvider = (value: unknown): SpeechProvider => {
-  if (typeof value !== "string") {
-    throw new RsvpSpeechControllerError(
-      "invalidConfiguration",
-      `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
-    );
-  }
-  const normalized = value.trim().toLowerCase();
+  const normalized =
+    typeof value === "string" ? value.trim().toLowerCase() : "";
   if (normalized === "elevenlabs") return "elevenlabs";
+  if (normalized === "geminilive") return "gemini-live";
   if (isGoogleRelayProvider(normalized)) return normalized;
 
   if (normalized === "deepgram" || normalized === "deepgram.")
     return "deepgram";
   throw new RsvpSpeechControllerError(
     "invalidConfiguration",
-    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
+    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenLabs, deepgram, chirp3, or geminiLive.`,
   );
 };
 

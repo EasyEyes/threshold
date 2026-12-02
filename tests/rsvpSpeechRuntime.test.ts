@@ -212,15 +212,26 @@ describe("RSVP speech trial configuration", () => {
     expect(config.languageCode).toBe("en-US");
   });
 
-  it("accepts Gemini Live as a separate RSVP condition provider", () => {
+  it.each(["geminiLive", "gemini-live"])(
+    "maps %s to the Gemini Live relay",
+    (provider) => {
+      const config = buildRsvpSpeechTrialConfiguration({
+        ...baseSetup(),
+        provider,
+      });
+      expect(config.provider).toBe("gemini-live");
+      expect(
+        resolveRsvpSpeechProviderLanguageCode(config.provider, "en-GB"),
+      ).toBe("en-GB");
+    },
+  );
+
+  it.each(["elevenLabs", "elevenlabs"])("maps %s to ElevenLabs", (provider) => {
     const config = buildRsvpSpeechTrialConfiguration({
       ...baseSetup(),
-      provider: "gemini-live",
+      provider,
     });
-    expect(config.provider).toBe("gemini-live");
-    expect(resolveRsvpSpeechProviderLanguageCode("gemini-live", "en-GB")).toBe(
-      "en-GB",
-    );
+    expect(config.provider).toBe("elevenlabs");
   });
 
   it.each([
