@@ -668,7 +668,6 @@ import {
   handleLanguageChangeForConnectionManagerDisplay,
   initializeAndRegisterSubmodules,
 } from "./components/connectAPeer.js";
-import { showTitlePage } from "./components/titlePage.js";
 import { getStimulus } from "./components/stimulusGeneration.ts";
 import {
   onStimulusGeneratedVernier,
@@ -1490,12 +1489,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       rc.onCameraReconnected(() => warning("rcCameraReconnected"));
     }
 
-    // _showTitlePage: show the study's title (and optionally its description)
-    // with a Proceed button before any other UI. "none" skips entirely.
-    setCurrentFn("titlePage");
-    await showTitlePage(paramReader, rc);
-    if (status.terminated) return Scheduler.Event.QUIT;
-
     needPhoneSurvey.current = paramReader.read("_needSmartphoneSurveyBool")[0];
     needComputerSurveyBool.current = paramReader.read(
       "_needComputerSurveyBool",
@@ -1505,24 +1498,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
     // ! Device Compatibility flow.
     //
-    // The flow is composed of (1) a preview page that lists the upcoming
-    // tests and the issues EasyEyes already knows about, (2) the camera
-    // selection sub-flow (Choose Camera → Choose Screen → Camera
-    // Resolution) when calibrateDistanceBool is on, (3) the headphone
-    // screening test (Milne et al. 2020) when the study requires
-    // headphones xor the built-in loudspeaker, and (4) the consolidated
-    // compatibility report. All sub-pages share a single visual chrome
-    // ("Device Compatibility" eyebrow + step title + optional language
-    // selector) so the participant perceives one section, not four.
+    // The flow first records the pre-interaction compatibility verdict and
+    // sends decisive failures straight to the explanatory report. Otherwise
+    // it continues through (1) the title page, (2) a preview of upcoming
+    // tests, (3) camera selection when required, (4) the headphone screening
+    // test when required, and (5) the consolidated compatibility report.
+    // All sub-pages share a single visual chrome ("Device Compatibility"
+    // eyebrow + step title + optional language selector).
     //
     // The orchestrator returns the `{ proceedButtonClicked, proceedBool,
-    // mic, loudspeaker, gotLoudspeakerMatchBool }` shape that
-    // `displayCompatibilityMessage` always returned, plus the outcome of
-    // the compatibility evaluation — `terminationLabel` (specific failure,
-    // if any) and `unmetNeeds` (current failed glossary requirements) —
-    // which the incompatible exit below composes into ONE termination row.
-    setCurrentFn("compatibilityFlow");
-    if (simulateActive) publishPhaseEntered(SIM_PHASE.COMPATIBILITY);
+    // mic, loudspeaker, gotLoudspeakerMatchBool }` shape, plus the outcome
+    // of the latest compatibility evaluation — `terminationLabel` and
+    // `unmetNeeds` — used by the incompatible exit below. It also stamps the
+    // routine itself (compatibilityFlow → titlePage → compatibilityFlow) so
+    // the compatibility phase is published once, in the order the participant
+    // experiences it.
     const {
       proceedButtonClicked,
       proceedBool,
@@ -1549,6 +1539,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       needComputerSurveyBoolRef: needComputerSurveyBool,
       EasyEyesPeer,
       quitPsychoJS,
+      setCurrentFn,
     });
 
     if (status.terminated) return Scheduler.Event.QUIT;

@@ -153,8 +153,16 @@ describe("enforcement — source contract (checkSystemCompatibility)", () => {
   });
 
   it("reads _needWebGL through getWebGLRequirements", () => {
-    expect(src).toContain("getWebGLRequirements(reader)");
+    // The RC session is passed as the capability cache so the early gate and
+    // the report page share ONE WebGL probe per participant.
+    expect(src).toContain("getWebGLRequirements(reader, rc)");
     expect(src).toContain('"_needWebGL"');
+  });
+
+  it("reads the screen color-pipeline needs through the same session cache", () => {
+    // Same contract as the WebGL probe above: without `rc` here the gate pays
+    // for a second canvas + WebGL context on every participant.
+    expect(src).toContain("getScreenColorPipelineNeeds(reader, rc)");
   });
 
   it("requirements note uses a phrase key with an English fallback", () => {

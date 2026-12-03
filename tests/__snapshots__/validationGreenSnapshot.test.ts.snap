@@ -105,6 +105,10 @@ exports[`Part A: example tables demoFlickeringGaborMovie.csv — error output is
 ]
 `;
 
+exports[`Part A: example tables early-compat-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-device-compat-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables fontVariantLigatures-test.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables gpos-features-test.csv — error output is unchanged 1`] = `[]`;

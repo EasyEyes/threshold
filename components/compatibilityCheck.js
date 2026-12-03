@@ -35,6 +35,8 @@ import {
   isLanguageRTL,
   mountCompatibilityChrome,
   neutralizeEnlargedInlineIcons,
+  browserListIncludes,
+  browserListExcludes,
   setBodyDirForLanguage,
   styleCompatListItemGrid,
   summarizeKnownDeviceFacts,
@@ -544,6 +546,15 @@ const displayBrowserNameInput = async (reader, Language, rc = null) => {
   });
 };
 
+const RECOVERABLE_SCREEN_NEEDS = new Set([
+  "_needScreenWidthDeg",
+  "_needScreenHeightDeg",
+]);
+
+/** Early rejection follows the evaluation's sole recoverability verdict. */
+export const shouldRejectEarlyCompatibility = (compMsg) =>
+  Boolean(compMsg && !compMsg.proceed && !compMsg.promptRefresh);
+
 export const checkSystemCompatibility = async (
   reader,
   lang,
@@ -578,6 +589,15 @@ export const checkSystemCompatibility = async (
     false,
     rc,
   );
+  // Publish the base verdict immediately, retaining the previous complete
+  // verdict while this synchronous evaluation runs. The complete verdict
+  // replaces both below, before any telemetry benchmark can await.
+  status.compatibilityUnmetNeeds = [
+    ...new Set([
+      ...(status.compatibilityUnmetNeeds ?? []),
+      ...(requirements.unmetNeeds ?? []),
+    ]),
+  ];
 
   // NOTE: `requirements.compatibilityRequirements` (the compact "this study
   // needs ..." statement) and `requirements.describeDevice` (the "your device
@@ -592,14 +612,6 @@ export const checkSystemCompatibility = async (
   // extended below. Never a session history: a re-run (language change,
   // refresh) replaces the verdict, so a resolved need must disappear.
   const unmetNeeds = [...(requirements.unmetNeeds ?? [])];
-
-  // Test performance
-  const fontRenderResult = await measureFontRender();
-  const heapAllocResult = await measureHeapAllocation();
-  if (rc) {
-    rc.fontRenderSec = fontRenderResult;
-    rc.heap100MBAllocSec = heapAllocResult;
-  }
 
   // if (MeasureMeters) {
   //   MeasureMeters.needMeasureMeters = reader.read("_needMeasureMeters")[0];
@@ -711,7 +723,6 @@ export const checkSystemCompatibility = async (
 
   // require minimum screen width, or height, or both, and say so
   const screenSizeMsg = [];
-  let promptRefresh = false;
   if (minWidthPx > 0 && minHeightPx > 0) {
     // non-zero minimum width and height
     // Internation phrase EE_compatibileScreenSize - replace N11 with minWidthPx and N22 with minHeightPx
@@ -721,10 +732,6 @@ export const checkSystemCompatibility = async (
     screenSizeMsg.push(ssMsg + ".");
     const screenSizeCompatible =
       screenWidthPx >= minWidthPx && screenHeightPx >= minHeightPx;
-
-    if (deviceIsCompatibleBool && !screenSizeCompatible) {
-      promptRefresh = true;
-    }
 
     deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
     if (screenWidthPx < minWidthPx) {
@@ -743,10 +750,6 @@ export const checkSystemCompatibility = async (
     screenSizeMsg.push(ssMsg + ".\n\n");
 
     const screenSizeCompatible = screenWidthPx >= minWidthPx;
-    if (deviceIsCompatibleBool && !screenSizeCompatible) {
-      promptRefresh = true;
-    }
-
     deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
     if (screenWidthPx < minWidthPx) {
       unmetNeeds.push("_needScreenWidthDeg");
@@ -760,10 +763,6 @@ export const checkSystemCompatibility = async (
     );
     screenSizeMsg.push(ssMsg + ".\n\n");
     const screenSizeCompatible = screenHeightPx >= minHeightPx;
-    if (deviceIsCompatibleBool && !screenSizeCompatible) {
-      promptRefresh = true;
-    }
-
     deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
     if (screenHeightPx < minHeightPx) {
       unmetNeeds.push("_needScreenHeightDeg");
@@ -777,7 +776,7 @@ export const checkSystemCompatibility = async (
   // checklist (summarizeKnownDeviceFacts) shows the same verdicts; here we
   // enforce them. English fallbacks pending phrase keys (see
   // notes/hardcoded-english-strings-for-phrases.md in the website repo).
-  const screenColorNeeds = getScreenColorPipelineNeeds(reader);
+  const screenColorNeeds = getScreenColorPipelineNeeds(reader, rc);
   const screenColorMsg = [];
   if (!screenColorNeeds.wideGamutOk) {
     deviceIsCompatibleBool = false;
@@ -797,7 +796,7 @@ export const checkSystemCompatibility = async (
   // WebGL minimums (_needWebGL): inclusive floors for version, textureSize,
   // portSize. Unsupported WebGL is always unmet. The ✓/✗ checklist
   // (summarizeKnownDeviceFacts) shows the same verdict; here we enforce it.
-  const webglNeeds = getWebGLRequirements(reader);
+  const webglNeeds = getWebGLRequirements(reader, rc);
   const webglMsg = [];
   if (!webglNeeds.meetsNeed) {
     deviceIsCompatibleBool = false;
@@ -851,6 +850,14 @@ export const checkSystemCompatibility = async (
   // here: the participant already saw it in the numbered requirements list
   // on the preview page (compatibilityFlow.js).
 
+  const currentUnmetNeeds = [...new Set(unmetNeeds)];
+  // Refresh can help only when every failure is screen geometry. Decide after
+  // all checks so a later non-screen failure cannot leave a stale offer.
+  const promptRefresh =
+    !deviceIsCompatibleBool &&
+    currentUnmetNeeds.length > 0 &&
+    currentUnmetNeeds.every((need) => RECOVERABLE_SCREEN_NEEDS.has(need));
+
   //  if the study is compatible except for screen size, prompt to refresh
   if (promptRefresh) {
     notes.push(
@@ -862,13 +869,28 @@ export const checkSystemCompatibility = async (
     );
   }
 
-  const currentUnmetNeeds = [...new Set(unmetNeeds)];
   status.compatibilityUnmetNeeds = currentUnmetNeeds;
   if (psychoJS && currentUnmetNeeds.length > 0) {
     const unmetNeedsString = currentUnmetNeeds.join(",");
     psychoJS.experiment.addData("unmetNeeds", unmetNeedsString);
     psychoJS.experiment.nextEntry();
   }
+
+  // Everything that determines compatibility above is synchronous once the
+  // optional write-in identity has been resolved. Publish the complete verdict
+  // and its diagnostic row BEFORE these telemetry-only awaits. A close while a
+  // benchmark is pending can therefore preserve every evaluated need, and a
+  // re-evaluation never carries resolved needs into that asynchronous window.
+  const fontRenderResult = rc?.fontRenderSec ?? (await measureFontRender());
+  const heapAllocResult =
+    rc?.heap100MBAllocSec ??
+    // Allocation failure is missing telemetry, not an incompatible device.
+    (await measureHeapAllocation().catch(() => -1));
+  if (rc) {
+    rc.fontRenderSec = fontRenderResult;
+    rc.heap100MBAllocSec = heapAllocResult;
+  }
+
   return {
     notes: notes,
     proceed: deviceIsCompatibleBool,
@@ -1092,8 +1114,6 @@ export const getCompatibilityRequirements = (
 
   if (deviceInfo["deviceSysFamily"] == "Mac")
     deviceInfo["deviceSysFamily"] = "macOS";
-  if (deviceInfo["deviceBrowser"] == "Microsoft Edge")
-    deviceInfo["deviceBrowser"] = "Edge";
 
   var deviceIsCompatibleBool = true;
   var msg = [];
@@ -1130,7 +1150,10 @@ export const getCompatibilityRequirements = (
       }
       break;
     case "not": //report incompatible browsers, ignore browser version
-      check = compatibleBrowser.includes("not" + deviceInfo["deviceBrowser"]);
+      check = browserListExcludes(
+        compatibleBrowser,
+        deviceInfo["deviceBrowser"],
+      );
       deviceIsCompatibleBool = deviceIsCompatibleBool && !check;
       if (check) {
         unmetNeeds.push("_needBrowser");
@@ -1160,7 +1183,10 @@ export const getCompatibilityRequirements = (
       }
       break;
     default: // report compatible browsers
-      check = compatibleBrowser.includes(deviceInfo["deviceBrowser"]);
+      check = browserListIncludes(
+        compatibleBrowser,
+        deviceInfo["deviceBrowser"],
+      );
       deviceIsCompatibleBool = deviceIsCompatibleBool && check;
       if (!check) {
         unmetNeeds.push("_needBrowser");

@@ -282,6 +282,56 @@ describe("stampUnloadExit — label the pending row when the page unloads live",
     ]);
   });
 
+  test("a pending incompatible audit gains its classification without being overwritten", () => {
+    experiment()._experiment._currentTrialData = {
+      error: "incompatible",
+      unmetNeeds: "_needBrowser",
+      currentFunction: "compatibilityFlow",
+      experimentCompleteBool: false,
+    };
+
+    stampUnloadExit();
+
+    const p = experiment();
+    expect(p.experiment.addData).toHaveBeenCalledWith(
+      "completionCodeEnglish",
+      "deviceIncompatible",
+    );
+    expect(p.experiment.addData).not.toHaveBeenCalledWith(
+      "error",
+      expect.anything(),
+    );
+    expect(p._experiment.nextEntry).toHaveBeenCalledTimes(1);
+  });
+
+  test("a need-free tab close does not gain an incompatible classification", () => {
+    status.currentFunction = "compatibilityFlow";
+
+    stampUnloadExit();
+
+    expect(experiment().experiment.addData).not.toHaveBeenCalledWith(
+      "completionCodeEnglish",
+      expect.anything(),
+    );
+  });
+
+  test("a pending audit's existing English classification is preserved", () => {
+    experiment()._experiment._currentTrialData = {
+      error: "incompatible",
+      unmetNeeds: "_needBrowser",
+      completionCodeEnglish: "aborted",
+      experimentCompleteBool: false,
+    };
+
+    stampUnloadExit();
+
+    expect(experiment().experiment.addData).not.toHaveBeenCalledWith(
+      "completionCodeEnglish",
+      expect.anything(),
+    );
+    expect(experiment()._experiment.nextEntry).toHaveBeenCalledTimes(1);
+  });
+
   test("current incompatibility stays primary over a later tab close", () => {
     status.currentFunction = "compatChooseCamera";
     status.compatibilityUnmetNeeds = ["_needMemoryGB"];
@@ -291,6 +341,12 @@ describe("stampUnloadExit — label the pending row when the page unloads live",
     const addData = experiment().experiment.addData as jest.Mock;
     expect(addData).toHaveBeenCalledWith("unmetNeeds", "_needMemoryGB");
     expect(addData).toHaveBeenCalledWith("error", "incompatible");
+    // The close cannot redirect to Prolific, but its saved classification must
+    // still match an orderly incompatible termination for Sessions reporting.
+    expect(addData).toHaveBeenCalledWith(
+      "completionCodeEnglish",
+      "deviceIncompatible",
+    );
     expect(addData).not.toHaveBeenCalledWith(
       "error",
       expect.stringContaining("participant:tabClosed"),

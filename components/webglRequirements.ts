@@ -93,38 +93,44 @@ export const measureWebGLCapabilities = (): WebGLCapabilities => {
   };
   if (typeof document === "undefined") return unsupported;
 
-  const canvas = document.createElement("canvas");
-  const gl =
-    (canvas.getContext("webgl2") as WebGLRenderingContext | null) ||
-    (canvas.getContext("webgl") as WebGLRenderingContext | null) ||
-    (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
-  if (!gl) return unsupported;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl =
+      (canvas.getContext("webgl2") as WebGLRenderingContext | null) ||
+      (canvas.getContext("webgl") as WebGLRenderingContext | null) ||
+      (canvas.getContext("experimental-webgl") as WebGLRenderingContext | null);
+    if (!gl) return unsupported;
 
-  let unmaskedVendor = "";
-  let unmaskedRenderer = "";
-  const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
-  if (debugInfo) {
-    unmaskedVendor = String(
-      gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) ?? "",
-    );
-    unmaskedRenderer = String(
-      gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? "",
-    );
+    let unmaskedVendor = "";
+    let unmaskedRenderer = "";
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    if (debugInfo) {
+      unmaskedVendor = String(
+        gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) ?? "",
+      );
+      unmaskedRenderer = String(
+        gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? "",
+      );
+    }
+
+    const viewportDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    return {
+      supported: true,
+      version: parseVersionNumber(gl.getParameter(gl.VERSION) as string),
+      glslVersion: String(gl.getParameter(gl.SHADING_LANGUAGE_VERSION) ?? ""),
+      vendor: String(gl.getParameter(gl.VENDOR) ?? ""),
+      renderer: String(gl.getParameter(gl.RENDERER) ?? ""),
+      unmaskedVendor,
+      unmaskedRenderer,
+      textureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+      portSize: viewportDims ? Number(viewportDims[0]) : null,
+      webgpuAPI,
+    };
+  } catch (_) {
+    // Privacy/security hooks and broken/lost contexts may throw rather than
+    // return null. Unsupported WebGL is an explainable unmet need, not a crash.
+    return unsupported;
   }
-
-  const viewportDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
-  return {
-    supported: true,
-    version: parseVersionNumber(gl.getParameter(gl.VERSION) as string),
-    glslVersion: String(gl.getParameter(gl.SHADING_LANGUAGE_VERSION) ?? ""),
-    vendor: String(gl.getParameter(gl.VENDOR) ?? ""),
-    renderer: String(gl.getParameter(gl.RENDERER) ?? ""),
-    unmaskedVendor,
-    unmaskedRenderer,
-    textureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
-    portSize: viewportDims ? Number(viewportDims[0]) : null,
-    webgpuAPI,
-  };
 };
 
 const atLeast = (value: number | null, minimum: number): boolean =>
@@ -152,16 +158,30 @@ export const webGLMeetsNeed = (
  * Shared by the ✓/✗ device-facts checklist and the fatal compatibility
  * check so both always agree.
  */
-export const getWebGLRequirements = (paramReader: {
-  read: (name: string) => string[];
-}): {
+/**
+ * Read `_needWebGL` from the experiment table and measure the device once.
+ * Shared by the ✓/✗ device-facts checklist and the fatal compatibility
+ * check so both always agree. GPU capabilities cannot change without a
+ * reload, so `sessionCache` (the Remote Calibrator instance) keeps the probe
+ * to one WebGL context per participant; the need itself is re-read every
+ * time.
+ */
+export const getWebGLRequirements = (
+  paramReader: {
+    read: (name: string) => string[];
+  },
+  sessionCache: { _eeWebglCapabilities?: WebGLCapabilities } | null = null,
+): {
   need: WebGLNeed;
   capabilities: WebGLCapabilities;
   meetsNeed: boolean;
   unmet: WebGLUnmetDimension[];
 } => {
   const need = parseNeedWebGL(paramReader?.read("_needWebGL")?.[0]);
-  const capabilities = measureWebGLCapabilities();
+  const capabilities =
+    sessionCache?._eeWebglCapabilities ?? measureWebGLCapabilities();
+  if (sessionCache && !sessionCache._eeWebglCapabilities)
+    sessionCache._eeWebglCapabilities = capabilities;
   const verdict = webGLMeetsNeed(capabilities, need);
   return { need, capabilities, meetsNeed: verdict.ok, unmet: verdict.unmet };
 };

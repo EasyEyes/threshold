@@ -52,6 +52,7 @@ export const SIM_E2E_PORT_NEEDS = {
   markDot: 1,
   fontGeometryColumns: 1,
   cameraFailures: 5,
+  earlyCompatibility: 2,
   drillDeterminism: 1,
   /** stimLifecycle suite: geometry-disposal regression (one dev server). */
   stimLifecycle: 1,

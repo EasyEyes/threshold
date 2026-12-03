@@ -125,6 +125,49 @@ export const renderPhraseHTML = (text) => {
 // them across the flow/check boundary.
 // ---------------------------------------------------------------------------
 
+/** Canonical name used only for requirement matching; raw labels remain reportable. */
+export const normalizeBrowserName = (browserName) => {
+  const name = String(browserName ?? "").trim();
+  if (/^Microsoft Edge$/i.test(name)) return "Edge";
+  if (/^Chrome Mobile$/i.test(name)) return "Chrome";
+  return name;
+};
+
+export const browserListIncludes = (browserList, detectedBrowser) =>
+  (browserList ?? []).some((candidate) =>
+    browserMatches(candidate, detectedBrowser),
+  );
+
+/**
+ * Does one requirement entry accept a device detected as `detectedBrowser`?
+ * Matching is asymmetric: the broad `Chrome` category accepts the more
+ * specific mobile label, but the explicit `Chrome Mobile` category does not
+ * accept desktop Chrome.
+ */
+export const browserMatches = (requiredBrowser, detectedBrowser) => {
+  const requiredRaw = String(requiredBrowser ?? "").trim();
+  const detectedRaw = String(detectedBrowser ?? "").trim();
+  if (normalizeBrowserName(requiredRaw) !== normalizeBrowserName(detectedRaw))
+    return false;
+  return (
+    !/^Chrome Mobile$/i.test(requiredRaw) ||
+    /^Chrome Mobile$/i.test(detectedRaw)
+  );
+};
+
+/**
+ * True when an exclusion entry ("notX") rejects this device. Each entry is
+ * tested against the DETECTED label, so the specific exclusions keep working:
+ * `notChrome` rejects desktop and mobile Chrome, `notChrome Mobile` rejects
+ * only the mobile label, and `notMicrosoft Edge` rejects Edge.
+ */
+export const browserListExcludes = (browserList, detectedBrowser) =>
+  (browserList ?? []).some((candidate) => {
+    const candidateRaw = String(candidate ?? "").trim();
+    if (!/^not/i.test(candidateRaw)) return false;
+    return browserMatches(candidateRaw.replace(/^not/i, ""), detectedBrowser);
+  });
+
 export const detectBrowser = () => {
   const userAgent = navigator.userAgent || navigator.vendor || window.opera;
 
@@ -293,7 +336,10 @@ export const detectScreenColorCapabilities = () => {
   return caps;
 };
 
-export const getScreenColorPipelineNeeds = (paramReader) => {
+export const getScreenColorPipelineNeeds = (
+  paramReader,
+  sessionCache = null,
+) => {
   const colorSpaceRaw = readGlobalParamIfKnown(
     paramReader,
     "_screenColorSpace",
@@ -317,7 +363,12 @@ export const getScreenColorPipelineNeeds = (paramReader) => {
       capabilities: null,
     };
   }
-  const capabilities = detectScreenColorCapabilities();
+  const capabilities =
+    sessionCache?._eeScreenColorCapabilities ?? detectScreenColorCapabilities();
+  // Canvas/WebGL capabilities cannot change without a reload; keep the probe
+  // to one WebGL context per participant (the early gate re-evaluates).
+  if (sessionCache && !sessionCache._eeScreenColorCapabilities)
+    sessionCache._eeScreenColorCapabilities = capabilities;
   return {
     needsWideGamut,
     needsFloat16,
@@ -696,6 +747,8 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
     "Microsoft Edge",
     "Edge",
   );
+  const detectedBrowserForCompatibility =
+    normalizeBrowserName(_detectedBrowserRaw);
   const detectedBrowserVersionRaw = rc?.browserVersion?.value || "";
   const compatibleBrowser = (paramReader.read("_needBrowser")?.[0] || "all")
     .split(",")
@@ -716,15 +769,16 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
     // Any browser allowed.
   } else if (browserType === "not") {
     if (
-      detectedBrowserRaw &&
-      compatibleBrowser.includes("not" + detectedBrowserRaw)
+      detectedBrowserForCompatibility &&
+      browserListExcludes(compatibleBrowser, _detectedBrowserRaw)
     ) {
       browserOK = false;
       browserDetailKey = "EE_compatibilityFactDetailNotAllowed";
     }
   } else {
     const browserWrong =
-      detectedBrowserRaw && !compatibleBrowser.includes(detectedBrowserRaw);
+      detectedBrowserForCompatibility &&
+      !browserListIncludes(compatibleBrowser, _detectedBrowserRaw);
     let versionTooLow = false;
     if (compatibleBrowserVersionMin > 0) {
       const major = Number(String(detectedBrowserVersionRaw).split(".")[0]);
@@ -881,7 +935,7 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
   // Screen color pipeline. _screenColorSpace=display-p3 needs wide-gamut
   // (Display-P3) support; _screenFloat16Bool=TRUE needs Chrome or Edge 122+
   // (the WebGL2 drawingBufferStorage API). See getScreenColorPipelineNeeds.
-  const screenColorNeeds = getScreenColorPipelineNeeds(paramReader);
+  const screenColorNeeds = getScreenColorPipelineNeeds(paramReader, rc);
   if (screenColorNeeds.needsWideGamut) {
     facts.push({
       ok: screenColorNeeds.wideGamutOk,
@@ -914,7 +968,7 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
   // minimums; no WebGL context at all is always unmet. Row always shown —
   // the defaults apply to every study. English fallbacks pending phrase
   // keys (EE_WebGLGraphics, EE_webglUnavailable, EE_webglBelowMinimum).
-  const webgl = getWebGLRequirements(paramReader);
+  const webgl = getWebGLRequirements(paramReader, rc);
   let webglValue;
   if (webgl.meetsNeed) {
     webglValue = `WebGL ${webgl.capabilities.version}`;
