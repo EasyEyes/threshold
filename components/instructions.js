@@ -18,6 +18,7 @@ import { readi18nPhrases } from "./readPhrases.js";
 import { colorCALReadyForBlock } from "./photometry.js";
 import { Screens } from "./multiple-displays/globals.ts";
 import { computeFixationPosNow } from "./fixation.ts";
+import { readRsvpSpeechPhrase } from "./rsvpSpeech/rsvpSpeechPhrases";
 export const returnOrClickProceed = (L, responseType, prev = "") => {
   switch (responseType) {
     case 0:
@@ -132,6 +133,8 @@ const _timingInitialByThresholdParam = (
 };
 
 const rsvpReadingAutomaticSpeechResponse = (L) => {
+  const instruction = readRsvpSpeechPhrase("T_rsvpSpeechReadingInstruction", L);
+  if (instruction) return `${instruction}\n\n`;
   const extraSpace =
     readi18nPhrases("EE_LanguageUsesSpacesBool", L) === "TRUE" ? " " : "";
   return extraSpace + `${readi18nPhrases("T_speakRsvpReading", L)}\n\n`;
@@ -141,16 +144,27 @@ const rsvpReadingAutomaticSpeechBegin = (
   L,
   responseType = 1,
   trialsThisBlock = 0,
-) =>
-  replacePlaceholders(
-    readi18nPhrases("T_thresholdRsvpReadingBeginBlock", L),
-    trialsThisBlock,
-  ) +
-  rsvpReadingAutomaticSpeechResponse(L) +
-  `${readi18nPhrases("T_escapeToQuit", L)} ${returnOrClickProceed(
+) => {
+  const legacyBegin = readi18nPhrases("T_thresholdRsvpReadingBeginBlock", L);
+  const hasNewInstruction = readRsvpSpeechPhrase(
+    "T_rsvpSpeechReadingInstruction",
     L,
-    responseType,
-  )}\n\n`;
+  );
+  const firstLine = legacyBegin.split(/\r?\n/, 1)[0];
+  const introduction = hasNewInstruction
+    ? /\[\[(xxx|n11)\]\]/i.test(firstLine)
+      ? `${replacePlaceholders(firstLine, trialsThisBlock)}\n`
+      : ""
+    : replacePlaceholders(legacyBegin, trialsThisBlock);
+  return (
+    introduction +
+    rsvpReadingAutomaticSpeechResponse(L) +
+    `${readi18nPhrases("T_escapeToQuit", L)} ${returnOrClickProceed(
+      L,
+      responseType,
+    )}\n\n`
+  );
+};
 
 export const instructionsText = {
   initial: (L) => {

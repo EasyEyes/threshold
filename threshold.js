@@ -5110,7 +5110,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                 ));
           if (automaticSpeechModes.length > 0 && !automaticSpeechOnly) {
             rsvpReadingBlockInstructs +=
-              instructionsText.rsvpReadingAutomaticSpeechResponse(L);
+              "\n" + instructionsText.rsvpReadingAutomaticSpeechResponse(L);
           }
           _instructionSetup(rsvpReadingBlockInstructs, status.block, true, 1.0);
           rsvpReadingWordsForThisBlock.current = getThisBlockRSVPReadingWords(
@@ -9349,6 +9349,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             t,
             frameN,
             instructions,
+            rc.language.value,
           );
           break;
         case "movie":
