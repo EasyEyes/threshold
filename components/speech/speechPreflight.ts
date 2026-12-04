@@ -1,6 +1,6 @@
 import { rsvpSpeechPreflight } from "../global";
 import { readi18nPhrases } from "../readPhrases";
-import { getPhrases } from "../../parameters/phrasesRegistry";
+import { readRsvpSpeechPhrase } from "../rsvpSpeech/rsvpSpeechPhrases";
 import { calculateAudioSignalMetrics } from "./audioSignal";
 import {
   MicrophoneError,
@@ -393,12 +393,12 @@ let activeController: ActivePreflightController | undefined;
 const CONFIRMATION_MS = 1200;
 
 export const showRsvpSpeechPreparation = (language: string): (() => void) => {
+  const message = readRsvpSpeechPhrase("T_rsvpSpeechPreparingTrial", language);
+  if (!message) return () => {};
   const panel = document.createElement("section");
   panel.className = "rsvp-speech-preflight rsvp-speech-preflight--preparing";
   panel.setAttribute("role", "status");
-  panel.textContent =
-    getPhrases().T_rsvpSpeechPreparingTrial?.[language] ??
-    "Preparing the first trial…";
+  panel.textContent = message;
   // Don't flash the panel when preparation is fast.
   const timer = window.setTimeout(() => document.body.append(panel), 350);
   const close = (): void => {
@@ -432,20 +432,34 @@ export const mountRsvpSpeechPreflight = ({
 
   const container = document.createElement("section");
   container.id = PREFLIGHT_ELEMENT_ID;
-  container.className = "rsvp-speech-preflight";
+  container.className = "rsvp-speech-preflight-overlay";
+  container.setAttribute("role", "dialog");
+  container.setAttribute("aria-modal", "true");
+  container.setAttribute("aria-label", copy.startButton);
+  container.dir = "auto";
+  container.tabIndex = -1;
+
+  const panel = document.createElement("div");
+  panel.className = "rsvp-speech-preflight";
 
   const message = document.createElement("p");
   message.id = "rsvp-speech-preflight-message";
   message.className = "rsvp-speech-preflight__message";
   setMessage(message, copy.introduction);
-  container.setAttribute("aria-labelledby", message.id);
+  container.setAttribute("aria-describedby", message.id);
 
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "rsvp-speech-preflight__button";
+  button.className = "btn btn-success rsvp-speech-preflight__button";
   button.textContent = copy.startButton;
 
-  container.append(message, button);
+  container.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    event.preventDefault();
+    (button.disabled || button.hidden ? container : button).focus();
+  });
+  panel.append(message, button);
+  container.append(panel);
   document.body.appendChild(container);
 
   rsvpSpeechPreflight.required = true;
@@ -486,6 +500,7 @@ export const mountRsvpSpeechPreflight = ({
     rsvpSpeechPreflight.status = "running";
     rsvpSpeechPreflight.lastFailureCode = undefined;
     button.disabled = true;
+    container.focus();
 
     try {
       const result = await runPreflight({
@@ -513,7 +528,7 @@ export const mountRsvpSpeechPreflight = ({
       }
 
       setMessage(message, copy.success);
-      container.classList.add("rsvp-speech-preflight--success");
+      panel.classList.add("rsvp-speech-preflight--success");
       button.hidden = true;
       confirmationTimer = window.setTimeout(() => {
         if (cancelled) return;

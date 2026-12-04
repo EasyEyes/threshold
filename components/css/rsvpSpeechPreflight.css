@@ -1,7 +1,33 @@
+.rsvp-speech-preflight-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000000;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 1rem;
+  background: rgb(0 0 0 / 55%);
+}
+
+body:has(.swal2-container) .rsvp-speech-preflight-overlay {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.rsvp-speech-preflight-overlay .rsvp-speech-preflight {
+  position: static;
+  justify-items: start;
+  width: min(36rem, 100%);
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 0;
+  border-radius: 0.4rem;
+  text-align: start;
+}
+
 .rsvp-speech-preflight {
   position: fixed;
   z-index: 999998;
-  inset: auto 0 clamp(1rem, 10vh, 6rem);
   margin-inline: auto;
   box-sizing: border-box;
   width: min(34rem, calc(100vw - 2rem));
@@ -30,19 +56,9 @@
 }
 
 .rsvp-speech-preflight__button {
-  padding: 0.65rem 1.1rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: #18568a;
-  color: #fff;
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.rsvp-speech-preflight__button:focus-visible {
-  outline: 2px solid #18568a;
-  outline-offset: 3px;
+  justify-self: center;
+  min-height: 2.75rem;
+  font-weight: 600;
 }
 
 .rsvp-speech-preflight--success {

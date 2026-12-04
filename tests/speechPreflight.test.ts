@@ -289,7 +289,7 @@ describe("mountRsvpSpeechPreflight", () => {
       },
     );
 
-    mountRsvpSpeechPreflight({
+    const dialog = mountRsvpSpeechPreflight({
       block: 2,
       language: "en-US",
       copy,
@@ -297,8 +297,14 @@ describe("mountRsvpSpeechPreflight", () => {
       runPreflight,
     });
 
+    const button = dialog.querySelector<HTMLButtonElement>("button")!;
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(button.classList.contains("btn-success")).toBe(true);
+    expect(document.activeElement).toBe(button);
     expect(isRsvpSpeechPreflightBlocking()).toBe(true);
-    document.querySelector<HTMLButtonElement>("button")?.click();
+    button.click();
+    expect(document.activeElement).toBe(dialog);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -311,6 +317,7 @@ describe("mountRsvpSpeechPreflight", () => {
     jest.advanceTimersByTime(1200);
 
     expect(onPassed).toHaveBeenCalledTimes(1);
+    expect(dialog.isConnected).toBe(false);
     expect(rsvpSpeechPreflight).toMatchObject({
       completed: true,
       required: false,
@@ -411,12 +418,27 @@ describe("first speech trial preparation indicator", () => {
   afterEach(() => jest.useRealTimers());
 
   it("never appears when preparation finishes quickly", () => {
+    jest.mocked(getPhrases).mockReturnValueOnce({
+      T_rsvpSpeechPreparingTrial: { en: "Preparing the first trial…" },
+    });
     const close = showRsvpSpeechPreparation("en");
     close();
     jest.advanceTimersByTime(350);
     expect(
       document.querySelector(".rsvp-speech-preflight--preparing"),
     ).toBeNull();
+  });
+
+  it("uses the published English phrase if the study language is missing", () => {
+    jest.mocked(getPhrases).mockReturnValueOnce({
+      T_rsvpSpeechPreparingTrial: { en: "Preparing the first trial …" },
+    });
+    const close = showRsvpSpeechPreparation("fr");
+    jest.advanceTimersByTime(350);
+    expect(
+      document.querySelector(".rsvp-speech-preflight--preparing")?.textContent,
+    ).toBe("Preparing the first trial …");
+    close();
   });
 
   it("uses the localized text when available and cleans up after navigation", () => {

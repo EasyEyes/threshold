@@ -71,6 +71,7 @@ import {
 import { isGoogleRelayProvider } from "./speech/speechToken.ts";
 import { registerRsvpSpeechResult } from "./rsvpSpeech/rsvpSpeechRegistrar.ts";
 import { simulateActive } from "./simulatedState.ts";
+import { rsvpSpeechFinishInstructions } from "./rsvpSpeech/rsvpSpeechPhrases";
 
 export class RSVPReadingTargetSet {
   constructor(
@@ -524,7 +525,12 @@ let restInstructionsBool = true;
 let start = undefined;
 let rsvpDelayBeforeResponseStartT = undefined;
 // TODO we need to return TRUE if t < delayBeforeStimOnsetSec
-export const _rsvpReading_trialRoutineEachFrame = (t, frameN, instructions) => {
+export const _rsvpReading_trialRoutineEachFrame = (
+  t,
+  frameN,
+  instructions,
+  language,
+) => {
   const doneShowingStimuliBool =
     typeof rsvpReadingTargetSets.current === "undefined" &&
     rsvpReadingTargetSets.upcoming.length === 0;
@@ -583,7 +589,20 @@ export const _rsvpReading_trialRoutineEachFrame = (t, frameN, instructions) => {
       instructions.tSTart = t;
       instructions.frameNStart = frameN;
       if (!isRsvpReadingMatrixResponseMode(responseMode)) {
-        instructions.setText("");
+        const speechController = isRsvpReadingAutomaticSpeechResponseMode(
+          responseMode,
+        )
+          ? rsvpSpeechRuntime.controller
+          : undefined;
+        instructions.setText(
+          speechController
+            ? rsvpSpeechFinishInstructions(
+                language,
+                speechController.configuration.finishPhrase,
+                true,
+              )
+            : "",
+        );
       }
       instructions.setAutoDraw(true);
       restInstructionsBool = false;
