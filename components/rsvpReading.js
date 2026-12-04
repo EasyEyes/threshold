@@ -49,6 +49,7 @@ import {
   showPhraseIdentification,
 } from "./response";
 import { colorRGBASnippetToRGBA } from "./utils";
+import { getDrawnFont } from "./fontTransparency.ts";
 import { defineTargetForCursorTracking } from "./cursorTracking";
 import { paramReader } from "../parameters/paramReader.ts";
 import { XYPxOfDeg } from "./multiple-displays/utils.ts";
@@ -206,6 +207,13 @@ export class RSVPReadingTargetSet {
 
   _generateTypographicStims(strings) {
     const text = strings.join("\n");
+    // Transparency is a linear-light mix with the screen color, drawn
+    // opaque (see fontTransparency.ts).
+    const drawnFont = getDrawnFont(
+      font.colorRGBA,
+      this.paramReader.read("screenColorRGBA", this.BC),
+      this.opacity,
+    );
     // TODO use Paragraph class
     const readingStim = new TextStim({
       name: `typographicReadingTarget-${this.orderNumber}}`,
@@ -217,8 +225,8 @@ export class RSVPReadingTargetSet {
       height: this._heightPx,
       wrapWidth: window.innerWidth * 2,
       ori: 0.0,
-      color: colorRGBASnippetToRGBA(font.colorRGBA),
-      opacity: this.opacity,
+      color: colorRGBASnippetToRGBA(drawnFont.colorRGBA),
+      opacity: drawnFont.opacity,
       depth: 999999,
       padding: this.paramReader.read("fontPadding", this.BC),
       characterSet: readFontMetricsCharacterSet(this.paramReader, this.BC),
@@ -476,6 +484,13 @@ const _generateLetterStimsForWord = (
     ? `${name}-letterWordStim-${word}`
     : `letterWordStim-${word}`;
   const metricsCharacterSet = readFontMetricsCharacterSet(reader, BC);
+  // Transparency is a linear-light mix with the screen color, drawn opaque
+  // (see fontTransparency.ts).
+  const drawnFont = getDrawnFont(
+    font.colorRGBA,
+    reader.read("screenColorRGBA", BC),
+    opacity,
+  );
   const letters = letterPositions.map((p, i) => {
     const s = new TextStim({
       name: nameBase + `-${word[i]}`,
@@ -487,8 +502,8 @@ const _generateLetterStimsForWord = (
       height: heightPx,
       wrapWidth: undefined,
       ori: 0.0,
-      color: colorRGBASnippetToRGBA(font.colorRGBA),
-      opacity,
+      color: colorRGBASnippetToRGBA(drawnFont.colorRGBA),
+      opacity: drawnFont.opacity,
       depth: 999999,
       padding: reader.read("fontPadding", BC),
       characterSet: metricsCharacterSet,
