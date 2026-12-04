@@ -105,9 +105,25 @@ exports[`Part A: example tables demoFlickeringGaborMovie.csv — error output is
 ]
 `;
 
+exports[`Part A: example tables early-browser-os-requirement-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables early-compat-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables early-cores-requirement-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables early-device-compat-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-estimated-cores-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-float16-requirement-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-memory-requirement-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-metadata-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-screen-requirement-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables early-webgl-requirement-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables fontVariantLigatures-test.csv — error output is unchanged 1`] = `[]`;
 

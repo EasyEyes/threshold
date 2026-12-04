@@ -3,7 +3,6 @@ import { status } from "./status";
 import { getGlossary } from "../parameters/glossaryRegistry";
 import { isProlificExperiment } from "./externalServices.ts";
 import { readi18nPhrases } from "./readPhrases";
-import { checkBrowserSoundOutputSelectionSupport } from "./soundOutput.ts";
 import { renderMarkdown } from "./markdownInline.js";
 
 import { db } from "./firebase/firebase.js";
@@ -19,7 +18,10 @@ import {
 } from "./compatibilityCheckHelpers";
 import { recruitmentServiceData } from "./recruitmentService";
 import { measureFontRender, measureHeapAllocation } from "./performanceTests";
-import { getWebGLRequirements } from "./webglRequirements";
+import {
+  DeviceEvaluationError,
+  evaluateDeviceRequirements,
+} from "./deviceEvaluation.ts";
 import { getOptimalSharedFontSize } from "./fontSizeUtils.ts";
 import {
   buildKnownFactsList,
@@ -30,13 +32,10 @@ import {
   getCompatibilityBodyTopOffset,
   getDeviceType,
   getPaperRulerNote,
-  getScreenColorPipelineNeeds,
   handleLanguage,
   isLanguageRTL,
   mountCompatibilityChrome,
   neutralizeEnlargedInlineIcons,
-  browserListIncludes,
-  browserListExcludes,
   setBodyDirForLanguage,
   styleCompatListItemGrid,
   summarizeKnownDeviceFacts,
@@ -546,11 +545,6 @@ const displayBrowserNameInput = async (reader, Language, rc = null) => {
   });
 };
 
-const RECOVERABLE_SCREEN_NEEDS = new Set([
-  "_needScreenWidthDeg",
-  "_needScreenHeightDeg",
-]);
-
 /** Early rejection follows the evaluation's sole recoverability verdict. */
 export const shouldRejectEarlyCompatibility = (compMsg) =>
   Boolean(compMsg && !compMsg.proceed && !compMsg.promptRefresh);
@@ -564,12 +558,12 @@ export const checkSystemCompatibility = async (
   MeasureMeters = null,
   needBrowserName = "allowSpoofing",
   headphoneCheckMeetsRequirement = true,
+  participantAssisted = {},
 ) => {
   // handle language
   handleLanguage(lang, rc, useEnglishNamesForLanguage);
 
-  var Language = rc.language.value;
-  var check = false;
+  const Language = rc.language.value;
 
   if (needBrowserName === "writeIn" && rc) {
     await displayBrowserNameInput(reader, Language, rc);
@@ -583,143 +577,28 @@ export const checkSystemCompatibility = async (
     }
   }
 
-  const requirements = getCompatibilityRequirements(
-    reader,
-    Language,
-    false,
-    rc,
-  );
-  // Publish the base verdict immediately, retaining the previous complete
-  // verdict while this synchronous evaluation runs. The complete verdict
-  // replaces both below, before any telemetry benchmark can await.
-  status.compatibilityUnmetNeeds = [
-    ...new Set([
-      ...(status.compatibilityUnmetNeeds ?? []),
-      ...(requirements.unmetNeeds ?? []),
-    ]),
-  ];
-
-  // NOTE: `requirements.compatibilityRequirements` (the compact "this study
-  // needs ..." statement) and `requirements.describeDevice` (the "your device
-  // is ..." sentence) are intentionally NOT shown to the participant here. The
-  // participant instead sees the friendly ✓/✗ device-facts checklist rendered
-  // by displayCompatibilityMessage (via summarizeKnownDeviceFacts). Those
-  // strings are still produced by getCompatibilityRequirements for the Compiler
-  // (scientist) page, which renders them in the experiment Description.
-  var deviceIsCompatibleBool = requirements.deviceIsCompatibleBool;
-  const cameraMsg = requirements.cameraMsg || "";
-  // Failed needs of THIS evaluation — seeded from the requirements check and
-  // extended below. Never a session history: a re-run (language change,
-  // refresh) replaces the verdict, so a resolved need must disappear.
-  const unmetNeeds = [...(requirements.unmetNeeds ?? [])];
-
-  // if (MeasureMeters) {
-  //   MeasureMeters.needMeasureMeters = reader.read("_needMeasureMeters")[0];
-  //   MeasureMeters.canMeasureMeters = reader.read("_canMeasureMeters")[0];
-  //   if (MeasureMeters && MeasureMeters.needMeasureMeters > 0) {
-  //     await displayNeedMeasureMetersInput(
-  //       reader,
-  //       rc.language.value,
-  //       MeasureMeters,
-  //     );
-  //     if (MeasureMeters.canMeasureMeters < MeasureMeters.needMeasureMeters) {
-  //       deviceIsCompatibleBool = false;
-  //       compatibilityRequirements.push(
-  //         " " +
-  //           readi18nPhrases("EE_minimumMeasureMeters", Language).replace(
-  //             "[[N11]]",
-  //             MeasureMeters.needMeasureMeters,
-  //           ),
-  //       );
-  //       unmetNeeds.push("_needMeasureMeters");
-  //     }
-  //   }
-  // }
-  // const unmetNeeds = requirements.unmetNeeds;
-
-  // add screen size to compatibility test
-  // Get screenWidthPx and screenHeightPx of the participant's screen
-  const screenWidthPx = window.screen.width;
-  const screenHeightPx = window.screen.height;
-  // read blocks
-  const nBlocks = Math.max(...reader.read("block", "__ALL_BLOCKS__"));
-
-  const disabledBlocks = [];
-  const disabledConditions = [];
-  for (let i = 1; i <= nBlocks; i++) {
-    const conditionEnabled = reader.read("conditionEnabledBool", i);
-    const conditionTrials = reader.read("conditionTrials", i);
-    const isActive = (j) => conditionEnabled[j] && conditionTrials[j] > 0;
-    const blockEnabledBool = conditionEnabled.some((_, j) => isActive(j));
-    if (!blockEnabledBool) {
-      disabledBlocks.push(i);
-    }
-
-    for (let j = 1; j <= conditionEnabled.length; j++) {
-      if (!isActive(j - 1)) {
-        disabledConditions.push(i + "_" + j);
-      }
-    }
+  let evaluation;
+  try {
+    evaluation = evaluateDeviceRequirements(reader, rc, {
+      cameraEvaluatedBool: participantAssisted.cameraEvaluatedBool ?? false,
+      headphoneCheckEvaluatedBool:
+        participantAssisted.headphoneCheckEvaluatedBool ??
+        !headphoneCheckMeetsRequirement,
+      headphoneCheckMeetsRequirement,
+    });
+  } catch (error) {
+    if (error instanceof DeviceEvaluationError)
+      status.compatibilityUnmetNeeds = [...error.unmetNeeds];
+    throw error;
   }
-
-  const minScreenWidthPx = [];
-  const minScreenHeightPx = [];
-  for (let i = 1; i <= nBlocks; i++) {
-    const conditionEnabled = reader.read("conditionEnabledBool", i);
-    const conditionTrials = reader.read("conditionTrials", i);
-    const blockEnabledBool = conditionEnabled.some(
-      (_, j) => conditionEnabled[j] && conditionTrials[j] > 0,
-    );
-    if (!blockEnabledBool) {
-      continue;
-    }
-    // compute across all conditions
-    const needTargetAsSmallAsDegAll = reader.read("needTargetAsSmallAsDeg", i);
-    const minScreenWidthDegAll = reader.read("needScreenWidthDeg", i);
-    const minScreenHeightDegAll = reader.read("needScreenHeightDeg", i);
-
-    // remove disabled conditions
-    const needTargetAsSmallAsDeg = needTargetAsSmallAsDegAll.filter(
-      (item, index) => !disabledConditions.includes(i + "_" + (index + 1)),
-    );
-    const minScreenWidthDeg = Math.max(
-      ...minScreenWidthDegAll.filter(
-        (item, index) => !disabledConditions.includes(i + "_" + (index + 1)),
-      ),
-    );
-    const minScreenHeightDeg = Math.max(
-      ...minScreenHeightDegAll.filter(
-        (item, index) => !disabledConditions.includes(i + "_" + (index + 1)),
-      ),
-    );
-
-    const nConditions = needTargetAsSmallAsDeg.length;
-    //calculate minPxPerDeg for each condition
-    const minPxPerDegInCondition = [];
-    for (let j = 0; j < nConditions; j++) {
-      const targetMinPx =
-        reader.read("targetMinPhysicalPx", i + "_" + (j + 1)) /
-        window.devicePixelRatio;
-
-      minPxPerDegInCondition.push(targetMinPx / needTargetAsSmallAsDeg[j]);
-    }
-
-    const minPxPerDegInBlock = Math.max(...minPxPerDegInCondition);
-    const minScreenWidthDegInBlock = minScreenWidthDeg;
-    const minScreenHeightDegInBlock = minScreenHeightDeg;
-
-    const tand = (x) => Math.tan((x * Math.PI) / 180);
-
-    minScreenWidthPx.push(
-      (minPxPerDegInBlock * tand(minScreenWidthDegInBlock / 2)) / tand(1 / 2),
-    );
-    minScreenHeightPx.push(
-      (minPxPerDegInBlock * tand(minScreenHeightDegInBlock / 2)) / tand(1 / 2),
-    );
-  }
-
-  const minWidthPx = Math.ceil(Math.max(...minScreenWidthPx));
-  const minHeightPx = Math.ceil(Math.max(...minScreenHeightPx));
+  // Publish this evaluation immediately for close/termination safety. The same
+  // object and array are returned and replace prior verdicts before telemetry.
+  status.compatibilityUnmetNeeds = evaluation.unmetNeeds;
+  const screenValue = evaluation.requirements.screenResolution.value.value;
+  const screenWidthPx = screenValue.widthPx;
+  const screenHeightPx = screenValue.heightPx;
+  const { minWidthPx, minHeightPx } =
+    evaluation.requirements.screenResolution.need;
 
   // require minimum screen width, or height, or both, and say so
   const screenSizeMsg = [];
@@ -730,16 +609,6 @@ export const checkSystemCompatibility = async (
       .replace(/\[\[N11\]\]/g, minWidthPx.toString())
       .replace(/\[\[N22\]\]/g, minHeightPx.toString());
     screenSizeMsg.push(ssMsg + ".");
-    const screenSizeCompatible =
-      screenWidthPx >= minWidthPx && screenHeightPx >= minHeightPx;
-
-    deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
-    if (screenWidthPx < minWidthPx) {
-      unmetNeeds.push("_needScreenWidthDeg");
-    }
-    if (screenHeightPx < minHeightPx) {
-      unmetNeeds.push("_needScreenHeightDeg");
-    }
   } else if (minWidthPx > 0) {
     // non-zero minimum width
     // Internation phrase EE_compatibileScreenWidth - replace N11 with minWidthPx
@@ -748,12 +617,6 @@ export const checkSystemCompatibility = async (
       minWidthPx.toString(),
     );
     screenSizeMsg.push(ssMsg + ".\n\n");
-
-    const screenSizeCompatible = screenWidthPx >= minWidthPx;
-    deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
-    if (screenWidthPx < minWidthPx) {
-      unmetNeeds.push("_needScreenWidthDeg");
-    }
   } else if (minHeightPx > 0) {
     // non-zero minimum height
     // Internation phrase EE_compatibileScreenHeight - replace N11 with minHeightPx
@@ -762,11 +625,6 @@ export const checkSystemCompatibility = async (
       minHeightPx.toString(),
     );
     screenSizeMsg.push(ssMsg + ".\n\n");
-    const screenSizeCompatible = screenHeightPx >= minHeightPx;
-    deviceIsCompatibleBool = deviceIsCompatibleBool && screenSizeCompatible;
-    if (screenHeightPx < minHeightPx) {
-      unmetNeeds.push("_needScreenHeightDeg");
-    }
   }
 
   // Screen color-pipeline needs. _screenColorSpace=display-p3 requires
@@ -776,41 +634,36 @@ export const checkSystemCompatibility = async (
   // checklist (summarizeKnownDeviceFacts) shows the same verdicts; here we
   // enforce them. English fallbacks pending phrase keys (see
   // notes/hardcoded-english-strings-for-phrases.md in the website repo).
-  const screenColorNeeds = getScreenColorPipelineNeeds(reader, rc);
+  const screenCapabilities =
+    evaluation.requirements.screenColorSpace.value.value || {};
   const screenColorMsg = [];
-  if (!screenColorNeeds.wideGamutOk) {
-    deviceIsCompatibleBool = false;
-    unmetNeeds.push("_screenColorSpace");
+  if (!evaluation.requirements.screenColorSpace.compatibleBool) {
     screenColorMsg.push(
-      screenColorNeeds.capabilities.displayP3Gamut
+      screenCapabilities.displayP3Gamut
         ? tryReadPhrase("EE_needP3Browser", Language)
         : tryReadPhrase("EE_needP3Screen", Language),
     );
   }
-  if (!screenColorNeeds.float16Ok) {
-    deviceIsCompatibleBool = false;
-    unmetNeeds.push("_screenFloat16Bool");
+  if (!evaluation.requirements.screenFloat16.compatibleBool) {
     screenColorMsg.push(tryReadPhrase("EE_needFloat16Browser", Language));
   }
 
   // WebGL minimums (_needWebGL): inclusive floors for version, textureSize,
   // portSize. Unsupported WebGL is always unmet. The ✓/✗ checklist
   // (summarizeKnownDeviceFacts) shows the same verdict; here we enforce it.
-  const webglNeeds = getWebGLRequirements(reader, rc);
+  const webgl = evaluation.requirements.webgl;
   const webglMsg = [];
-  if (!webglNeeds.meetsNeed) {
-    deviceIsCompatibleBool = false;
-    unmetNeeds.push("_needWebGL");
+  if (!webgl.compatibleBool) {
     // Phrase key pending sheet translation; English fallback meanwhile.
     const webglPhrase = tryReadPhrase("EE_needWebGL", Language);
     webglMsg.push(
       webglPhrase
         ? fillPhrase(webglPhrase, {
-            N11: webglNeeds.need.version,
-            N22: webglNeeds.need.textureSize,
-            N33: webglNeeds.need.portSize,
+            N11: webgl.need.version,
+            N22: webgl.need.textureSize,
+            N33: webgl.need.portSize,
           })
-        : `This study needs WebGL ${webglNeeds.need.version} (texture size ${webglNeeds.need.textureSize}, viewport size ${webglNeeds.need.portSize}) graphics support.`,
+        : `This study needs WebGL ${webgl.need.version} (texture size ${webgl.need.textureSize}, viewport size ${webgl.need.portSize}) graphics support.`,
     );
   }
 
@@ -829,14 +682,13 @@ export const checkSystemCompatibility = async (
   // WebGL requirement this device fails to meet.
   notes.push(...webglMsg);
 
+  const memoryRemedyKey =
+    evaluation.requirements.memory.need.unavailableApiRemedyKey;
+  if (memoryRemedyKey) notes.push(readi18nPhrases(memoryRemedyKey, Language));
+
   // Camera status is NOT repeated here: the ✓/✗ checklist above the notes
   // now has a camera row (with the selected camera's name), and a rejected
   // camera still surfaces through the requirements message (`msg`).
-
-  if (!headphoneCheckMeetsRequirement) {
-    deviceIsCompatibleBool = false;
-    unmetNeeds.push("_needSoundOutput");
-  }
 
   if (MeasureMeters && MeasureMeters.needMeasureMeters > 0)
     notes.push(
@@ -850,13 +702,9 @@ export const checkSystemCompatibility = async (
   // here: the participant already saw it in the numbered requirements list
   // on the preview page (compatibilityFlow.js).
 
-  const currentUnmetNeeds = [...new Set(unmetNeeds)];
-  // Refresh can help only when every failure is screen geometry. Decide after
-  // all checks so a later non-screen failure cannot leave a stale offer.
-  const promptRefresh =
-    !deviceIsCompatibleBool &&
-    currentUnmetNeeds.length > 0 &&
-    currentUnmetNeeds.every((need) => RECOVERABLE_SCREEN_NEEDS.has(need));
+  const currentUnmetNeeds = evaluation.unmetNeeds;
+  // Recoverability belongs to this same evaluation, not a second policy path.
+  const promptRefresh = evaluation.promptRefresh;
 
   //  if the study is compatible except for screen size, prompt to refresh
   if (promptRefresh) {
@@ -893,9 +741,10 @@ export const checkSystemCompatibility = async (
 
   return {
     notes: notes,
-    proceed: deviceIsCompatibleBool,
+    proceed: evaluation.proceed,
     promptRefresh: promptRefresh,
     unmetNeeds: currentUnmetNeeds,
+    evaluation,
   };
 };
 
@@ -1027,363 +876,72 @@ export const getCompatibilityRequirements = (
   rc = null,
   parsed,
 ) => {
-  //  If isForScientistPage is true, then the returned data will include deviceIsCompatibleBool.
-  //  If isForScientistPage is false, then the returned data will not include deviceIsCompatibleBool - only the compatibility requirements as an array of strings (used in scientist page) - no rc is needed in this case.
-
-  //values from the experiment table
-  var compatibleBrowser,
-    compatibleBrowserVersionMinimum,
-    compatibleDevice,
-    compatibleOS,
-    compatibleProcessorCoresMinimum,
-    needMemoryGB,
-    needMeasureMeters,
-    screenColorSpace,
-    screenFloat16Bool;
-
-  // const unmetNeeds = [];
-
-  const deviceInfo = {};
-  // if isForScientistPage is false, then we don't need to get the device info
-  if (!isForScientistPage) {
-    deviceInfo["deviceBrowser"] = rc.browser.value;
-    deviceInfo["deviceBrowserVersion"] = rc.browserVersion.value;
-    deviceInfo["deviceType"] = getDeviceType();
-    deviceInfo["deviceSysFamily"] = rc.systemFamily.value;
-    deviceInfo["hardwareConcurrency"] = rc.concurrency.value;
-    deviceInfo["computeRandomMHz"] = rc.computeRandomMHz
-      ? rc.computeRandomMHz.value
-      : 0;
-
-    compatibleBrowser = reader.read("_needBrowser")[0].split(",");
-    compatibleBrowserVersionMinimum = reader.read(
-      "_needBrowserVersionMinimum",
-    )[0];
-    compatibleDevice = reader.read("_needDeviceType")[0].split(",");
-    compatibleOS = reader.read("_needOperatingSystem")[0].split(",");
-    compatibleProcessorCoresMinimum = reader.read(
-      "_needProcessorCoresMinimum",
-    )[0];
-    // the above lists might have spaces in the beginning or end of the string, so we need to remove them
-    compatibleBrowser = compatibleBrowser.map((item) => item.trim());
-    compatibleDevice = compatibleDevice.map((item) => item.trim());
-    compatibleOS = compatibleOS.map((item) => item.trim());
-  } else {
-    // default values
-    // will be ignored in the return value
-    deviceInfo["deviceBrowser"] = "";
-    deviceInfo["deviceBrowserVersion"] = "";
-    deviceInfo["deviceType"] = "";
-    deviceInfo["deviceSysFamily"] = "";
-    deviceInfo["hardwareConcurrency"] = 0;
-    deviceInfo["computeRandomMHz"] = 0;
-
-    const compatibilityInfo = parsed;
-    compatibleBrowser = compatibilityInfo.compatibleBrowser;
-    compatibleBrowserVersionMinimum =
-      compatibilityInfo.compatibleBrowserVersionMinimum;
-    compatibleDevice = compatibilityInfo.compatibleDevice;
-    compatibleOS = compatibilityInfo.compatibleOS;
-    compatibleProcessorCoresMinimum =
-      compatibilityInfo.compatibleProcessorCoresMinimum;
-    needMemoryGB = compatibilityInfo.needMemoryGB;
-    // Absent in CompatibilityRequirements.txt files saved before these
-    // parameters existed; treated as the defaults (srgb / FALSE) below.
-    screenColorSpace = compatibilityInfo.screenColorSpace;
-    screenFloat16Bool = compatibilityInfo.screenFloat16Bool;
-  }
-
-  // some adjustments to the device info
-  if (deviceInfo["hardwareConcurrency"] <= 0)
-    deviceInfo["hardwareConcurrency"] = Math.round(
-      2 * deviceInfo["computeRandomMHz"],
+  if (!isForScientistPage)
+    throw new Error(
+      "getCompatibilityRequirements is scientist-page-only; use evaluateDeviceRequirements",
     );
+  return getScientistCompatibilityRequirements(Language, parsed);
+};
 
-  deviceInfo["deviceBrowserVersion"] =
-    deviceInfo["deviceBrowserVersion"]?.split(".");
-  if (deviceInfo["deviceBrowserVersion"]?.length >= 2)
-    deviceInfo["deviceBrowserVersion"] = Number(
-      deviceInfo["deviceBrowserVersion"][0] +
-        "." +
-        Math.round(deviceInfo["deviceBrowserVersion"][1] * 10) / 10,
-    );
-  else
-    deviceInfo["deviceBrowserVersion"] = Number(
-      deviceInfo["deviceBrowserVersion"][0],
-    );
-
-  if (deviceInfo["deviceSysFamily"] == "Mac")
-    deviceInfo["deviceSysFamily"] = "macOS";
-
-  var deviceIsCompatibleBool = true;
-  var msg = [];
-  var check = false;
-  // This invocation's failed needs — returned to the caller (checkSystemCompatibility
-  // seeds its own list from here); no shared state between evaluations.
-  const unmetNeeds = [];
-  // compatibilityType ----> all, not, or a browser name
+/** Build the localized study-description statement; never evaluate a device. */
+export const getScientistCompatibilityRequirements = (
+  Language,
+  compatibilityInfo,
+) => {
+  const compatibleBrowser = compatibilityInfo.compatibleBrowser;
+  const compatibleBrowserVersionMinimum =
+    compatibilityInfo.compatibleBrowserVersionMinimum;
+  const compatibleDevice = compatibilityInfo.compatibleDevice;
+  const compatibleOS = compatibilityInfo.compatibleOS;
+  const compatibleProcessorCoresMinimum =
+    compatibilityInfo.compatibleProcessorCoresMinimum;
+  const needMemoryGB = compatibilityInfo.needMemoryGB;
+  const screenColorSpace = compatibilityInfo.screenColorSpace;
+  const screenFloat16Bool = compatibilityInfo.screenFloat16Bool;
+  const msg = [];
   const browserCompatibilityType = compatibleBrowser[0].trim().slice(0, 3);
   const OSCompatibilityType = compatibleOS[0].trim().slice(0, 3);
-  // COMPUTE deviceIsCompatibleBool and compatibilityRequirements
   switch (browserCompatibilityType) {
-    case "all": // ignore browser
-      switch (OSCompatibilityType) {
-        case "all": //ignore OSes
-          msg.push(readi18nPhrases("EE_needDeviceCores", Language));
-          break;
-        case "not": // report incompatible OSes
-          check = compatibleOS.includes("not" + deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && !check;
-          if (check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          msg.push(readi18nPhrases("EE_needNotOSDeviceCores", Language));
-          break;
-        default: // report compatible OSes
-          check = compatibleOS.includes(deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-          if (!check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          msg.push(readi18nPhrases("EE_needOSDeviceCores", Language));
-          break;
+    case "all":
+      if (OSCompatibilityType === "all")
+        msg.push(readi18nPhrases("EE_needDeviceCores", Language));
+      else if (OSCompatibilityType === "not")
+        msg.push(readi18nPhrases("EE_needNotOSDeviceCores", Language));
+      else msg.push(readi18nPhrases("EE_needOSDeviceCores", Language));
+      break;
+    case "not":
+      if (OSCompatibilityType === "all")
+        msg.push(readi18nPhrases("EE_needNotBrowserDeviceCores", Language));
+      else if (OSCompatibilityType === "not")
+        msg.push(
+          readi18nPhrases("EE_needNotBrowserNotOSDeviceCores", Language),
+        );
+      else
+        msg.push(readi18nPhrases("EE_needNotBrowserOSDeviceCores", Language));
+      break;
+    default:
+      if (OSCompatibilityType === "all") {
+        msg.push(
+          readi18nPhrases(
+            compatibleBrowserVersionMinimum > 0
+              ? "EE_needBrowserVersionDeviceCores"
+              : "EE_needBrowserDeviceCores",
+            Language,
+          ),
+        );
+      } else if (OSCompatibilityType === "not") {
+        msg.push(readi18nPhrases("EE_needBrowserNotOSDeviceCores", Language));
+      } else {
+        msg.push(
+          readi18nPhrases(
+            compatibleBrowserVersionMinimum > 0
+              ? "EE_needBrowserVersionOSDeviceCores"
+              : "EE_needBrowserOSDeviceCores",
+            Language,
+          ),
+        );
       }
       break;
-    case "not": //report incompatible browsers, ignore browser version
-      check = browserListExcludes(
-        compatibleBrowser,
-        deviceInfo["deviceBrowser"],
-      );
-      deviceIsCompatibleBool = deviceIsCompatibleBool && !check;
-      if (check) {
-        unmetNeeds.push("_needBrowser");
-      }
-      switch (OSCompatibilityType) {
-        case "all": //ignore OSes
-          msg.push(readi18nPhrases("EE_needNotBrowserDeviceCores", Language));
-          break;
-        case "not": //report incompatible OSes
-          check = compatibleOS.includes("not" + deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && !check;
-          if (check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          msg.push(
-            readi18nPhrases("EE_needNotBrowserNotOSDeviceCores", Language),
-          );
-          break;
-        default: //report compatible OSes
-          check = compatibleOS.includes(deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-          if (!check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          msg.push(readi18nPhrases("EE_needNotBrowserOSDeviceCores", Language));
-          break;
-      }
-      break;
-    default: // report compatible browsers
-      check = browserListIncludes(
-        compatibleBrowser,
-        deviceInfo["deviceBrowser"],
-      );
-      deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-      if (!check) {
-        unmetNeeds.push("_needBrowser");
-      }
-      switch (OSCompatibilityType) {
-        case "all":
-          if (compatibleBrowserVersionMinimum > 0) {
-            //report browser version
-            check =
-              deviceInfo["deviceBrowserVersion"] >=
-              compatibleBrowserVersionMinimum;
-            deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-            if (!check) {
-              unmetNeeds.push("_needBrowserVersionMinimum");
-            }
-            msg.push(
-              readi18nPhrases("EE_needBrowserVersionDeviceCores", Language),
-            );
-          } //ignore browser version
-          else msg.push(readi18nPhrases("EE_needBrowserDeviceCores", Language));
-          break;
-        case "not": //report incompatible OSes
-          check = compatibleOS.includes("not" + deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && !check;
-          if (check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          if (compatibleBrowserVersionMinimum > 0) {
-            //report browser version
-            check =
-              deviceInfo["deviceBrowserVersion"] >=
-              compatibleBrowserVersionMinimum;
-            deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-            if (!check) {
-              unmetNeeds.push("_needBrowserVersionMinimum");
-            }
-            msg.push(
-              readi18nPhrases("EE_needBrowserNotOSDeviceCores", Language),
-            );
-          } //ignore browser version
-          else
-            msg.push(
-              readi18nPhrases("EE_needBrowserNotOSDeviceCores", Language),
-            );
-          break;
-        default: //report compatible browsers
-          check = compatibleOS.includes(deviceInfo["deviceSysFamily"]);
-          deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-          if (!check) {
-            unmetNeeds.push("_needOperatingSystem");
-          }
-          if (compatibleBrowserVersionMinimum > 0) {
-            //report browser version
-            check =
-              deviceInfo["deviceBrowserVersion"] >=
-              compatibleBrowserVersionMinimum;
-            deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-            if (!check) {
-              unmetNeeds.push("_needBrowserVersionMinimum");
-            }
-            msg.push(
-              readi18nPhrases("EE_needBrowserVersionOSDeviceCores", Language),
-            );
-          } //ignore browser version
-          else
-            msg.push(readi18nPhrases("EE_needBrowserOSDeviceCores", Language));
-          break;
-      }
-      break;
-  }
-
-  check = compatibleDevice.includes(deviceInfo["deviceType"]);
-  deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-  if (!check) {
-    unmetNeeds.push("_needDeviceType");
-  }
-
-  check = deviceInfo["hardwareConcurrency"] >= compatibleProcessorCoresMinimum;
-  deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-  if (!check) {
-    unmetNeeds.push("_needProcessorCoresMinimum");
-  }
-
-  // Sound-output device selection, if demanded anywhere (any block's
-  // needSoundOutput or block 0's _needSoundOutput): the browser must offer
-  // enumerateDevices + setSinkId (e.g. Firefox lacks setSinkId → reject,
-  // RC_BrowserLacksSoundSupport). The Requirements checklist shows the
-  // reason as a ✗ row (summarizeKnownDeviceFacts in compatibilityUI.js).
-  if (reader) {
-    check = checkBrowserSoundOutputSelectionSupport(reader);
-    deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-    if (!check) {
-      unmetNeeds.push("_needSoundOutputSelectability");
-    }
-  }
-
-  let describeMemory = "";
-  let hasEnoughMemoryPhrase = "";
-  if (!isForScientistPage) {
-    const needMemoryGB = reader.read("_needMemoryGB")[0];
-    msg.push(
-      readi18nPhrases("EE_needMemory", Language)
-        .replace("[[N11]]", needMemoryGB)
-        .replace("[[N22]]", (Number(needMemoryGB) / 2).toFixed(0)),
-    );
-
-    const deviceMemoryGB = navigator.deviceMemory;
-    if (deviceMemoryGB !== undefined) {
-      check = deviceMemoryGB >= needMemoryGB;
-      deviceIsCompatibleBool = deviceIsCompatibleBool && check;
-      if (!check) {
-        unmetNeeds.push("_needMemoryGB");
-        describeMemory =
-          " " +
-          readi18nPhrases("EE_needMemoryNotEnough", Language)
-            .replace("[[N11]]", needMemoryGB)
-            .replace("[[N22]]", deviceMemoryGB);
-      } else if (Number(needMemoryGB) > 0) {
-        hasEnoughMemoryPhrase =
-          " " +
-          readi18nPhrases("EE_hasEnoughMemory", Language).replace(
-            "[[N11]]",
-            needMemoryGB,
-          );
-      }
-    } else if (rc.systemFamily.value === "Windows") {
-      //if OS is Windows, reject, else accept
-      deviceIsCompatibleBool = false;
-      unmetNeeds.push("_needMemoryGB");
-      describeMemory =
-        " " + readi18nPhrases("EE_needBrowserSupportOfMemoryAPI", Language);
-    }
-  }
-
-  // Camera incorporation check for distance calibration.
-  // When calibrateDistanceBool is TRUE in any condition, a camera is required.
-  // _calibrateDistanceAllowExternalCameraBool controls whether an external
-  // camera is acceptable. cameraIncorporation is set by Remote Calibrator's
-  // Choose Camera page (values: "built-in", "external", "unknown").
-  // The Choose Camera / Choose Screen / Camera Resolution pages now run BEFORE
-  // the Device Compatibility page, so rc already holds the chosen camera data
-  // by the time this code runs.
-
-  let cameraMsg = "";
-  let cameraOk = true;
-  if (!isForScientistPage && reader) {
-    const calibrateDistValues = reader.read(
-      "calibrateDistanceBool",
-      "__ALL_BLOCKS__",
-    );
-    const anyCalibrateDist = ifTrue(calibrateDistValues);
-    if (anyCalibrateDist) {
-      const allowExternalCamera =
-        reader.read("_calibrateDistanceAllowExternalCameraBool")[0] !== false;
-
-      let cameraIncorporation = null;
-      let cameraName = "";
-      if (rc) {
-        const cameraRecord =
-          (rc.cameraData && rc.cameraData.length
-            ? rc.cameraData[rc.cameraData.length - 1]
-            : null) || rc.camera;
-        if (cameraRecord && cameraRecord.value) {
-          cameraIncorporation = cameraRecord.value.cameraIncorporation;
-          cameraName = cameraRecord.value.selectedCameraName || "";
-        }
-      }
-
-      if (cameraIncorporation) {
-        switch (cameraIncorporation) {
-          case "built-in":
-            cameraOk = true;
-            cameraMsg = readi18nPhrases("RC_cameraIsBuiltIn", Language);
-            break;
-          case "external":
-            cameraOk = allowExternalCamera;
-            cameraMsg = cameraOk
-              ? readi18nPhrases("RC_cameraIsExternalAccepted", Language)
-              : readi18nPhrases("RC_cameraIsExternalRejected", Language);
-            break;
-          case "unknown":
-            cameraOk = true;
-            cameraMsg = readi18nPhrases(
-              "RC_cameraIncorporationUnknown",
-              Language,
-            );
-            break;
-        }
-        cameraMsg = cameraMsg.replace("[[CCC]]", cameraName);
-
-        if (!cameraOk) {
-          deviceIsCompatibleBool = false;
-          unmetNeeds.push("_calibrateDistanceAllowExternalCameraBool");
-          msg.push(cameraMsg);
-        }
-      }
-    }
   }
 
   // Do substitutions to plug in the requirements.
@@ -1444,7 +1002,7 @@ export const getCompatibilityRequirements = (
   });
 
   // Add memory requirement to the message for scientist page if needed
-  if (isForScientistPage && needMemoryGB && Number(needMemoryGB) > 0) {
+  if (needMemoryGB && Number(needMemoryGB) > 0) {
     msg.forEach((item, idx, arr) => {
       // Modify the message to include memory requirement
       if (arr[idx].includes("CPU cores")) {
@@ -1462,7 +1020,7 @@ export const getCompatibilityRequirements = (
   // this). The Device Compatibility page enforces both on the participant's
   // device (see checkSystemCompatibility). English pending phrase keys (see
   // notes/hardcoded-english-strings-for-phrases.md in the website repo).
-  if (isForScientistPage && msg.length > 0) {
+  if (msg.length > 0) {
     if (
       String(screenColorSpace ?? "")
         .trim()
@@ -1478,58 +1036,13 @@ export const getCompatibilityRequirements = (
         " It also needs Chrome or Edge, version 122 or later, for high-precision (float16) color.";
   }
 
-  // if (isForScientistPage) {
-  //   // remove the phrase "As stated in its description, t" and make the t Uppercase
-  //   msg[0] = msg[0].replace(/As stated in its description, t/g, "T");
-  // }
-
-  //Create describeDevice, a sentence describing the participant's device.
-  let describeDevice = readi18nPhrases("EE_describeDevice", Language);
-  // Do substitutions to describe the actual device.
-  // BBB = browser
-  // N11 = version
-  // OOO = operating system
-  // DDD = deviceType
-  // N22 = number of cpu cores
-  describeDevice = describeDevice.replace(
-    /\[\[BBB\]\]/g,
-    deviceInfo["deviceBrowser"],
-  );
-  describeDevice = describeDevice.replace(
-    /\[\[N11\]\]/g,
-    deviceInfo["deviceBrowserVersion"].toString(),
-  );
-  describeDevice = describeDevice.replace(
-    /\[\[OOO\]\]/g,
-    deviceInfo["deviceSysFamily"],
-  );
-  describeDevice = describeDevice.replace(
-    /\[\[DDD\]\]/g,
-    deviceInfo["deviceType"],
-  );
-  describeDevice = describeDevice.replace(
-    /\[\[N22\]\]/g,
-    deviceInfo["hardwareConcurrency"] > 0
-      ? deviceInfo["hardwareConcurrency"]
-      : Math.round(2 * deviceInfo["computeRandomMHz"]),
-  );
-  describeDevice = describeDevice.replace(/Mac/g, "macOS");
-  describeDevice = describeDevice.replace(/OS X/g, "macOS");
-  describeDevice = describeDevice.replace(/Microsoft Edge/g, "Edge");
-  if (hasEnoughMemoryPhrase) {
-    const lastChar = describeDevice.slice(-1);
-    describeDevice =
-      describeDevice.slice(0, -1) + hasEnoughMemoryPhrase + lastChar;
-  }
   return {
-    deviceIsCompatibleBool: !isForScientistPage
-      ? deviceIsCompatibleBool
-      : undefined,
+    deviceIsCompatibleBool: undefined,
     compatibilityRequirements: msg,
-    describeDevice: describeDevice,
-    describeMemory: describeMemory,
-    cameraMsg: cameraMsg,
-    unmetNeeds: unmetNeeds,
+    describeDevice: "",
+    describeMemory: "",
+    cameraMsg: "",
+    unmetNeeds: [],
   };
 };
 
@@ -1623,7 +1136,12 @@ export const displayCompatibilityMessage = async (
   // refresh) replaces it — so the incompatible exit terminates on the
   // current verdict, never on session history.
   unmetNeeds = [],
+  evaluation,
 ) => {
+  if (!evaluation)
+    throw new Error(
+      "displayCompatibilityMessage requires its producing DeviceEvaluation",
+    );
   const applyInstructionTitleStyle = (titleEl) => {
     titleEl.style.whiteSpace = "pre-line";
     titleEl.style.textAlign = "start";
@@ -1653,7 +1171,8 @@ export const displayCompatibilityMessage = async (
   let disposed = false;
   let settled = false;
   let completedNormally = false;
-  let currentUnmetNeeds = unmetNeeds;
+  let currentUnmetNeeds = evaluation.unmetNeeds;
+  let currentEvaluation = evaluation;
   let chrome = null;
   let messageWrapper = null;
   let removeHandler = () => {};
@@ -1684,6 +1203,7 @@ export const displayCompatibilityMessage = async (
         gotLoudspeakerMatchBool: false,
         terminationLabel: "",
         unmetNeeds: currentUnmetNeeds,
+        evaluation: currentEvaluation,
       });
     }
   };
@@ -1695,6 +1215,7 @@ export const displayCompatibilityMessage = async (
     complete({
       terminationLabel: "",
       unmetNeeds: currentUnmetNeeds,
+      evaluation: currentEvaluation,
       ...result,
     });
   };
@@ -1815,7 +1336,7 @@ export const displayCompatibilityMessage = async (
         ),
       );
 
-      const facts = summarizeKnownDeviceFacts(reader, rc);
+      const facts = summarizeKnownDeviceFacts(currentEvaluation, lang);
       knownList.innerHTML = buildKnownFactsList(facts, lang).innerHTML;
 
       // Checklist rows confirming the requirements from the preview page's
@@ -1837,25 +1358,16 @@ export const displayCompatibilityMessage = async (
         knownList.appendChild(li);
       };
 
-      if (willCalibrateDistance(reader)) {
-        // Same camera record that checkSystemCompatibility's gate reads.
-        const cameraRecord =
-          (rc.cameraData && rc.cameraData.length
-            ? rc.cameraData[rc.cameraData.length - 1]
-            : null) || rc.camera;
-        const cameraIncorporation =
-          cameraRecord?.value?.cameraIncorporation || null;
-        const cameraName = cameraRecord?.value?.selectedCameraName || "";
-        const allowExternalCamera =
-          reader.read("_calibrateDistanceAllowExternalCameraBool")[0] !== false;
-        const cameraOk =
-          cameraIncorporation !== "external" || allowExternalCamera;
+      const cameraRequirement = currentEvaluation.requirements.camera;
+      if (cameraRequirement.requiredBool && cameraRequirement.evaluatedBool) {
+        const cameraValue = cameraRequirement.value.value;
+        const cameraName = cameraValue?.name || "";
         const cameraLabel = renderMarkdown(
           tryReadPhrase("EE_compatibilityTestChooseCamera", lang) ||
             "Built-in camera (to track viewing distance)",
         );
         appendCheckRow(
-          cameraOk,
+          cameraRequirement.compatibleBool,
           cameraName ? `${cameraLabel}: "${cameraName}"` : cameraLabel,
         );
       }
@@ -1874,6 +1386,8 @@ export const displayCompatibilityMessage = async (
       if (paperNote) appendCheckRow(true, renderMarkdown(paperNote));
 
       if (typeof getHeadphoneCheckSummary === "function") {
+        const headphoneCompatible =
+          currentEvaluation.requirements.headphoneCheck.compatibleBool;
         const rawSummary = getHeadphoneCheckSummary(lang);
         if (rawSummary && rawSummary.trim()) {
           const summaryText = rawSummary
@@ -1882,11 +1396,9 @@ export const displayCompatibilityMessage = async (
           const li = document.createElement("li");
           styleCompatListItemGrid(li);
           const mark = document.createElement("span");
-          mark.textContent = headphoneCheckMeetsRequirement ? "✓" : "✗";
+          mark.textContent = headphoneCompatible ? "✓" : "✗";
           mark.style.fontWeight = "bold";
-          mark.style.color = headphoneCheckMeetsRequirement
-            ? "#1a7f37"
-            : "#b42318";
+          mark.style.color = headphoneCompatible ? "#1a7f37" : "#b42318";
           mark.style.textAlign = "start";
           const textSpan = document.createElement("span");
           textSpan.textContent = summaryText;
@@ -1927,11 +1439,18 @@ export const displayCompatibilityMessage = async (
         null,
         "allowSpoofing",
         headphoneCheckMeetsRequirement,
+        {
+          cameraEvaluatedBool:
+            currentEvaluation.requirements.camera.evaluatedBool,
+          headphoneCheckEvaluatedBool:
+            currentEvaluation.requirements.headphoneCheck.evaluatedBool,
+        },
       );
       if (disposed) return;
       proceedBool = newMsg.proceed;
       currentNotes = newMsg.notes;
-      currentUnmetNeeds = newMsg.unmetNeeds ?? [];
+      currentEvaluation = newMsg.evaluation;
+      currentUnmetNeeds = currentEvaluation.unmetNeeds;
       renderBody(rc.language.value);
       const proceedButton = document.getElementById("procced-btn");
       if (proceedButton) {

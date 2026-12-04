@@ -11,17 +11,30 @@
 import { runDeviceCompatibilityFlow } from "../components/compatibilityFlow";
 import { status } from "../components/global";
 
+const decisiveNeeds = ["_needBrowser"];
+const decisiveEvaluation = {
+  proceed: false,
+  promptRefresh: false,
+  unmetNeeds: decisiveNeeds,
+};
+const compatibleEvaluation = {
+  proceed: true,
+  promptRefresh: false,
+  unmetNeeds: [],
+};
 const decisiveRejection = {
   notes: [],
   proceed: false,
   promptRefresh: false,
-  unmetNeeds: ["_needBrowser"],
+  unmetNeeds: decisiveNeeds,
+  evaluation: decisiveEvaluation,
 };
 const compatibleVerdict = {
   notes: [],
   proceed: true,
   promptRefresh: false,
-  unmetNeeds: [],
+  unmetNeeds: compatibleEvaluation.unmetNeeds,
+  evaluation: compatibleEvaluation,
 };
 
 jest.mock("../components/utils", () => ({
@@ -54,6 +67,10 @@ jest.mock("../components/compatibilityCheck", () => {
 jest.mock("../components/titlePage.js", () => ({
   showTitlePage: jest.fn(async () => {}),
 }));
+jest.mock("../components/compatibilityUI", () => ({
+  ...jest.requireActual("../components/compatibilityUI"),
+  summarizeKnownDeviceFacts: jest.fn(() => []),
+}));
 jest.mock("../components/simulatedState.ts", () => ({
   simulateActive: true,
   SIM_PHASE: { COMPATIBILITY: "compatibility", INSTRUCTIONS: "instructions" },
@@ -80,6 +97,7 @@ import {
   hideCompatibilityMessage,
 } from "../components/compatibilityCheck";
 import { showTitlePage } from "../components/titlePage.js";
+import { summarizeKnownDeviceFacts } from "../components/compatibilityUI";
 import { publishPhaseEntered } from "../components/simulatedState.ts";
 
 const flowArgs = () =>
@@ -105,7 +123,11 @@ const flowArgs = () =>
 
 // Mirrors the real displayCompatibilityMessage settlement shape: every
 // result carries the report page's own verdict fields.
-const reportResult = (proceedBool: boolean, unmetNeeds: string[] = []) => ({
+const reportResult = (
+  proceedBool: boolean,
+  unmetNeeds: string[] = [],
+  evaluation = compatibleEvaluation,
+) => ({
   proceedButtonClicked: true,
   proceedBool,
   mic: {},
@@ -113,6 +135,7 @@ const reportResult = (proceedBool: boolean, unmetNeeds: string[] = []) => ({
   gotLoudspeakerMatchBool: false,
   terminationLabel: "",
   unmetNeeds,
+  evaluation,
 });
 
 // The preview page (real DOM) waits for its "Run tests" click, exactly as it
@@ -163,6 +186,15 @@ describe("early rejection that the report page settles", () => {
     // terminated with the gate's needs as the verdict.
     expect(showTitlePage).toHaveBeenCalledTimes(1);
     expect(result.unmetNeeds).toEqual([]);
+    expect(checkSystemCompatibility).toHaveBeenCalledTimes(2);
+    expect(summarizeKnownDeviceFacts).toHaveBeenCalledTimes(1);
+    expect(summarizeKnownDeviceFacts).toHaveBeenCalledWith(
+      compatibleEvaluation,
+      "en",
+    );
+    expect(
+      (displayCompatibilityMessage as jest.Mock).mock.calls[0].at(-1),
+    ).toBe(decisiveEvaluation);
   }, 20_000);
 
   it("returns the rejection with its needs and never starts the flow", async () => {
@@ -186,6 +218,10 @@ describe("early rejection that the report page settles", () => {
     });
     expect(hideCompatibilityMessage).not.toHaveBeenCalled();
     expect(showTitlePage).not.toHaveBeenCalled();
+    expect(summarizeKnownDeviceFacts).not.toHaveBeenCalled();
+    expect(
+      (displayCompatibilityMessage as jest.Mock).mock.calls[0].at(-1),
+    ).toBe(decisiveEvaluation);
   }, 20_000);
 
   it("keeps the gate's needs when the participant is terminated during the evaluation", async () => {

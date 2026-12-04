@@ -128,7 +128,7 @@ describe("early-gate runtime ordering", () => {
 
   test("a recovered early report is unmounted before the title page", () => {
     expect(flowBody).toMatch(
-      /if \(!earlyReport\.proceedBool\) return earlyReport;\s*hideCompatibilityMessage\(\);/,
+      /if \(!earlyReport\.proceedBool\) return earlyReport;\s*previewEvaluation = earlyReport\.evaluation;\s*hideCompatibilityMessage\(\);/,
     );
   });
 

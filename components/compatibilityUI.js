@@ -1,6 +1,18 @@
 import { readi18nPhrases } from "./readPhrases";
-import { checkBrowserSoundOutputSelectionSupport } from "./soundOutput.ts";
-import { getWebGLRequirements } from "./webglRequirements";
+import { readGlobalParamIfKnown } from "./screenColorRequirements.ts";
+
+export {
+  browserListExcludes,
+  browserListIncludes,
+  browserMatches,
+  detectBrowser,
+  getDeviceType,
+  normalizeBrowserName,
+} from "./deviceIdentity.ts";
+export {
+  detectScreenColorCapabilities,
+  getScreenColorPipelineNeeds,
+} from "./screenColorRequirements.ts";
 
 // ---------------------------------------------------------------------------
 // Layout constants.
@@ -121,154 +133,6 @@ export const renderPhraseHTML = (text) => {
 };
 
 // ---------------------------------------------------------------------------
-// Device-detection primitives. Shared by both pages so neither has to import
-// them across the flow/check boundary.
-// ---------------------------------------------------------------------------
-
-/** Canonical name used only for requirement matching; raw labels remain reportable. */
-export const normalizeBrowserName = (browserName) => {
-  const name = String(browserName ?? "").trim();
-  if (/^Microsoft Edge$/i.test(name)) return "Edge";
-  if (/^Chrome Mobile$/i.test(name)) return "Chrome";
-  return name;
-};
-
-export const browserListIncludes = (browserList, detectedBrowser) =>
-  (browserList ?? []).some((candidate) =>
-    browserMatches(candidate, detectedBrowser),
-  );
-
-/**
- * Does one requirement entry accept a device detected as `detectedBrowser`?
- * Matching is asymmetric: the broad `Chrome` category accepts the more
- * specific mobile label, but the explicit `Chrome Mobile` category does not
- * accept desktop Chrome.
- */
-export const browserMatches = (requiredBrowser, detectedBrowser) => {
-  const requiredRaw = String(requiredBrowser ?? "").trim();
-  const detectedRaw = String(detectedBrowser ?? "").trim();
-  if (normalizeBrowserName(requiredRaw) !== normalizeBrowserName(detectedRaw))
-    return false;
-  return (
-    !/^Chrome Mobile$/i.test(requiredRaw) ||
-    /^Chrome Mobile$/i.test(detectedRaw)
-  );
-};
-
-/**
- * True when an exclusion entry ("notX") rejects this device. Each entry is
- * tested against the DETECTED label, so the specific exclusions keep working:
- * `notChrome` rejects desktop and mobile Chrome, `notChrome Mobile` rejects
- * only the mobile label, and `notMicrosoft Edge` rejects Edge.
- */
-export const browserListExcludes = (browserList, detectedBrowser) =>
-  (browserList ?? []).some((candidate) => {
-    const candidateRaw = String(candidate ?? "").trim();
-    if (!/^not/i.test(candidateRaw)) return false;
-    return browserMatches(candidateRaw.replace(/^not/i, ""), detectedBrowser);
-  });
-
-export const detectBrowser = () => {
-  const userAgent = navigator.userAgent || navigator.vendor || window.opera;
-
-  let browserName = "Unknown";
-
-  // ---- 1. Basic User Agent Checks ----
-  // (Order matters: we check the more specialized browsers first)
-  if (/vivaldi/i.test(userAgent)) {
-    browserName = "Vivaldi";
-  } else if (/Arc\/[\d.]/i.test(userAgent)) {
-    // Arc typically includes "Arc/#" in its user agent
-    browserName = "Arc";
-  } else if (/edg/i.test(userAgent)) {
-    // This covers both new (Chromium-based) Edge and the older EdgeHTML version
-    browserName = "Edge";
-  } else if (/opr\//i.test(userAgent)) {
-    browserName = "Opera";
-  } else if (/firefox|fxios/i.test(userAgent)) {
-    browserName = "Firefox";
-  } else if (
-    /chrome|crios|chromium/i.test(userAgent) &&
-    !/edg/i.test(userAgent)
-  ) {
-    browserName = "Chrome";
-  } else if (
-    /safari/i.test(userAgent) &&
-    !/chrome|crios|chromium/i.test(userAgent)
-  ) {
-    browserName = "Safari";
-  }
-
-  if (browserName !== "Unknown") {
-    return browserName;
-  }
-
-  // ---- 2. Simple Feature Detections (can override the user agent guess) ----
-  // These can help differentiate browsers that share partial user agent patterns
-  if (typeof InstallTrigger !== "undefined") {
-    // A known Firefox-only property
-    browserName = "Firefox";
-  } else if (typeof window.chrome !== "undefined" && !!window.chrome.webstore) {
-    // Chrome-like detection (Edge and Opera do not have chrome.webstore)
-    browserName = "Chrome";
-  } else if (
-    typeof window.safari !== "undefined" &&
-    /constructor/i.test(window.HTMLElement)
-  ) {
-    // Safari often has this weird "constructor" on HTMLElement
-    browserName = "Safari";
-  } else if (/@cc_on!@/i.test(navigator.userAgent) || !!document.documentMode) {
-    // This used to detect old IE by its conditional comments
-    browserName = "Internet Explorer";
-  } else if (!!window.StyleMedia) {
-    // Microsoft Edge (EdgeHTML) detection
-    browserName = "Edge";
-  }
-  return browserName;
-};
-
-export const getDeviceType = () => {
-  if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return "desktop";
-  }
-
-  const width = window.innerWidth || 0;
-  const touch = "ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0;
-
-  const isTabletLike = width >= 768 && width <= 1366; // 768–1366px: typical tablet/laptop overlap
-
-  const uaData = navigator.userAgentData;
-  if (uaData && typeof uaData.mobile === "boolean") {
-    if (uaData.mobile) return "mobile";
-
-    const platform = (uaData.platform || "").toLowerCase(); // "android", "ios", "windows", "macos", etc.
-    if (
-      (platform === "android" || platform === "ios") &&
-      touch &&
-      isTabletLike
-    ) {
-      return "tablet";
-    }
-    return "desktop";
-  }
-
-  const ua = (navigator.userAgent || "").toLowerCase();
-
-  const isIpadDesktopMode =
-    /macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1;
-
-  if (/tablet|ipad|playbook|silk/.test(ua) || isIpadDesktopMode) {
-    return "tablet";
-  }
-
-  if (/mobi|iphone|ipod|android.*mobile|windows phone/.test(ua)) {
-    return "mobile";
-  }
-
-  return "desktop";
-};
-
-// ---------------------------------------------------------------------------
 // Screen color-pipeline needs (_screenColorSpace, _screenFloat16Bool).
 //
 // _screenColorSpace=display-p3 needs BOTH a browser that can tag the WebGL
@@ -281,104 +145,6 @@ export const getDeviceType = () => {
 // and the accept/reject gate (checkSystemCompatibility) so the two can
 // never disagree.
 // ---------------------------------------------------------------------------
-
-// Experiment-wide read that tolerates experiments compiled with a glossary
-// that predates these parameters (paramReader.read throws on unknown names).
-const readGlobalParamIfKnown = (paramReader, name) => {
-  try {
-    return paramReader.read(name)?.[0];
-  } catch (e) {
-    return undefined;
-  }
-};
-
-export const detectScreenColorCapabilities = () => {
-  const caps = {
-    // Display's gamut covers Display-P3 (CSS media query).
-    displayP3Gamut: false,
-    // Browser can tag a WebGL drawing buffer display-p3.
-    canvasP3Supported: false,
-    // WebGL2 drawingBufferStorage API for a float16 backbuffer (Chromium 122+).
-    float16Supported: false,
-  };
-  try {
-    caps.displayP3Gamut = !!(
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(color-gamut: p3)").matches
-    );
-  } catch (e) {
-    // keep false
-  }
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
-    if (gl) {
-      if ("drawingBufferColorSpace" in gl) {
-        try {
-          gl.drawingBufferColorSpace = "display-p3";
-          // Browsers keep the property unchanged if the value is unsupported.
-          caps.canvasP3Supported = gl.drawingBufferColorSpace === "display-p3";
-        } catch (e) {
-          // keep false
-        }
-      }
-      caps.float16Supported =
-        typeof gl.drawingBufferStorage === "function" &&
-        typeof gl.RGBA16F !== "undefined";
-      const lose = gl.getExtension("WEBGL_lose_context");
-      if (lose) lose.loseContext();
-    }
-  } catch (e) {
-    // keep false
-  }
-  return caps;
-};
-
-export const getScreenColorPipelineNeeds = (
-  paramReader,
-  sessionCache = null,
-) => {
-  const colorSpaceRaw = readGlobalParamIfKnown(
-    paramReader,
-    "_screenColorSpace",
-  );
-  const needsWideGamut =
-    String(colorSpaceRaw ?? "")
-      .trim()
-      .toLowerCase() === "display-p3";
-  const float16Raw = readGlobalParamIfKnown(paramReader, "_screenFloat16Bool");
-  const needsFloat16 =
-    float16Raw === true ||
-    String(float16Raw ?? "")
-      .trim()
-      .toUpperCase() === "TRUE";
-  if (!needsWideGamut && !needsFloat16) {
-    return {
-      needsWideGamut,
-      needsFloat16,
-      wideGamutOk: true,
-      float16Ok: true,
-      capabilities: null,
-    };
-  }
-  const capabilities =
-    sessionCache?._eeScreenColorCapabilities ?? detectScreenColorCapabilities();
-  // Canvas/WebGL capabilities cannot change without a reload; keep the probe
-  // to one WebGL context per participant (the early gate re-evaluates).
-  if (sessionCache && !sessionCache._eeScreenColorCapabilities)
-    sessionCache._eeScreenColorCapabilities = capabilities;
-  return {
-    needsWideGamut,
-    needsFloat16,
-    wideGamutOk:
-      !needsWideGamut ||
-      (capabilities.displayP3Gamut && capabilities.canvasP3Supported),
-    float16Ok: !needsFloat16 || capabilities.float16Supported,
-    capabilities,
-  };
-};
 
 export const handleLanguage = (lang, rc, useEnglishNames = true) => {
   const englishNames = readi18nPhrases("EE_LanguageEnglishName");
@@ -735,64 +501,34 @@ export const mountCompatibilityChrome = ({
 // `rawValue` is the locale-neutral detected string (e.g. "Chrome 120");
 // when null, the rendered detail uses the translated "Unknown" phrase.
 // ---------------------------------------------------------------------------
-export const summarizeKnownDeviceFacts = (paramReader, rc) => {
+export const summarizeKnownDeviceFacts = (evaluation, lang = "en") => {
   const facts = [];
-  const lang = rc?.language?.value || "en";
+  const { requirements } = evaluation;
 
   // Browser
-  const _detectedBrowserRaw =
-    rc?.browser?.value ||
-    (typeof window !== "undefined" ? detectBrowser() : "");
-  const detectedBrowserRaw = _detectedBrowserRaw.replace(
-    "Microsoft Edge",
-    "Edge",
-  );
-  const detectedBrowserForCompatibility =
-    normalizeBrowserName(_detectedBrowserRaw);
-  const detectedBrowserVersionRaw = rc?.browserVersion?.value || "";
-  const compatibleBrowser = (paramReader.read("_needBrowser")?.[0] || "all")
-    .split(",")
-    .map((s) => s.trim());
-  const compatibleBrowserVersionMin =
-    Number(paramReader.read("_needBrowserVersionMinimum")?.[0]) || 0;
-  const browserType = (compatibleBrowser[0] || "all").slice(0, 3);
-
-  let browserOK = true;
-  let browserDetailKey = null;
-  let browserDetailParams = null;
+  const browserRequirement = requirements.browser;
+  const detected = browserRequirement.value.value;
+  const detectedBrowserRaw = detected
+    ? detected.rawName.replace("Microsoft Edge", "Edge")
+    : "";
+  const detectedBrowserVersionRaw = detected?.rawVersion || "";
   const browserValue = detectedBrowserRaw
     ? `${detectedBrowserRaw}${
         detectedBrowserVersionRaw ? " " + detectedBrowserVersionRaw : ""
       }`
     : null;
-  if (browserType === "all") {
-    // Any browser allowed.
-  } else if (browserType === "not") {
-    if (
-      detectedBrowserForCompatibility &&
-      browserListExcludes(compatibleBrowser, _detectedBrowserRaw)
-    ) {
-      browserOK = false;
+  let browserDetailKey = null;
+  let browserDetailParams = null;
+  if (!browserRequirement.compatibleBool) {
+    if (browserRequirement.need.mode === "exclude") {
       browserDetailKey = "EE_compatibilityFactDetailNotAllowed";
-    }
-  } else {
-    const browserWrong =
-      detectedBrowserForCompatibility &&
-      !browserListIncludes(compatibleBrowser, _detectedBrowserRaw);
-    let versionTooLow = false;
-    if (compatibleBrowserVersionMin > 0) {
-      const major = Number(String(detectedBrowserVersionRaw).split(".")[0]);
-      versionTooLow =
-        Number.isFinite(major) && major < compatibleBrowserVersionMin;
-    }
-    if (browserWrong || versionTooLow) {
-      browserOK = false;
-      const allowed = joinWithOr(compatibleBrowser, lang);
-      if (compatibleBrowserVersionMin > 0) {
+    } else {
+      const allowed = joinWithOr(browserRequirement.need.candidates, lang);
+      if (browserRequirement.need.versionMinimum > 0) {
         browserDetailKey = "EE_compatibilityFactDetailStudyNeedsVersion";
         browserDetailParams = {
           XX1: allowed,
-          N11: compatibleBrowserVersionMin,
+          N11: browserRequirement.need.versionMinimum,
         };
       } else {
         browserDetailKey = "EE_compatibilityFactDetailStudyNeeds";
@@ -801,7 +537,7 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
     }
   }
   facts.push({
-    ok: browserOK,
+    ok: browserRequirement.compatibleBool,
     labelKey: "EE_compatibilityFactBrowser",
     rawValue: browserValue,
     detailKey: browserDetailKey,
@@ -809,31 +545,24 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
   });
 
   // Operating system
-  const _detectedOSRaw = rc?.systemFamily?.value || "";
-  const detectedOSRaw = _detectedOSRaw
+  const osRequirement = requirements.operatingSystem;
+  const detectedOSRaw = (osRequirement.value.value || "")
     .replace("Mac", "macOS")
     .replace("OS X", "macOS");
-  const compatibleOS = (paramReader.read("_needOperatingSystem")?.[0] || "all")
-    .split(",")
-    .map((s) => s.trim());
-  const osType = (compatibleOS[0] || "all").slice(0, 3);
-  let osOK = true;
   let osDetailKey = null;
   let osDetailParams = null;
-  if (osType === "all") {
-    // Any OS allowed.
-  } else if (osType === "not") {
-    if (detectedOSRaw && compatibleOS.includes("not" + detectedOSRaw)) {
-      osOK = false;
+  if (!osRequirement.compatibleBool) {
+    if (osRequirement.need.mode === "exclude") {
       osDetailKey = "EE_compatibilityFactDetailNotAllowed";
+    } else {
+      osDetailKey = "EE_compatibilityFactDetailStudyNeeds";
+      osDetailParams = {
+        XX1: joinWithOr(osRequirement.need.candidates, lang),
+      };
     }
-  } else if (detectedOSRaw && !compatibleOS.includes(detectedOSRaw)) {
-    osOK = false;
-    osDetailKey = "EE_compatibilityFactDetailStudyNeeds";
-    osDetailParams = { XX1: joinWithOr(compatibleOS, lang) };
   }
   facts.push({
-    ok: osOK,
+    ok: osRequirement.compatibleBool,
     labelKey: "EE_compatibilityFactOS",
     rawValue: detectedOSRaw || null,
     detailKey: osDetailKey,
@@ -841,87 +570,73 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
   });
 
   // Device type
-  const detectedDevice = getDeviceType();
-  const compatibleDevice = (paramReader.read("_needDeviceType")?.[0] || "all")
-    .split(",")
-    .map((s) => s.trim());
-  let deviceOK = true;
+  const deviceRequirement = requirements.deviceType;
+  const detectedDevice = deviceRequirement.value.value || "";
   let deviceDetailKey = null;
   let deviceDetailParams = null;
-  if (
-    compatibleDevice.length &&
-    compatibleDevice[0] !== "all" &&
-    !compatibleDevice.includes(detectedDevice)
-  ) {
-    deviceOK = false;
+  if (!deviceRequirement.compatibleBool) {
     deviceDetailKey = "EE_compatibilityFactDetailStudyNeeds";
-    deviceDetailParams = { XX1: joinWithOr(compatibleDevice, lang) };
+    deviceDetailParams = {
+      XX1: joinWithOr(deviceRequirement.need.candidates, lang),
+    };
   }
   facts.push({
-    ok: deviceOK,
+    ok: deviceRequirement.compatibleBool,
     labelKey: "EE_compatibilityFactDeviceType",
     rawValue: detectedDevice || null,
     detailKey: deviceDetailKey,
     detailParams: deviceDetailParams,
   });
 
-  // Screen size
-  const screenW = window.screen?.width || 0;
-  const screenH = window.screen?.height || 0;
+  // Screen size stays informational; geometry failure is explained in notes.
+  const screen = requirements.screenResolution.value.value;
   facts.push({
     ok: true,
     labelKey: "EE_compatibilityFactScreenResolution",
     rawValue: "",
     detailKey: "EE_compatibilityFactScreenResolutionDetail",
-    detailParams: { N11: screenW, N22: screenH },
+    detailParams: { N11: screen.widthPx, N22: screen.heightPx },
   });
 
-  // CPU cores (hardwareConcurrency).
-  const needCoresMin =
-    Number(paramReader.read("_needProcessorCoresMinimum")?.[0]) || 0;
-  const detectedCoresRaw = Number(rc?.concurrency?.value) || 0;
-  if (needCoresMin > 0) {
-    const coresOK = detectedCoresRaw > 0 && detectedCoresRaw >= needCoresMin;
+  // CPU cores (hardwareConcurrency or its marked timing estimate).
+  const coresRequirement = requirements.processorCores;
+  if (coresRequirement.requiredBool) {
+    const coreValue = coresRequirement.value;
+    const coresKnown = coreValue.kind !== "unknown";
     facts.push({
-      ok: detectedCoresRaw > 0 ? coresOK : true,
+      ok: coresRequirement.compatibleBool,
       labelKey: "EE_compatibilityFactCores",
       labelFallback: "CPU cores",
-      rawValue: detectedCoresRaw > 0 ? String(detectedCoresRaw) : null,
+      rawValue: coresKnown
+        ? `${coreValue.kind === "estimated" ? "≈" : ""}${coreValue.value}`
+        : null,
       detailKey: "EE_compatibilityFactDetailNeedAtLeast",
-      detailParams: { N11: needCoresMin },
+      detailParams: { N11: coresRequirement.need.minimum },
     });
   }
 
   // Memory
-  const needMemoryGB = Number(paramReader.read("_needMemoryGB")?.[0]) || 0;
-  const deviceMemoryGB = navigator.deviceMemory;
-  if (needMemoryGB > 0) {
-    if (deviceMemoryGB === undefined) {
-      facts.push({
-        ok: true,
-        labelKey: "EE_compatibilityFactMemory",
-        rawValue: "",
-        detailKey: "EE_compatibilityFactMemoryDetailAtLeast",
-        detailParams: { N11: needMemoryGB },
-      });
-    } else {
-      const memOK = deviceMemoryGB >= needMemoryGB;
-      facts.push({
-        ok: memOK,
-        labelKey: "EE_compatibilityFactMemory",
-        rawValue: "",
-        detailKey: "EE_compatibilityFactMemoryDetailHave",
-        detailParams: { N11: deviceMemoryGB, N22: needMemoryGB },
-      });
-    }
+  const memoryRequirement = requirements.memory;
+  if (memoryRequirement.requiredBool) {
+    const memoryKnown = memoryRequirement.value.kind === "known";
+    facts.push({
+      ok: memoryRequirement.compatibleBool,
+      labelKey: "EE_compatibilityFactMemory",
+      rawValue: "",
+      detailKey: memoryKnown
+        ? "EE_compatibilityFactMemoryDetailHave"
+        : "EE_compatibilityFactMemoryDetailAtLeast",
+      detailParams: memoryKnown
+        ? {
+            N11: memoryRequirement.value.value,
+            N22: memoryRequirement.need.effectiveMinimumGB,
+          }
+        : { N11: memoryRequirement.need.effectiveMinimumGB },
+    });
   }
 
-  // Sound-output selection (v1.5): if any block's needSoundOutput (or block
-  // 0's _needSoundOutput) demands a specific device kind, the browser must
-  // offer enumerateDevices + setSinkId. Firefox, for one, lacks setSinkId —
-  // a ✗ row (RC_BrowserLacksSoundSupport) so the rejection is EXPLAINABLE,
-  // and checkSystemCompatibility makes it fatal. Row only when demanded.
-  if (!checkBrowserSoundOutputSelectionSupport(paramReader)) {
+  // Sound-output selection is shown only for a demanded, unsupported browser.
+  if (!requirements.soundOutputSelectability.compatibleBool) {
     facts.push({
       ok: false,
       labelKey: "RC_SoundOutput",
@@ -932,30 +647,25 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
     });
   }
 
-  // Screen color pipeline. _screenColorSpace=display-p3 needs wide-gamut
-  // (Display-P3) support; _screenFloat16Bool=TRUE needs Chrome or Edge 122+
-  // (the WebGL2 drawingBufferStorage API). See getScreenColorPipelineNeeds.
-  const screenColorNeeds = getScreenColorPipelineNeeds(paramReader, rc);
-  if (screenColorNeeds.needsWideGamut) {
+  // Screen color pipeline
+  const p3Requirement = requirements.screenColorSpace;
+  if (p3Requirement.requiredBool) {
+    const capabilities = p3Requirement.value.value;
     facts.push({
-      ok: screenColorNeeds.wideGamutOk,
+      ok: p3Requirement.compatibleBool,
       labelKey: "EE_screenP3",
       labelFallback: "Wide-gamut color (Display-P3)",
-      // The display's gamut is the device fact; when the display is fine but
-      // the browser cannot tag the canvas display-p3, the ✗ plus the
-      // study-needs detail still tells the participant something is missing.
-      rawValue: screenColorNeeds.capabilities.displayP3Gamut
-        ? "Display-P3"
-        : "sRGB",
-      detailKey: screenColorNeeds.wideGamutOk
+      rawValue: capabilities?.displayP3Gamut ? "Display-P3" : "sRGB",
+      detailKey: p3Requirement.compatibleBool
         ? null
         : "EE_compatibilityFactDetailStudyNeeds",
-      detailParams: screenColorNeeds.wideGamutOk ? null : { XX1: "Display-P3" },
+      detailParams: p3Requirement.compatibleBool ? null : { XX1: "Display-P3" },
     });
   }
-  if (screenColorNeeds.needsFloat16) {
+  const float16Requirement = requirements.screenFloat16;
+  if (float16Requirement.requiredBool) {
     facts.push({
-      ok: screenColorNeeds.float16Ok,
+      ok: float16Requirement.compatibleBool,
       labelKey: "EE_screenFloat16",
       labelFallback: "High-precision (float16) color",
       rawValue: browserValue,
@@ -968,7 +678,12 @@ export const summarizeKnownDeviceFacts = (paramReader, rc) => {
   // minimums; no WebGL context at all is always unmet. Row always shown —
   // the defaults apply to every study. English fallbacks pending phrase
   // keys (EE_WebGLGraphics, EE_webglUnavailable, EE_webglBelowMinimum).
-  const webgl = getWebGLRequirements(paramReader, rc);
+  const webglRequirement = requirements.webgl;
+  const webgl = {
+    meetsNeed: webglRequirement.compatibleBool,
+    need: webglRequirement.need,
+    capabilities: webglRequirement.value.value,
+  };
   let webglValue;
   if (webgl.meetsNeed) {
     webglValue = `WebGL ${webgl.capabilities.version}`;

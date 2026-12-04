@@ -153,24 +153,31 @@ export const webGLMeetsNeed = (
   return { ok: unmet.length === 0, unmet };
 };
 
+export interface WebGLSessionCache {
+  _eeWebglCapabilities?: WebGLCapabilities;
+}
+
+/** Return the session-cached capabilities, measuring once per RC session. */
+export const getWebGLCapabilities = (
+  sessionCache: WebGLSessionCache | null = null,
+  probe: () => WebGLCapabilities = measureWebGLCapabilities,
+): WebGLCapabilities => {
+  const cached = sessionCache?._eeWebglCapabilities;
+  if (cached) return cached;
+  const capabilities = probe();
+  if (sessionCache) sessionCache._eeWebglCapabilities = capabilities;
+  return capabilities;
+};
+
 /**
  * Read `_needWebGL` from the experiment table and measure the device once.
- * Shared by the ✓/✗ device-facts checklist and the fatal compatibility
- * check so both always agree.
- */
-/**
- * Read `_needWebGL` from the experiment table and measure the device once.
- * Shared by the ✓/✗ device-facts checklist and the fatal compatibility
- * check so both always agree. GPU capabilities cannot change without a
- * reload, so `sessionCache` (the Remote Calibrator instance) keeps the probe
- * to one WebGL context per participant; the need itself is re-read every
- * time.
+ * GPU capabilities are cached per RC session; needs are re-read every time.
  */
 export const getWebGLRequirements = (
   paramReader: {
     read: (name: string) => string[];
   },
-  sessionCache: { _eeWebglCapabilities?: WebGLCapabilities } | null = null,
+  sessionCache: WebGLSessionCache | null = null,
 ): {
   need: WebGLNeed;
   capabilities: WebGLCapabilities;
@@ -178,10 +185,7 @@ export const getWebGLRequirements = (
   unmet: WebGLUnmetDimension[];
 } => {
   const need = parseNeedWebGL(paramReader?.read("_needWebGL")?.[0]);
-  const capabilities =
-    sessionCache?._eeWebglCapabilities ?? measureWebGLCapabilities();
-  if (sessionCache && !sessionCache._eeWebglCapabilities)
-    sessionCache._eeWebglCapabilities = capabilities;
+  const capabilities = getWebGLCapabilities(sessionCache);
   const verdict = webGLMeetsNeed(capabilities, need);
   return { need, capabilities, meetsNeed: verdict.ok, unmet: verdict.unmet };
 };

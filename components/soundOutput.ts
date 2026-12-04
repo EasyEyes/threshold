@@ -41,28 +41,38 @@ import { dogBarkDataUrl } from "./sounds/dog-bark";
 
 type BlockId = number;
 
+/** Narrow reader boundary shared with the typed device evaluator. */
+export interface SoundOutputReader {
+  readonly _blockCount: number | null;
+  read(name: string, block?: BlockId): unknown;
+}
+
+const stringArray = (value: unknown): string[] => {
+  const values = Array.isArray(value) ? value : [value];
+  return values.map((item) => String(item ?? ""));
+};
+
 export const readNeedSoundOutput = (
   block: BlockId,
-  reader: ParamReader,
+  reader: SoundOutputReader,
 ): string[] => {
   // Both reads return per-condition arrays of equal length (same block);
   // absent params resolve to the glossary default "".
-  const canonical = reader.read("needSoundOutput", block) as string[];
-  const legacy = reader.read("needSoundOutputKind", block) as string[];
+  const canonical = stringArray(reader.read("needSoundOutput", block));
+  const legacy = stringArray(reader.read("needSoundOutputKind", block));
   return canonical.map((c, i) => (c !== "" ? c : legacy[i] ?? ""));
 };
 
-const soundOutputDemandedAnywhere = (reader: ParamReader): boolean => {
-  const blockCount = reader._blockCount as unknown as number;
+export const soundOutputSelectionDemanded = (
+  reader: SoundOutputReader,
+): boolean => {
+  const blockCount = reader._blockCount ?? 0;
   for (let i = 1; i <= blockCount; i++) {
     if (readNeedSoundOutput(i, reader).some((v) => v !== "")) return true;
   }
   // Block 0: the global name resolves to its glossary default
   // "speakerOrHeadphone" when absent — count only explicit demands.
-  const block0 =
-    ((
-      reader.read("_needSoundOutput") as string[] | undefined
-    )?.[0] as string) ?? "";
+  const block0 = stringArray(reader.read("_needSoundOutput"))[0] ?? "";
   return block0 !== "" && block0 !== "speakerOrHeadphone";
 };
 
@@ -72,13 +82,24 @@ const soundOutputDemandedAnywhere = (reader: ParamReader): boolean => {
  * v1.5 card (RC_BrowserLacksSoundSupport). The Requirements checklist
  * shows the reason as a ✗ row; this gate makes it fatal.
  */
+export interface SoundOutputSelectabilityRequirement {
+  demandedBool: boolean;
+  supportedBool: boolean;
+}
+
+export const getSoundOutputSelectabilityRequirement = (
+  reader: SoundOutputReader,
+  supportedBool = browserHasSoundOutputSelectionSupport(),
+): SoundOutputSelectabilityRequirement => ({
+  demandedBool: soundOutputSelectionDemanded(reader),
+  supportedBool,
+});
+
 export const checkBrowserSoundOutputSelectionSupport = (
-  reader: ParamReader,
+  reader: SoundOutputReader,
 ) => {
-  return !(
-    soundOutputDemandedAnywhere(reader) &&
-    !browserHasSoundOutputSelectionSupport()
-  );
+  const requirement = getSoundOutputSelectabilityRequirement(reader);
+  return !requirement.demandedBool || requirement.supportedBool;
 };
 
 export const browserHasSoundOutputSelectionSupport = (): boolean => {
@@ -136,9 +157,8 @@ export const block0SoundOutputNeeds = (need: string): SoundOutputKind[] => {
   }
 };
 
-const readBlock0Need = (reader: ParamReader): string =>
-  ((reader.read("_needSoundOutput") as string[] | undefined)?.[0] as string) ??
-  "";
+const readBlock0Need = (reader: SoundOutputReader): string =>
+  stringArray(reader.read("_needSoundOutput"))[0] ?? "";
 
 export { readBlock0Need };
 
@@ -184,10 +204,10 @@ export const soundOutputKindName = (
  * readNeedSoundOutput) plus block 0's _needSoundOutput. Fixed order.
  */
 export const neededSoundOutputKinds = (
-  reader: ParamReader,
+  reader: SoundOutputReader,
 ): SoundOutputKind[] => {
   const set = new Set<SoundOutputKind>();
-  const blockCount = (reader as any)._blockCount as number;
+  const blockCount = reader._blockCount ?? 0;
   for (let b = 1; b <= blockCount; b++) {
     for (const v of readNeedSoundOutput(b, reader)) {
       if (v === "loudspeakers" || v === "headphones") set.add(v);

@@ -28,6 +28,15 @@ const handlers = { current: [] as Function[] };
 const keys = { current: [] as { name: string }[] };
 const reader = { read: () => [false] };
 const rc = { language: { value: "en" } };
+const evaluation = {
+  proceed: true,
+  promptRefresh: false,
+  unmetNeeds: [],
+  requirements: {
+    camera: { requiredBool: false, evaluatedBool: false },
+    headphoneCheck: { compatibleBool: true, evaluatedBool: false },
+  },
+};
 function showReport(
   getConnectionManagerDisplay = async () => {},
   needsKeypad = false,
@@ -54,6 +63,10 @@ function showReport(
     getConnectionManagerDisplay,
     () => {},
     () => needsKeypad,
+    null,
+    true,
+    [],
+    evaluation,
   );
 }
 const reportParts =
@@ -145,6 +158,12 @@ test("a delayed keypad connection cannot remount controls after Quit", async () 
 // participant's OK must not lose them.
 test("OK on a failed report returns the evaluation's needs for the termination row", async () => {
   const psychoJS = { experiment: { addData: jest.fn(), nextEntry: jest.fn() } };
+  const failedNeeds = ["_needSoundOutputSelectability", "_needMemoryGB"];
+  const failedEvaluation = {
+    ...evaluation,
+    proceed: false,
+    unmetNeeds: failedNeeds,
+  };
   const waiting = displayCompatibilityMessage(
     [],
     reader,
@@ -169,7 +188,8 @@ test("OK on a failed report returns the evaluation's needs for the termination r
     () => false,
     null,
     true,
-    ["_needSoundOutputSelectability", "_needMemoryGB"],
+    failedNeeds,
+    failedEvaluation,
   );
   (document.getElementById("procced-btn") as HTMLButtonElement).click();
   const result: any = await waiting;

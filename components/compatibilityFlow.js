@@ -592,6 +592,10 @@ const runFinalCompatibilityReportStep = async ({
       // resolved identity instead of asking a write-in participant twice.
       "allowSpoofing",
       headphoneCheckMeetsRequirement,
+      {
+        cameraEvaluatedBool: willCalibrateDistance(paramReader),
+        headphoneCheckEvaluatedBool: headphoneCheckRan,
+      },
     ));
   if (status.terminated) return rejectionResult();
 
@@ -688,6 +692,7 @@ const runFinalCompatibilityReportStep = async ({
     getHeadphoneCheckSummary,
     headphoneCheckMeetsRequirement,
     compMsg.unmetNeeds,
+    compMsg.evaluation,
   );
 };
 
@@ -768,6 +773,7 @@ export const runDeviceCompatibilityFlow = async ({
     true,
   );
   if (status.terminated) return rejectionResult("", initialCompMsg.unmetNeeds);
+  let previewEvaluation = initialCompMsg.evaluation;
   if (shouldRejectEarlyCompatibility(initialCompMsg)) {
     const earlyReport = await runFinalCompatibilityReportStep({
       ...reportDependencies,
@@ -775,10 +781,14 @@ export const runDeviceCompatibilityFlow = async ({
       initialCompMsg,
     });
     if (!earlyReport.proceedBool) return earlyReport;
+    previewEvaluation = earlyReport.evaluation;
     hideCompatibilityMessage();
   }
 
-  const knownFacts = summarizeKnownDeviceFacts(paramReader, rc);
+  const knownFacts = summarizeKnownDeviceFacts(
+    previewEvaluation,
+    rc.language.value,
+  );
   setCurrentFn("titlePage");
   await showTitlePage(paramReader, rc);
   if (status.terminated) return rejectionResult();

@@ -8,20 +8,22 @@ import { loadPhrasesForTests } from "./helpers/phrases";
 
 jest.mock("../components/webglRequirements", () => ({
   ...jest.requireActual("../components/webglRequirements"),
-  getWebGLRequirements: jest.fn(() => ({
-    need: { version: 2, textureSize: 8192, portSize: 16384 },
-    capabilities: {
-      supported: true,
-      version: 2,
-      textureSize: 16384,
-      portSize: 32767,
-    },
-    meetsNeed: true,
-    unmet: [],
+  getWebGLCapabilities: jest.fn(() => ({
+    supported: true,
+    version: 2,
+    textureSize: 16384,
+    portSize: 32767,
   })),
 }));
 
-import { summarizeKnownDeviceFacts } from "../components/compatibilityUI";
+import { summarizeKnownDeviceFacts as summarizeEvaluation } from "../components/compatibilityUI";
+import { evaluateDeviceRequirements } from "../components/deviceEvaluation";
+
+const summarizeKnownDeviceFacts = (reader: any, rc: any) =>
+  summarizeEvaluation(
+    evaluateDeviceRequirements(reader, rc),
+    rc?.language?.value || "en",
+  );
 
 const mkReader = (rows: Record<string, string[]>): any => ({
   _blockCount: 1,
@@ -59,6 +61,52 @@ test("preview accepts Chrome Mobile for Chrome,Edge while preserving its detecte
   expect(browser.rawValue).toContain("Chrome Mobile");
 });
 
+test("preview uses and marks the timing-estimated cores when the API count is missing", () => {
+  const facts = summarizeKnownDeviceFacts(
+    mkReader({
+      _needBrowser: ["all"],
+      _needDeviceType: ["desktop"],
+      _needOperatingSystem: ["all"],
+      _needProcessorCoresMinimum: ["2"],
+      _needMemoryGB: ["0"],
+    }),
+    {
+      ...rc,
+      concurrency: { value: 0 },
+      computeRandomMHz: { value: 1 },
+    },
+  );
+  const cores = facts.find(
+    (fact: any) => fact.labelKey === "EE_compatibilityFactCores",
+  );
+
+  expect(cores.ok).toBe(true);
+  expect(cores.rawValue).toBe("≈2");
+});
+
+test("preview shows a zero timing estimate as failing a positive core minimum", () => {
+  const facts = summarizeKnownDeviceFacts(
+    mkReader({
+      _needBrowser: ["all"],
+      _needDeviceType: ["desktop"],
+      _needOperatingSystem: ["all"],
+      _needProcessorCoresMinimum: ["2"],
+      _needMemoryGB: ["0"],
+    }),
+    {
+      ...rc,
+      concurrency: { value: 0 },
+      computeRandomMHz: { value: 0.2 },
+    },
+  );
+  const cores = facts.find(
+    (fact: any) => fact.labelKey === "EE_compatibilityFactCores",
+  );
+
+  expect(cores.ok).toBe(false);
+  expect(cores.rawValue).toBe("≈0");
+});
+
 test("preview still rejects Safari for Chrome,Edge", () => {
   const facts = summarizeKnownDeviceFacts(
     mkReader({
@@ -87,6 +135,24 @@ test("preview applies notChrome to Chrome Mobile", () => {
       _needMemoryGB: ["0"],
     }),
     rc,
+  );
+  const browser = facts.find(
+    (fact: any) => fact.labelKey === "EE_compatibilityFactBrowser",
+  );
+
+  expect(browser.ok).toBe(false);
+});
+
+test("preview applies notMicrosoft Edge to the Microsoft Edge label", () => {
+  const facts = summarizeKnownDeviceFacts(
+    mkReader({
+      _needBrowser: ["notMicrosoft Edge"],
+      _needDeviceType: ["desktop"],
+      _needOperatingSystem: ["all"],
+      _needProcessorCoresMinimum: ["0"],
+      _needMemoryGB: ["0"],
+    }),
+    { ...rc, browser: { value: "Microsoft Edge" } },
   );
   const browser = facts.find(
     (fact: any) => fact.labelKey === "EE_compatibilityFactBrowser",

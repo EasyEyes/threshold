@@ -13,15 +13,24 @@ import { loadPhrasesForTests } from "./helpers/phrases";
 
 jest.mock("../components/webglRequirements", () => ({
   ...jest.requireActual("../components/webglRequirements"),
-  getWebGLRequirements: jest.fn(),
+  getWebGLCapabilities: jest.fn(),
 }));
 
-import { summarizeKnownDeviceFacts } from "../components/compatibilityUI";
-import { getWebGLRequirements } from "../components/webglRequirements";
+import { summarizeKnownDeviceFacts as summarizeEvaluation } from "../components/compatibilityUI";
+import { evaluateDeviceRequirements } from "../components/deviceEvaluation";
+import {
+  getWebGLCapabilities,
+  webGLMeetsNeed,
+} from "../components/webglRequirements";
 import { readFileSync } from "fs";
 import * as path from "path";
 
-const mocked = getWebGLRequirements as jest.Mock;
+const mocked = getWebGLCapabilities as jest.Mock;
+const summarizeKnownDeviceFacts = (reader: any, rc: any) =>
+  summarizeEvaluation(
+    evaluateDeviceRequirements(reader, rc),
+    rc?.language?.value || "en",
+  );
 
 const mkReader = (rows: Record<string, string[]>): any => ({
   _blockCount: 1,
@@ -44,12 +53,7 @@ const defaultNeed = { version: 2, textureSize: 8192, portSize: 16384 };
 
 describe("WebGL known-device-fact row (Requirements page checklist)", () => {
   it("capable device → ✓ row showing the WebGL version", () => {
-    mocked.mockReturnValueOnce({
-      need: defaultNeed,
-      capabilities: okCaps,
-      meetsNeed: true,
-      unmet: [],
-    });
+    mocked.mockReturnValueOnce(okCaps);
     const facts = summarizeKnownDeviceFacts(mkReader({}), rc);
     const fact: any = facts.find((f: any) => f.labelKey === "EE_WebGLGraphics");
     expect(fact).toBeDefined();
@@ -59,17 +63,15 @@ describe("WebGL known-device-fact row (Requirements page checklist)", () => {
 
   it("below minimum → ✗ row stating the needed minimum and the fix", () => {
     mocked.mockReturnValueOnce({
-      need: { version: 2, textureSize: 16384, portSize: 16384 },
-      capabilities: {
-        supported: true,
-        version: 2,
-        textureSize: 8192,
-        portSize: 16384,
-      },
-      meetsNeed: false,
-      unmet: ["textureSize"],
+      supported: true,
+      version: 2,
+      textureSize: 8192,
+      portSize: 16384,
     });
-    const facts = summarizeKnownDeviceFacts(mkReader({}), rc);
+    const facts = summarizeKnownDeviceFacts(
+      mkReader({ _needWebGL: ["2,16384,16384"] }),
+      rc,
+    );
     const fact: any = facts.find((f: any) => f.labelKey === "EE_WebGLGraphics");
     expect(fact.ok).toBe(false);
     // Participant must learn what is missing AND what to do about it.
@@ -79,16 +81,11 @@ describe("WebGL known-device-fact row (Requirements page checklist)", () => {
 
   it("no WebGL context → ✗ row with the fix, never a silent pass", () => {
     mocked.mockReturnValueOnce({
-      need: defaultNeed,
-      capabilities: {
-        supported: false,
-        version: null,
-        textureSize: null,
-        portSize: null,
-        unmaskedRenderer: "",
-      },
-      meetsNeed: false,
-      unmet: ["support"],
+      supported: false,
+      version: null,
+      textureSize: null,
+      portSize: null,
+      unmaskedRenderer: "",
     });
     const facts = summarizeKnownDeviceFacts(mkReader({}), rc);
     const fact: any = facts.find((f: any) => f.labelKey === "EE_WebGLGraphics");
@@ -97,12 +94,7 @@ describe("WebGL known-device-fact row (Requirements page checklist)", () => {
   });
 
   it("row always present (defaults always demand WebGL)", () => {
-    mocked.mockReturnValue({
-      need: defaultNeed,
-      capabilities: okCaps,
-      meetsNeed: true,
-      unmet: [],
-    });
+    mocked.mockReturnValue(okCaps);
     const facts = summarizeKnownDeviceFacts(mkReader({}), rc);
     expect(facts.some((f: any) => f.labelKey === "EE_WebGLGraphics")).toBe(
       true,
@@ -111,20 +103,39 @@ describe("WebGL known-device-fact row (Requirements page checklist)", () => {
 
   it("never shows raw [[N]] tokens, whether the sheet phrase or the fallback is used", () => {
     mocked.mockReturnValueOnce({
-      need: { version: 2, textureSize: 16384, portSize: 32768 },
-      capabilities: {
-        supported: true,
-        version: 2,
-        textureSize: 8192,
-        portSize: 16384,
-      },
-      meetsNeed: false,
-      unmet: ["textureSize"],
+      supported: true,
+      version: 2,
+      textureSize: 8192,
+      portSize: 16384,
     });
-    const facts = summarizeKnownDeviceFacts(mkReader({}), rc);
+    const facts = summarizeKnownDeviceFacts(
+      mkReader({ _needWebGL: ["2,16384,32768"] }),
+      rc,
+    );
     const fact: any = facts.find((f: any) => f.labelKey === "EE_WebGLGraphics");
     expect(String(fact.rawValue)).not.toMatch(/\[\[N\d+\]\]/);
     expect(String(fact.rawValue)).toMatch(/texture 16384/);
+  });
+});
+
+describe("WebGL minimum boundaries", () => {
+  it("accepts the exact minimum and rejects each dimension below it", () => {
+    const exact = {
+      supported: true,
+      version: 2,
+      textureSize: 8192,
+      portSize: 16384,
+    };
+    expect(webGLMeetsNeed(exact, defaultNeed).ok).toBe(true);
+    expect(webGLMeetsNeed({ ...exact, version: 1 }, defaultNeed).unmet).toEqual(
+      ["version"],
+    );
+    expect(
+      webGLMeetsNeed({ ...exact, textureSize: 8191 }, defaultNeed).unmet,
+    ).toEqual(["textureSize"]);
+    expect(
+      webGLMeetsNeed({ ...exact, portSize: 16383 }, defaultNeed).unmet,
+    ).toEqual(["portSize"]);
   });
 });
 
@@ -134,35 +145,25 @@ describe("enforcement — source contract (checkSystemCompatibility)", () => {
     "utf8",
   );
 
-  it("unmet WebGL flips the device incompatible and records the unmet need", () => {
-    expect(src).toContain('unmetNeeds.push("_needWebGL")');
-    expect(src).toMatch(
-      /deviceIsCompatibleBool = false[\s\S]{0,200}unmetNeeds\.push\("_needWebGL"\)/,
-    );
+  it("uses the evaluator's WebGL verdict and aggregate proceed value", () => {
+    expect(src).toContain("const webgl = evaluation.requirements.webgl");
+    expect(src).toContain("proceed: evaluation.proceed");
   });
 
-  it("needs are per-evaluation, so re-runs cannot duplicate them", () => {
-    // checkSystemCompatibility re-runs on language change / refresh; its
-    // needs list is seeded fresh per invocation (returned to the caller),
-    // so "_needWebGL,_needWebGL" can no longer occur. Behavior is pinned in
-    // tests/compatibilityReportNeeds.test.ts (repeat evaluations do not
-    // duplicate needs).
-    expect(src).toMatch(
-      /const unmetNeeds = \[\.\.\.\(requirements\.unmetNeeds \?\? \[\]\)\];/,
-    );
+  it("needs come from the fresh evaluation and keep array identity", () => {
+    // Re-runs on language change / refresh replace the evaluation rather than
+    // appending session history. Behavioral coverage is in report-needs tests.
+    expect(src).toContain("const currentUnmetNeeds = evaluation.unmetNeeds");
+    expect(src).toContain("unmetNeeds: currentUnmetNeeds");
+    expect(src).toContain("evaluation,");
   });
 
-  it("reads _needWebGL through getWebGLRequirements", () => {
-    // The RC session is passed as the capability cache so the early gate and
-    // the report page share ONE WebGL probe per participant.
-    expect(src).toContain("getWebGLRequirements(reader, rc)");
-    expect(src).toContain('"_needWebGL"');
-  });
-
-  it("reads the screen color-pipeline needs through the same session cache", () => {
-    // Same contract as the WebGL probe above: without `rc` here the gate pays
-    // for a second canvas + WebGL context on every participant.
-    expect(src).toContain("getScreenColorPipelineNeeds(reader, rc)");
+  it("evaluates WebGL and screen color in the shared device evaluation", () => {
+    // The evaluator owns requirement reads and RC-session capability caches.
+    expect(src).toContain("evaluateDeviceRequirements(reader, rc");
+    expect(src).toContain("evaluation.requirements.webgl");
+    expect(src).toContain("evaluation.requirements.screenColorSpace");
+    expect(src).toContain("evaluation.requirements.screenFloat16");
   });
 
   it("requirements note uses a phrase key with an English fallback", () => {

@@ -485,6 +485,7 @@ import {
   showExperimentEnding as showCompatibilityEnding,
 } from "./components/compatibilityCheck.js";
 import { runDeviceCompatibilityFlow } from "./components/compatibilityFlow.js";
+import { effectiveProcessorCores } from "./components/processorCores.ts";
 import {
   beginRendererLossWindow,
   endRendererLossWindow,
@@ -2514,8 +2515,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       "psychopyVersion"
     ] = `${psychoJSPackage.version}-threshold-prod`;
 
-    thisExperimentInfo["hardwareConcurrency"] = rc.concurrency.value;
-
     thisExperimentInfo["deviceType"] = rc.deviceType.value;
     thisExperimentInfo["deviceSystem"] = rc.system.value;
     thisExperimentInfo["deviceSystemFamily"] = rc.systemFamily.value;
@@ -2563,6 +2562,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           );
         });
     }
+
+    // Use the same effective count as compatibility and the preview. A missing
+    // API count falls back to computeRandomMHz; unknown remains blank.
+    thisExperimentInfo["hardwareConcurrency"] =
+      effectiveProcessorCores(rc).cores ?? "";
 
     // ! add info from the URL:
     // ! disabled as we add Prolific fields in our own ways and we don't want to overwrite

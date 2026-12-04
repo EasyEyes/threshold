@@ -964,6 +964,16 @@ export function act(
       // screens don't hijack the dispatch.
       const proceedBtn =
         titlePageBtn ?? document.getElementById("threshold-proceed-button");
+      if (titlePageBtn && (window as any).__SIM_OPTIONS__?.closeAtTitlePage) {
+        const w = window as any;
+        if (!w.__simTitlePageClosed) {
+          w.__simTitlePageClosed = true;
+          // Model a hard close at this exact page: run the real unload
+          // serializer and save, but never advance the title's Proceed.
+          window.dispatchEvent(new Event("pagehide"));
+        }
+        return;
+      }
       if (proceedBtn) {
         dispatchClick(proceedBtn, `#${proceedBtn.id}`);
       } else {
@@ -1607,8 +1617,49 @@ export function installRcDebugDefaults(): void {
       // purpose — the stubbed mediaDevices feed it). Every other sim skips
       // it (historical default: headless runs had no camera and the page
       // would hang forever).
-      const cameraScenario =
-        (window as any).__SIM_OPTIONS__?.cameraScenario ?? null;
+      const opts = (window as any).__SIM_OPTIONS__ ?? {};
+      const compatibilityDevice = opts.compatibilityDevice ?? {};
+      if (
+        "hardwareConcurrency" in compatibilityDevice &&
+        rc._environmentData?.length
+      ) {
+        rc._environmentData[0].value.concurrency =
+          compatibilityDevice.hardwareConcurrency;
+      }
+      // Deterministic browser identity for compatibility E2E: RC's platform
+      // detection is not reproducible in headless Chromium, so let the test
+      // name the detected browser/OS directly on the environment record.
+      if (
+        rc._environmentData?.length &&
+        (typeof compatibilityDevice.browser === "string" ||
+          typeof compatibilityDevice.systemFamily === "string")
+      ) {
+        if (typeof compatibilityDevice.browser === "string")
+          rc._environmentData[0].value.browser = compatibilityDevice.browser;
+        if (typeof compatibilityDevice.systemFamily === "string")
+          rc._environmentData[0].value.systemFamily =
+            compatibilityDevice.systemFamily;
+      }
+      if (
+        typeof compatibilityDevice.computeRandomMHz === "number" &&
+        Number.isFinite(compatibilityDevice.computeRandomMHz)
+      ) {
+        rc.performanceCompute = async (callback?: (data: any) => void) => {
+          const data = {
+            value: {
+              computeArrayFillMHz: compatibilityDevice.computeRandomMHz,
+              computeRandomMHz: compatibilityDevice.computeRandomMHz,
+              idealFps: undefined,
+              stressFps: undefined,
+            },
+            timestamp: performance.now(),
+          };
+          rc.newPerformanceData = data;
+          callback?.(data);
+          return data;
+        };
+      }
+      const cameraScenario = opts.cameraScenario ?? null;
       if (!cameraScenario) rc._cameraSelectionDone = true;
       rc.calibrationSimulatedBool = true;
     } catch {

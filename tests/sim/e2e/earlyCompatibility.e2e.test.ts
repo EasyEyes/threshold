@@ -34,6 +34,25 @@ const expectEarlyRejection = (result: any, expectedNeed: string) => {
   expect(cell("error")).not.toContain("rc:noCameraDetected");
   expect(cell("unmetNeeds")).toContain(expectedNeed);
   expect(cell("completionCodeEnglish")).toBe("deviceIncompatible");
+
+  // Analyzer broadcasts the first nonempty fact across the attempt, so early
+  // metadata may live on the diagnostic row rather than the termination row.
+  for (const name of ["deviceType", "deviceSystem", "deviceBrowser"]) {
+    const index = header.indexOf(name);
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(rows.slice(1).some((row) => (row[index] ?? "").length > 0)).toBe(
+      true,
+    );
+  }
+  const dimensionsIndex = header.indexOf("psychojsWindowDimensions");
+  const dimensions = rows
+    .slice(1)
+    .map((row) => row[dimensionsIndex] ?? "")
+    .find((value) => value.length > 0);
+  expect(dimensions).toBeDefined();
+  const parsed = JSON.parse(dimensions!);
+  expect(parsed).toHaveLength(2);
+  expect(parsed.every((value: unknown) => Number(value) > 0)).toBe(true);
 };
 
 describe("e2e: early compatibility rejection", () => {

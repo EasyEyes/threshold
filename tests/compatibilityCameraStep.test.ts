@@ -39,6 +39,7 @@ jest.mock("../components/compatibilityCheck", () => ({
     proceed: true,
     promptRefresh: false,
     unmetNeeds: [],
+    evaluation: { proceed: true, promptRefresh: false, unmetNeeds: [] },
   })),
 }));
 
@@ -55,6 +56,7 @@ jest.mock("../components/readPhrases", () => ({
 jest.mock("../components/compatibilityUI", () => ({
   ...jest.requireActual("../components/compatibilityUI"),
   willCalibrateDistance: () => true,
+  summarizeKnownDeviceFacts: jest.fn(() => []),
 }));
 
 const paramReader = { read: jest.fn(() => []) } as any;
