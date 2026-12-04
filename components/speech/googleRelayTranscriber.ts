@@ -20,6 +20,16 @@ import type {
 } from "./deepgramRealtimeTranscriber";
 
 export interface GoogleRelayTranscriberOptions {
+  readonly onRelayCapabilities?: (settledCompletion: boolean) => void;
+  readonly diagnosticEvent?: (
+    event:
+      | "credentialsRequested"
+      | "credentialsReceived"
+      | "relaySocketOpened"
+      | "relayReady"
+      | "relayAudioFlushed"
+      | "relayComplete",
+  ) => void;
   readonly credentialProvider: () => Promise<SpeechCredential>;
   readonly utteranceId: string;
   readonly languageCode: string;
@@ -130,8 +140,10 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
 
   private async openSocket(): Promise<void> {
     try {
+      this.options.diagnosticEvent?.("credentialsRequested");
       const credential = await this.options.credentialProvider();
       if (this.stateValue !== "connecting") return;
+      this.options.diagnosticEvent?.("credentialsReceived");
       if (!credential.token?.trim() || !credential.websocketUrl)
         throw new Error(`Missing ${this.name} credential.`);
       const url = getSpeechRelayUrl(credential.websocketUrl, this.provider);
@@ -141,6 +153,7 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
       this.socket = factory(url, []);
       this.socket.addEventListener("open", () => {
         if (this.stateValue !== "connecting") return;
+        this.options.diagnosticEvent?.("relaySocketOpened");
         try {
           this.socket!.send(
             JSON.stringify({
@@ -347,6 +360,8 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
         };
         this.supportsSettledCompletion =
           this.provider === "gemini-live" && message.settledCompletion === true;
+        this.options.diagnosticEvent?.("relayReady");
+        this.options.onRelayCapabilities?.(this.supportsSettledCompletion);
         this.stateValue = "ready";
         this.resolveConnect?.(this.info);
         this.clearConnect();
@@ -360,7 +375,9 @@ class GoogleRelayTranscriber implements StreamingTranscriber {
         this.finishing
       ) {
         this.audioFlushed = true;
+        this.options.diagnosticEvent?.("relayAudioFlushed");
       } else if (message.type === "complete" && this.finishing) {
+        this.options.diagnosticEvent?.("relayComplete");
         this.expectedClose = true;
         this.emit({
           type: "commit",

@@ -95,6 +95,7 @@ export type SpeechSessionEvent =
 export type SpeechSessionListener = (event: SpeechSessionEvent) => void;
 
 export interface SpeechSessionOptions {
+  readonly onFinalizationDeadline?: () => void;
   readonly maximumUtteranceDurationMs: number;
   readonly finalizationTimeoutMs?: number;
   readonly now?: () => number;
@@ -168,6 +169,7 @@ const asSessionError = (error: unknown): SpeechSessionError => {
  * utterance identifiers are ignored.
  */
 export class SpeechSession {
+  private readonly onFinalizationDeadline?: () => void;
   private readonly transcriber: StreamingTranscriber;
   private readonly maximumUtteranceDurationMs: number;
   private readonly finalizationTimeoutMs: number;
@@ -197,6 +199,7 @@ export class SpeechSession {
       options.finalizationTimeoutMs ?? DEFAULT_FINALIZATION_TIMEOUT_MS,
       "finalizationTimeoutMs",
     );
+    this.onFinalizationDeadline = options.onFinalizationDeadline;
     this.now = options.now ?? (() => performance.now());
     this.unsubscribeTranscriber = transcriber.subscribe(
       this.handleTranscriberEvent,
@@ -318,6 +321,7 @@ export class SpeechSession {
     this.setState("finalizing", utteranceId);
     this.finalizationTimer = globalThis.setTimeout(() => {
       if (this.pending?.id !== utteranceId) return;
+      this.onFinalizationDeadline?.();
       if (this.transcriber.canCompleteAtFinalizationDeadline?.(utteranceId)) {
         this.completeUtterance(
           utteranceId,

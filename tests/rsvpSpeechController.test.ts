@@ -25,6 +25,7 @@ import {
   type RsvpSpeechSessionPort,
   type RsvpSpeechTrialConfiguration,
 } from "../components/rsvpSpeech/rsvpSpeechController";
+import { createRsvpSpeechDiagnosticTrial } from "../components/rsvpSpeech/rsvpSpeechDiagnostics";
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
@@ -201,6 +202,87 @@ const makeHarness = (
 };
 
 describe("RsvpSpeechController", () => {
+  it.each([
+    "silence",
+    "manual",
+    "finishPhrase",
+    "allTargetsCorrect",
+    "responseCap",
+  ] as const)(
+    "records the actual %s decision and keeps the original provider result",
+    async (reason) => {
+      jest.useFakeTimers();
+      const harness = makeHarness();
+      const diagnostics = createRsvpSpeechDiagnosticTrial({
+        blockCondition: "1_1",
+        trialNumber: 1,
+        provider: "gemini-live",
+        targetWords: ["cat", "dog", "fish"],
+      });
+      const controller = new RsvpSpeechController(
+        makeConfiguration({
+          provider: "gemini-live",
+          diagnostics,
+          maximumResponseDurationMs: 20000,
+          finishPhrase: "Quit",
+        }),
+        harness.dependencies,
+      );
+      try {
+        await controller.prepare();
+        controller.startCapture();
+        harness.capture.emit(quietChunk());
+        controller.allowProviderFinalization();
+        if (reason === "manual") controller.finishResponse();
+        if (reason === "silence") jest.advanceTimersByTime(8000);
+        if (reason === "finishPhrase") {
+          harness.session.emitText("cat Quit", false);
+          expect(diagnostics.record.finishReason).toBeUndefined();
+          harness.session.emitText("cat Quit");
+          jest.advanceTimersByTime(0);
+          expect(diagnostics.record.firstInterimFinishPhrase?.text).toBe(
+            "cat Quit",
+          );
+          expect(diagnostics.record.firstSettledFinishPhrase?.text).toBe(
+            "cat Quit",
+          );
+        }
+        if (reason === "allTargetsCorrect") {
+          harness.session.emitText("cat dog fish");
+          jest.advanceTimersByTime(0);
+        }
+        if (reason === "responseCap") {
+          for (let second = 0; second < 20; second++) {
+            harness.capture.emit({
+              ...quietChunk(),
+              samples: Int16Array.from({ length: 1600 }, (_, i) =>
+                i % 2 ? 16000 : -16000,
+              ),
+            });
+            jest.advanceTimersByTime(1000);
+          }
+        }
+        expect(diagnostics.record.finishReason).toBe(reason);
+        expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+        expect(diagnostics.record.timings.providerFinalRequested).toBeDefined();
+        const now = performance.now();
+        harness.session.complete({
+          ...makeResult(),
+          completedAtMs: now,
+          text: "Cat, Quit.",
+          committedSegments: [{ text: "Cat, Quit.", receivedAtMs: now }],
+        });
+        await controller.waitForResult();
+        expect(diagnostics.record.providerResult?.text).toBe("Cat, Quit.");
+        expect(JSON.stringify(diagnostics.record)).not.toContain(
+          "session-token",
+        );
+      } finally {
+        await controller.close();
+        jest.useRealTimers();
+      }
+    },
+  );
   it("rejects unscorable normalized targets before opening the microphone", () => {
     expect(
       () =>
@@ -270,8 +352,14 @@ describe("RsvpSpeechController", () => {
       configurable: true,
     });
     const harness = makeHarness();
+    const diagnostics = createRsvpSpeechDiagnosticTrial({
+      blockCondition: "1_1",
+      trialNumber: 1,
+      provider: "elevenlabs",
+      targetWords: ["cat", "dog", "fish"],
+    });
     const controller = new RsvpSpeechController(
-      makeConfiguration(),
+      makeConfiguration({ diagnostics }),
       harness.dependencies,
     );
     try {
@@ -305,12 +393,14 @@ describe("RsvpSpeechController", () => {
         } as unknown as KeyboardEvent);
       }
       expect(harness.session.requestCommit).not.toHaveBeenCalled();
+      expect(diagnostics.record.finishReason).toBeUndefined();
       handler({
         code: "Space",
         target: { tagName: "BODY" },
         preventDefault,
       } as unknown as KeyboardEvent);
       expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      expect(diagnostics.record.finishReason).toBe("space");
       expect(preventDefault).toHaveBeenCalledTimes(1);
       expect(listeners.has("keydown")).toBe(false);
       handler({

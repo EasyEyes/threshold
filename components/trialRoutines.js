@@ -51,6 +51,10 @@ import {
 } from "./showTrialInformation";
 import { setupClickableCharacterSet } from "./showCharacterSet";
 import { psychoJS } from "./globalPsychoJS";
+import {
+  getActiveRsvpSpeechDiagnosticTrial,
+  summarizeRsvpSpeechQuestHandoff,
+} from "./rsvpSpeech/rsvpSpeechDiagnostics";
 import { okayToRetryThisTrial, isConditionFinished } from "./retryTrials.ts";
 import {
   generateSupplementalRsvpReadingWords,
@@ -340,6 +344,18 @@ export const _rsvpReading_trialRoutineEnd = (
     });
     const validTrialToGiveToQUEST =
       speechTrialValidity.validForQuest && !rendererLostDuringTrial();
+    const trace = getActiveRsvpSpeechDiagnosticTrial();
+    const captureQuestHandoff =
+      trace &&
+      !trace.record.quest &&
+      trace.record.blockCondition === status.block_condition &&
+      trace.record.trialNumber === Number(status.trial) &&
+      isRsvpReadingAutomaticSpeechResponseMode(
+        rsvpReadingResponse.responseType,
+      );
+    const trialCountBefore = captureQuestHandoff
+      ? thisStair._jsQuest.trialCount
+      : undefined;
     const okToRetryThisTrial = okayToRetryThisTrial(
       status,
       paramReader,
@@ -381,6 +397,28 @@ export const _rsvpReading_trialRoutineEnd = (
     );
 
     const nTrials = thisStair._jsQuest.trialCount;
+    if (captureQuestHandoff) {
+      trace.mark("questHandoff");
+      trace.record.quest = summarizeRsvpSpeechQuestHandoff({
+        scoredVector:
+          rsvpSpeechRuntime.responseRegistrationStatus === "registered"
+            ? responses
+            : null,
+        requested: validTrialToGiveToQUEST,
+        trialCountBefore,
+        trialCountAfter: nTrials,
+        reset: doneWithPracticeSoResetQuest === true,
+        retry: status.retryThisTrialBool === true,
+        invalidReason: validTrialToGiveToQUEST
+          ? undefined
+          : speechTrialValidity.invalidReason ?? "rendererLost",
+      });
+      if (rsvpSpeechRuntime.responseRegistrationError)
+        trace.fail("registration", {
+          code: rsvpSpeechRuntime.responseRegistrationError,
+        });
+    }
+
     psychoJS.experiment.addData("questTrialCountAtEndOfTrial", nTrials);
   }
 
