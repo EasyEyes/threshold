@@ -197,10 +197,16 @@ const similarlySpelledCandidates = (
   return candidates.map((c) => c.replace(/@/g, "9"));
 };
 
-const checkGlossaryParametersProper = (_t: ExperimentTable): Alert[] => {
+// Glossary defects outside this study must not block its compilation.
+const studyGlossaryEntries = (t: ExperimentTable): GlossaryEntry[] =>
+  t.params
+    .map((name) => t.glossary(name))
+    .filter((entry): entry is GlossaryEntry => entry !== undefined);
+
+const checkGlossaryParametersProper = (t: ExperimentTable): Alert[] => {
   return [
-    ..._areGlossaryParametersValidTypes(),
-    ..._isFontPixiMetricsStringDefaultValid(),
+    ..._areGlossaryParametersValidTypes(t),
+    ..._isFontPixiMetricsStringDefaultValid(t),
   ];
 };
 
@@ -209,7 +215,8 @@ const checkGlossaryParametersProper = (_t: ExperimentTable): Alert[] => {
  * e.g. "ar, ٱغ, ja, 高黒". Every language named must be one EasyEyes knows,
  * otherwise its metrics string could never reach a condition.
  */
-const _isFontPixiMetricsStringDefaultValid = (): Alert[] => {
+const _isFontPixiMetricsStringDefaultValid = (t: ExperimentTable): Alert[] => {
+  if (!t.params.includes("fontPixiMetricsString")) return [];
   const { unrecognizedLanguages, unpairedLanguage } =
     parseFontPixiMetricsStringDefault(
       (getGlossary()["fontPixiMetricsString"]?.default as string) ?? "",
@@ -223,7 +230,7 @@ const _isFontPixiMetricsStringDefaultValid = (): Alert[] => {
   ];
 };
 
-const _areGlossaryParametersValidTypes = (): Alert[] => {
+const _areGlossaryParametersValidTypes = (t: ExperimentTable): Alert[] => {
   const validTypes = [
     "integer",
     "numerical",
@@ -233,7 +240,7 @@ const _areGlossaryParametersValidTypes = (): Alert[] => {
     "categorical",
     "multicategorical",
   ];
-  const offendingParams = Object.values(getGlossary()).filter(
+  const offendingParams = studyGlossaryEntries(t).filter(
     (p) =>
       !validTypes.includes(p["type"] as string) &&
       !isVectorType(p["type"] as string),
@@ -265,9 +272,9 @@ const FONT_GAUNTLET_HINT = `<a href="https://fontgauntlet.com/" target="_blank" 
 // would otherwise surface as type errors against the scientist's own empty
 // cells (or, if empty, as a runtime NaN-fill). Scoped to vector/matrix types
 // only — pre-existing scalar defaults are not policed.
-const checkGlossaryVectorDefaults = (_t: ExperimentTable): Alert[] => {
+const checkGlossaryVectorDefaults = (t: ExperimentTable): Alert[] => {
   const bad: { name: string; type: string; def: string; reason: string }[] = [];
-  for (const entry of Object.values(getGlossary())) {
+  for (const entry of studyGlossaryEntries(t)) {
     const spec = parseVectorType(entry["type"] as string);
     if (!spec) continue;
     const def = (entry["default"] as string) ?? "";

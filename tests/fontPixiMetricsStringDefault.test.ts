@@ -118,12 +118,23 @@ describe("resolving one condition's value", () => {
 describe("the compiler checks the glossary's default", () => {
   const findError = (errors: { name: string }[]) =>
     errors.find((e) => e.name.includes("fontPixiMetricsString"));
-  const table = () =>
+  const table = (includeMetrics = true) =>
     new ExperimentTable(
-      Papa.parse(`_about,test,,\nblock,,1,1\nconditionName,,A,B`, {
-        skipEmptyLines: true,
-      }).data as readonly (readonly string[])[],
+      Papa.parse(
+        `_about,test,,\nblock,,1,1\nconditionName,,A,B${
+          includeMetrics ? "\nfontPixiMetricsString,,," : ""
+        }`,
+        {
+          skipEmptyLines: true,
+        },
+      ).data as readonly (readonly string[])[],
     );
+
+  it("ignores an invalid glossary default when the parameter is absent", () => {
+    withDefault("ar, ٱغ, klingon, 高黒", () => {
+      expect(findError(validateExperimentTable(table(false)))).toBeUndefined();
+    });
+  });
 
   it("accepts a default whose languages are all valid", () => {
     withDefault(DEFAULT, () => {
