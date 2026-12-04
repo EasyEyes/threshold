@@ -120,16 +120,19 @@ visual display-precision test when that also runs). It:
   must rest; the square disappears while a test runs;
 - runs **opt-in tests, one button each** — currently Test 3 (effective
   bit depth for text contrast steps), Test 6 (chromatic pairs &
-  color-space tagging), and Test 9 (transfer function & the visual
-  display-precision test's step series on black vs. the gray pedestal) —
-  with editable, explained parameters (background, number and size of
-  steps, colors, base levels, readings per level, settle time);
+  color-space tagging), Test 9 (transfer function & the visual
+  display-precision test's step series on black vs. the gray pedestal),
+  and Test 10 (`fontTransparency`: is the light of the text a straight
+  line in transparency?) — with editable, explained parameters
+  (background, number and size of steps, colors, base levels,
+  transparencies, readings per level, settle time);
 - after each run downloads a **zip**: the raw `colorcal-*.csv` plus a
   self-contained `report.html` with the pipeline configuration, the
   parameters used, titled and axis-labeled plots (luminance staircase
   for Test 3; a CIE chromaticity diagram with sRGB/P3 triangles for
   Test 6; transfer function, per-base step increments, and normalized
-  steps for Test 9), and a glossary of every CSV column.
+  steps for Test 9; luminance vs transparency and the departure from the
+  straight line for Test 10), and a glossary of every CSV column.
 
 The page tests whatever pipeline the experiment booted with. Because the
 parameter implies instrumentation mode, the `_screen*` URL overrides are
@@ -716,6 +719,88 @@ overstates real-room visibility; argue the near-black case from absolute
 panel's state; note the display type. CSV adds `series`, `baseCode`,
 `stepCode`, `stepLabel` to the `colorcal-text` schema.
 
+### Test 10 — fontTransparency: light proportional to transparency (in-app)
+
+`fontTransparency` mixes the font color with the screen color **on light**
+(`components/fontTransparency.ts`): the app converts both colors to light
+with the sRGB curve, mixes them, converts the mix back to an RGB value,
+and draws the text opaque in that color. Light adds, so each tristimulus
+value of the text (X, Y, Z; Y is luminance) should be a straight line in
+transparency t,
+
+```
+(1 − t) × value(screen) + t × value(font color)
+```
+
+from the screen alone (t = 0) to the font color at full strength (t = 1).
+That is what makes contrast proportional to transparency, and what keeps a
+font color with the screen's luminance at that luminance for every t. The
+automated tests (`tests/e2e/fontTransparency.e2e.test.ts`) prove that the
+app draws exactly the RGB values the formula gives. This test measures
+whether those values give proportional **light** on the display at hand.
+
+**Run it** from the `_screenColorCheckBool` page: press Run on
+"fontTransparency linearity". Defaults: white text (`1, 1, 1`) on a black
+screen (`0, 0, 0`) at t = 0, 0.1, …, 1; 3 readings per level; 5 s
+settling; about 3 min. The test asks the app's own `getDrawnFont` for the
+color of each level, so it measures the shipped mix and not a copy of its
+formula, and shows that color as a text-path █ block (as in Test 3).
+
+- **Transparencies**: editable; the list must include 0 and 1, the two
+  ends of the line. Add values near threshold (e.g.
+  `0; 0.01; 0.02; 0.05; 0.1; 1`) to probe the low end.
+- **Colors**: enter a study's own `fontColorRGBA` and `screenColorRGBA` to
+  check them. For a font color with the screen's luminance the line is
+  flat.
+- **Control** (`on`): each t between 0 and 1 is measured a second time
+  mixed on RGB values, t × font + (1 − t) × screen. That is what a
+  stimulus's own opacity (and CSS opacity) gives, and what
+  `fontTransparency` did before it mixed on light. About 5 min in all.
+
+**Report** (`colorcal-test10-transparencyLinearity-<label>-*.zip`):
+
+- _Luminance vs transparency_: linear-light mixing, with the R² of its
+  least-squares line in the legend; the ideal linear response (the
+  straight line between the two measured ends) as a dashed line; and the
+  control (RGB-value mixing) when it was measured.
+- _Residual analysis_: the luminance residual, measured − ideal, in cd/m²,
+  about a dashed zero line. It shows departures that are too small to see
+  in the first plot.
+- _Departure from the straight line_ of X, Y, and Z, each as a percentage
+  of its larger end reading.
+- A table per mix: the drawn R, G, B; luminance and its SD; the line; the
+  departure in nits and in percent; and the step from the screen as
+  measured ÷ ideal (given only when the two ends differ in luminance by at
+  least 25% of the brighter one; for a nearly flat line the ratio swings
+  on departures of a fraction of a percent).
+- _Reading_: the largest departures; R²; whether the departures exceed
+  twice their standard error; and, for grays that reach black, the
+  display's exponent γ from fitting luminance = black + b·RGB^γ to the
+  drawn grays of 0.2 or more, next to the γ an exact sRGB display gives on
+  the same values. (Nearer black the sRGB curve is a straight segment, not
+  a power law; whether the display follows it there shows in the step from
+  the screen at the lowest transparencies.) R² is a coarse measure: a
+  display 3% of white off the line still gives R² = 0.999.
+
+**What a departure means.** The mix assumes the sRGB curve, so the line is
+exact only if the display, driven through the browser's color management
+and its display profile (Caveat 5), follows that curve. A display whose
+exponent is below sRGB's comes out brighter than the line at the middle
+transparencies; one above it, darker. In the first run (white on black,
+float16 and dither on, 2026-12-04) every level was above the line, by at
+most 3.0% of white (11 nits at t = 0.5), with steps from the screen 1% to
+9% larger than ideal; the fitted γ was 2.11, against 2.19 for sRGB on the
+same values.
+
+_Accept_: on a display that follows sRGB, departures within the reading
+noise; on one that does not, departures of one sign and a few percent,
+explained by the fitted γ. With the control on, the mix on RGB values
+departs several times further (white on black on an sRGB display: about
+−28% of white at t = 0.5). Report the departures with the stimulus: where
+the step from the screen is k times its ideal, the contrast shown is k
+times the nominal one. CSV adds `mix` and `transparency` to the
+`colorcal-text` schema.
+
 ---
 
 ## 3. Caveats that bound any conclusions
@@ -813,6 +898,7 @@ defeat blackout detection). Design notes for the real study:
 One row per (display × OS × browser version × profile): date, Test 1 γ and
 black level, Test 3 effective bits (dither on/off), Test 6 primaries
 (both taggings), Test 7 verdict, Test 9 step light at black vs. pedestal
-and its quantization fingerprint, ambient conditions. Re-measure after any
+and its quantization fingerprint, Test 10 largest departure from the
+straight line and fitted γ, ambient conditions. Re-measure after any
 change to the row's identity. These records are what turns "the code is
 correct" into "the stimulus was what the paper says it was."
