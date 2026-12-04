@@ -37,6 +37,10 @@ import type {
   PcmAudioChunk,
   StreamingTranscriber,
 } from "../speech/transcriber";
+import type {
+  RsvpSpeechDiagnosticTrial,
+  RsvpSpeechFinishReason,
+} from "./rsvpSpeechDiagnostics";
 
 export type RsvpSpeechControllerState =
   | "idle"
@@ -84,6 +88,7 @@ export interface RsvpSpeechTrialConfiguration {
   readonly responseSilenceMs?: number;
   readonly finishPhrase?: string;
   readonly ignoreWordOrder?: boolean;
+  readonly diagnostics?: RsvpSpeechDiagnosticTrial;
   readonly requestTokenContext: () => SpeechTokenRequestContext;
 }
 
@@ -300,6 +305,13 @@ const createDefaultTranscriber = (
       languageCode: configuration.languageCode,
       keyterms: configuration.targetWords,
       targetKeytermBiasEnabled: configuration.targetKeytermBiasEnabled,
+      diagnosticEvent: configuration.diagnostics?.mark,
+      onRelayCapabilities: configuration.diagnostics
+        ? (settledCompletion) => {
+            configuration.diagnostics!.record.relaySupportsSettledCompletion =
+              settledCompletion;
+          }
+        : undefined,
       ...(configuration.provider === "gemini-live" && {
         canFinishWithSettledText: (text: string) => {
           const answer = settledRsvpSpeechAnswer(configuration, text);
@@ -408,6 +420,9 @@ export class RsvpSpeechController {
             maximumUtteranceDurationMs: config.maximumResponseDurationMs,
             finalizationTimeoutMs: config.finalizationTimeoutMs,
             externallyControlledEnd: true,
+            onFinalizationDeadline: config.diagnostics
+              ? () => config.diagnostics?.mark("browserFinalizationDeadline")
+              : undefined,
           })),
     };
   }
@@ -453,6 +468,7 @@ export class RsvpSpeechController {
       this.assertMicrophoneReady();
       utterance = this.session.beginUtterance(this.configuration.utteranceId);
       this.capture.start();
+      this.configuration.diagnostics?.mark("captureStarted");
       this.stateValue = "capturing";
       this.resultPromise = this.settleUtterance(utterance);
       void this.resultPromise.catch(() => undefined);
@@ -469,6 +485,7 @@ export class RsvpSpeechController {
         error,
       );
       this.failureValue = mapped;
+      this.configuration.diagnostics?.fail("captureStart", mapped);
       this.stateValue = "failed";
       void this.releaseResources();
       throw mapped;
@@ -486,6 +503,10 @@ export class RsvpSpeechController {
       // A provider segment boundary does not finish an RSVP response. The
       // response clocks begin only at the actual final-word offset.
       this.responseWindowStartedAt = performance.now();
+      this.configuration.diagnostics?.mark(
+        "lastWordOffsetForResponseClock",
+        this.responseWindowStartedAt,
+      );
       this.stateValue = "finalizing";
       this.responseTimer = setInterval(() => this.checkResponseEnd(), 50);
       if (typeof window !== "undefined")
@@ -498,6 +519,7 @@ export class RsvpSpeechController {
         error,
       );
       this.failureValue = mapped;
+      this.configuration.diagnostics?.fail("responseWindow", mapped);
       this.stateValue = "failed";
       void this.releaseResources();
       throw mapped;
@@ -505,7 +527,7 @@ export class RsvpSpeechController {
   }
 
   /** Stop new audio, flush its tail, then wait for the provider's final result. */
-  finishResponse(): boolean {
+  finishResponse(reason: RsvpSpeechFinishReason = "manual"): boolean {
     if (
       this.closeRequested ||
       this.responseWindowStartedAt === undefined ||
@@ -515,6 +537,11 @@ export class RsvpSpeechController {
     )
       return false;
     this.finishRequested = true;
+    const trace = this.configuration.diagnostics;
+    if (trace) {
+      trace.record.finishReason = reason;
+      trace.mark("finishRequested");
+    }
     this.clearResponseControls();
     void this.drainAndCommit(this.session);
     return true;
@@ -538,6 +565,8 @@ export class RsvpSpeechController {
       if (this.configuration.provider === "gemini-live")
         this.assertMicrophoneReady();
       this.captureDrained = true;
+      this.configuration.diagnostics?.mark("captureDrained");
+      this.configuration.diagnostics?.mark("providerFinalRequested");
       session.requestCommit();
     } catch (error) {
       if (this.closeRequested || this.session !== session) return;
@@ -546,6 +575,7 @@ export class RsvpSpeechController {
         "RSVP speech could not finish recording.",
         error,
       );
+      this.configuration.diagnostics?.fail("captureDrain", this.failureValue);
       if (this.configuration.provider === "gemini-live")
         this.inputFailure = this.failureValue;
       this.stateValue = "failed";
@@ -573,10 +603,20 @@ export class RsvpSpeechController {
       /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target?.tagName ?? "")
     )
       return;
-    if (this.finishResponse()) event.preventDefault();
+    if (this.finishResponse("space")) event.preventDefault();
   };
 
   private readonly handleSessionEvent: SpeechSessionListener = (event) => {
+    const trace = this.configuration.diagnostics;
+    if (trace && event.type === "partial") {
+      trace.transcript(
+        event.text,
+        event.settled,
+        settledRsvpSpeechAnswer(this.configuration, event.text).finished,
+        event.receivedAtMs,
+      );
+    }
+    if (event.type === "error") trace?.fail("provider", event.error);
     if (
       isGoogleRelayProvider(this.configuration.provider) &&
       event.type === "error" &&
@@ -626,7 +666,7 @@ export class RsvpSpeechController {
       this.latestSettledText,
     );
     if (response.finished && !this.hasUnsettledText) {
-      this.finishResponse();
+      this.finishResponse("finishPhrase");
       return;
     }
     const silenceSince = Math.max(
@@ -640,17 +680,20 @@ export class RsvpSpeechController {
         now - Math.max(silenceSince, this.allCorrectSince) >=
           RSVP_SPEECH_CONFIRMATION_MS
       ) {
-        this.finishResponse();
+        this.finishResponse("allTargetsCorrect");
         return;
       }
     } else this.allCorrectSince = undefined;
     if (
       now - this.responseWindowStartedAt >=
-        this.configuration.maximumResponseDurationMs ||
-      now - silenceSince >=
-        (this.configuration.responseSilenceMs ?? RSVP_SPEECH_SILENCE_MS)
+      this.configuration.maximumResponseDurationMs
     )
-      this.finishResponse();
+      this.finishResponse("responseCap");
+    else if (
+      now - silenceSince >=
+      (this.configuration.responseSilenceMs ?? RSVP_SPEECH_SILENCE_MS)
+    )
+      this.finishResponse("silence");
   }
 
   private clearResponseControls(): void {
@@ -698,6 +741,7 @@ export class RsvpSpeechController {
           );
         }
         this.assertMicrophoneReady();
+        this.configuration.diagnostics?.mark("microphoneReady");
         this.unsubscribeHealth = this.microphone.subscribeToHealth((health) => {
           if (
             health.state === "ready" ||
@@ -711,6 +755,10 @@ export class RsvpSpeechController {
             "captureFailed",
             `The RSVP microphone became ${health.state}.`,
           );
+          this.configuration.diagnostics?.fail(
+            "microphoneHealth",
+            this.inputFailure,
+          );
           if (this.session?.state === "listening") {
             this.failureValue = this.inputFailure;
             this.stateValue = "failed";
@@ -720,10 +768,20 @@ export class RsvpSpeechController {
         this.capture = this.dependencies.createCapture(this.microphone);
         await this.capture.initialize();
         if (!this.closeRequested) this.capture.startInput();
+        this.configuration.diagnostics?.mark("captureInputReady");
       };
+      const microphonePreparation = prepareMicrophone();
+      const trace = this.configuration.diagnostics;
+      trace?.mark("providerConnectStarted");
+      const connection = this.session.connect();
+      if (trace)
+        void connection.then(
+          () => trace.mark("providerReady"),
+          () => {},
+        );
       const [microphoneResult, connectionResult] = await Promise.allSettled([
-        prepareMicrophone(),
-        this.session.connect(),
+        microphonePreparation,
+        connection,
       ]);
 
       const preparationError =
@@ -746,6 +804,10 @@ export class RsvpSpeechController {
         if (this.session?.pushAudio(chunk)) {
           this.audioChunkCount++;
           const now = performance.now();
+          this.configuration.diagnostics?.markFirst(
+            "firstAudioAcceptedForSend",
+            now,
+          );
           const samples = Float32Array.from(
             chunk.samples,
             (sample) => sample / 32768,
@@ -754,8 +816,14 @@ export class RsvpSpeechController {
           if (
             decision.state === "speech" ||
             decision.signal.acRms >= decision.speechThresholdRms
-          )
+          ) {
             this.lastSpeechAt = now;
+            if (!this.finishRequested)
+              this.configuration.diagnostics?.mark(
+                "lastActivityCountedBySilenceTimer",
+                now,
+              );
+          }
         }
       });
       this.stateValue = "ready";
@@ -783,11 +851,14 @@ export class RsvpSpeechController {
   ): Promise<SpeechUtteranceResult> {
     try {
       const result = await utterance;
+      this.configuration.diagnostics?.result(result);
       this.capture?.stop();
       await this.releaseResources();
       if (!this.closeRequested) this.stateValue = "completed";
       return result;
     } catch (error) {
+      if (!this.closeRequested)
+        this.configuration.diagnostics?.fail("result", error);
       await this.releaseResources();
       const mapped =
         this.inputFailure ??
@@ -862,5 +933,6 @@ export class RsvpSpeechController {
       session?.close(),
       microphone?.close(),
     ]);
+    this.configuration.diagnostics?.mark("resourcesReleased");
   }
 }

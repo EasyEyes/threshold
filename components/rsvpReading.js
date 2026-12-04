@@ -72,6 +72,7 @@ import { isGoogleRelayProvider } from "./speech/speechToken.ts";
 import { registerRsvpSpeechResult } from "./rsvpSpeech/rsvpSpeechRegistrar.ts";
 import { simulateActive } from "./simulatedState.ts";
 import { rsvpSpeechFinishInstructions } from "./rsvpSpeech/rsvpSpeechPhrases";
+import { getActiveRsvpSpeechDiagnosticTrial } from "./rsvpSpeech/rsvpSpeechDiagnostics";
 
 export class RSVPReadingTargetSet {
   constructor(
@@ -744,6 +745,15 @@ export const _rsvpReading_trialRoutineEachFrame = (
       s.frameNStart = frameN; // exact frame index
       s.setAutoDraw(true);
     });
+    if (
+      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
+    ) {
+      const trace = getActiveRsvpSpeechDiagnosticTrial();
+      if (trace) {
+        const text = rsvpReadingTargetSets.current.displayText;
+        psychoJS.window.callOnFlip(() => trace.word("on", text));
+      }
+    }
     // TODO this is no the confirmed drawn time, which should to be on the next frame
     // We have not tested if this frame or the next one is the more accurate measurement
     start = t;
@@ -762,6 +772,15 @@ export const _rsvpReading_trialRoutineEachFrame = (
     rsvpReadingTargetSets.current.stims.forEach((s) => {
       s.setAutoDraw(false);
     });
+    if (
+      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
+    ) {
+      const trace = getActiveRsvpSpeechDiagnosticTrial();
+      if (trace) {
+        const text = rsvpReadingTargetSets.current.displayText;
+        psychoJS.window.callOnFlip(() => trace.word("off", text));
+      }
+    }
     drawTimingBars(showTimingBarsBool.current, "target", false);
     rsvpReadingTargetSets.past.push(rsvpReadingTargetSets.current);
     rsvpReadingTargetSets.current = rsvpReadingTargetSets.upcoming.shift();

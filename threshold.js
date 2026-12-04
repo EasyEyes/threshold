@@ -553,8 +553,10 @@ import {
   closeActiveRsvpSpeechTrial,
   prepareRsvpSpeechTrial,
   prepareSimulatedRsvpSpeechTrial,
+  readRsvpSpeechDiagnosticsSetting,
   readRsvpSpeechFinishSettings,
 } from "./components/rsvpSpeech/rsvpSpeechRuntime.ts";
+import { getActiveRsvpSpeechDiagnosticTrial } from "./components/rsvpSpeech/rsvpSpeechDiagnostics.ts";
 import {
   createExperimentProgressBar,
   updateExperimentProgressBar,
@@ -6831,6 +6833,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                   status.block_condition,
                 ),
                 blockCondition: status.block_condition,
+                diagnosticsEnabled: readRsvpSpeechDiagnosticsSetting(
+                  paramReader,
+                  status.block_condition,
+                  psychoJS.config?.experiment?.status,
+                  window.location.search,
+                ),
                 trialNumber: Number(status.trial),
                 provider: paramReader.read(
                   RSVP_SPEECH_PARAMETER_NAMES.provider,
@@ -7829,6 +7837,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           }
         },
         rsvpReading: () => {
+          if (
+            isRsvpReadingAutomaticSpeechResponseMode(
+              rsvpReadingResponse.responseType,
+            )
+          )
+            getActiveRsvpSpeechDiagnosticTrial()?.mark("fixationAccepted");
           _identify_trialInstructionRoutineEnd(instructions, fixation);
           if (offsetRequiredFromFixationMotion) {
             const stimsToOffset = [

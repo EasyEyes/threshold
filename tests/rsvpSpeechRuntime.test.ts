@@ -29,6 +29,7 @@ import {
   injectRsvpSpeechTranscriptForSimulation,
   prepareRsvpSpeechTrial,
   prepareSimulatedRsvpSpeechTrial,
+  readRsvpSpeechDiagnosticsSetting,
   readRsvpSpeechFinishSettings,
   resolveRsvpSpeechProviderLanguageCode,
   startRsvpSpeechCapture,
@@ -81,6 +82,67 @@ afterAll(async () => {
 });
 
 describe("RSVP speech trial configuration", () => {
+  it("enables the URL switch only in a pilot, without reading unpublished Glossary parameters", () => {
+    const glossary = jest
+      .spyOn(glossaryRegistry, "getGlossary")
+      .mockReturnValue({});
+    const read = jest.fn();
+    const reader = { read } as unknown as ParamReader;
+    const query = "?rsvpReadingSpeechDiagnosticsBool=TRUE";
+    try {
+      expect(
+        readRsvpSpeechDiagnosticsSetting(reader, "2_3", "RUNNING", query),
+      ).toBe(false);
+      expect(
+        readRsvpSpeechDiagnosticsSetting(reader, "2_3", "PILOTING", ""),
+      ).toBe(false);
+      expect(
+        readRsvpSpeechDiagnosticsSetting(reader, "2_3", "PILOTING", query),
+      ).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      glossary.mockRestore();
+    }
+  });
+  it("uses the published worksheet Boolean with an explicit pilot URL override", () => {
+    const glossary = jest
+      .spyOn(glossaryRegistry, "getGlossary")
+      .mockReturnValue({
+        rsvpReadingSpeechDiagnosticsBool: {
+          name: "rsvpReadingSpeechDiagnosticsBool",
+          type: "boolean",
+          default: "FALSE",
+          availability: "TRUE",
+          explanation: "Collect local RSVP Speech pilot diagnostics.",
+          example: "TRUE",
+          categories: [],
+        },
+      });
+    const read = jest.fn(() => true);
+    const reader = { read } as unknown as ParamReader;
+    try {
+      expect(
+        readRsvpSpeechDiagnosticsSetting(reader, "2_3", "PILOTING", ""),
+      ).toBe(true);
+      expect(read).toHaveBeenCalledWith(
+        "rsvpReadingSpeechDiagnosticsBool",
+        "2_3",
+      );
+      expect(
+        readRsvpSpeechDiagnosticsSetting(
+          reader,
+          "2_3",
+          "PILOTING",
+          "?rsvpReadingSpeechDiagnosticsBool=FALSE",
+        ),
+      ).toBe(false);
+      expect(
+        readRsvpSpeechDiagnosticsSetting(reader, "2_3", "RUNNING", ""),
+      ).toBe(false);
+    } finally {
+      glossary.mockRestore();
+    }
+  });
   it("uses defaults without reading unpublished parameters", () => {
     const glossary = jest
       .spyOn(glossaryRegistry, "getGlossary")
