@@ -55,6 +55,7 @@ import {
   getActiveRsvpSpeechDiagnosticTrial,
   summarizeRsvpSpeechQuestHandoff,
 } from "./rsvpSpeech/rsvpSpeechDiagnostics";
+import { isRsvpReadingAutomaticSpeechResponseMode } from "./rsvpSpeech/rsvpSpeechMode";
 import { okayToRetryThisTrial, isConditionFinished } from "./retryTrials.ts";
 import {
   generateSupplementalRsvpReadingWords,
