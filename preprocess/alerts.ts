@@ -165,7 +165,7 @@ export const PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND = (
     )} specified in ${alertParameter(
       parameter,
     )} was not found in your Prolific workspace.`,
-    hint: `Please create the participant group in Prolific first, or correct the group name in your experiment file. Group names are case-sensitive.`,
+    hint: `Please create the participant group in Prolific first, or correct the group name in your experiment file. Group names are matched without regard to case.`,
     parameters: [parameter],
   });
 };
@@ -180,7 +180,7 @@ export const PROLIFIC_API_ERROR = (
     message: `Unable to verify the participant group ${alertValue(
       groupName,
     )} for ${alertParameter(parameter)}.`,
-    hint: `Error: Please check your Prolific token and internet connection. ${errorMessage}.`,
+    hint: `${escapeAlertHtml(errorMessage.replace(/[.?!]$/, ""))}.`,
     parameters: [parameter],
   });
 };

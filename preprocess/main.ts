@@ -90,7 +90,11 @@ import {
 import { collectInternationalPhraseReferences } from "./internationalPhraseAudit";
 import { checkStudyPhraseAnalysis } from "./studyPhraseAnalysis";
 import { selectPhraseSource } from "./selectPhraseSource";
-import { getProlificParticipantGroups } from "./prolificMetadata";
+import {
+  resolveProlificParticipantGroups,
+  setProlificGroupResolution,
+  clearProlificGroupResolution,
+} from "./prolificMetadata";
 import {
   readyResourceAvailabilities,
   withLocalResourceNames,
@@ -110,112 +114,109 @@ export const preprocessExperimentFile = async (
   isCompiledFromArchiveBool: boolean,
   callback: any,
 ) => {
-  const completeCallback = (parsed: Papa.ParseResult<any>) => {
-    prepareExperimentFileForThreshold(
-      parsed,
-      user,
-      errors,
-      easyeyesResources,
-      callback,
-      "web",
-      isCompiledFromArchiveBool,
-      file.name,
-    );
-  };
-
-  if (file.name.includes("xlsx")) {
-    const data = await file.arrayBuffer();
-    // Peiling 1110: Not sure if this works.
-    const book = read(new Uint8Array(data), {
-      type: "array",
-    });
-
-    for (const sheet in book.Sheets) {
-      const csv: any = utils.sheet_to_csv(book.Sheets[sheet]);
-
-      Papa.parse(csv, {
+  const parseAndPrepare = (input: any): Promise<void> =>
+    new Promise((resolve, reject) => {
+      Papa.parse(input, {
         skipEmptyLines: true,
         encoding: "UTF-8",
-        complete: completeCallback,
+        error: reject,
+        complete: (parsed: Papa.ParseResult<any>) => {
+          prepareExperimentFileForThreshold(
+            parsed,
+            user,
+            errors,
+            easyeyesResources,
+            callback,
+            "web",
+            isCompiledFromArchiveBool,
+            file.name,
+          ).then(() => resolve(), reject);
+        },
       });
-      // Only parse the very first sheet
-      break;
-    }
-  } else
-    Papa.parse(file, {
-      skipEmptyLines: true,
-      encoding: "UTF-8",
-      complete: completeCallback,
     });
+  if (file.name.includes("xlsx")) {
+    const data = await file.arrayBuffer();
+    const book = read(new Uint8Array(data), { type: "array" });
+    const firstSheet = Object.keys(book.Sheets)[0];
+    if (!firstSheet) throw new Error("The spreadsheet contains no worksheets.");
+    await parseAndPrepare(utils.sheet_to_csv(book.Sheets[firstSheet]));
+  } else {
+    await parseAndPrepare(file);
+  }
 };
 
-async function validateProlificParticipantGroupNames(user: any, errors: any[]) {
-  // Validate Prolific participant group names
-  const completionGroupName =
-    user.currentExperiment._prolific2CompletionPathAddToGroup?.trim();
-  const abortedGroupName =
-    user.currentExperiment._prolific2AbortedAddToGroup?.trim();
+const prolificValidationAttempts = new WeakMap<object, object>();
 
-  if (completionGroupName || abortedGroupName) {
-    try {
-      // Get Prolific token
-      const prolificToken = await getProlificToken(user);
-
-      if (prolificToken) {
-        const participantGroups =
-          await getProlificParticipantGroups(prolificToken);
-
-        if (completionGroupName) {
-          const completionGroupExists = participantGroups.some(
-            (g: any) =>
-              g.name?.trim().toLowerCase() ===
-              completionGroupName.toLowerCase(),
-          );
-          if (!completionGroupExists) {
-            errors.push(
-              PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND(
-                "_prolific2CompletionPathAddToGroup",
-                completionGroupName,
-              ),
-            );
-          }
-        }
-
-        if (abortedGroupName) {
-          const abortedGroupExists = participantGroups.some(
-            (g: any) =>
-              g.name?.trim().toLowerCase() === abortedGroupName.toLowerCase(),
-          );
-          if (!abortedGroupExists) {
-            errors.push(
-              PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND(
-                "_prolific2AbortedAddToGroup",
-                abortedGroupName,
-              ),
-            );
-          }
-        }
-      }
-    } catch (error: any) {
-      // Network or other error - add warning
-      if (completionGroupName) {
+export async function validateProlificParticipantGroupNames(
+  user: any,
+  errors: any[],
+  resources: any = {},
+) {
+  const experiment = user.currentExperiment;
+  clearProlificGroupResolution(experiment);
+  const attempt = {};
+  prolificValidationAttempts.set(experiment, attempt);
+  const projectId = experiment.prolificWorkspaceProjectId || "";
+  const parameters = [
+    "_prolific2CompletionPathAddToGroup",
+    "_prolific2AbortedAddToGroup",
+  ];
+  const names = parameters.map(
+    (parameter) => experiment[parameter]?.trim() || "",
+  );
+  const isCurrent = () =>
+    prolificValidationAttempts.get(experiment) === attempt &&
+    resources.isProlificContextCurrent?.() !== false &&
+    (experiment.prolificWorkspaceProjectId || "") === projectId &&
+    parameters.every(
+      (parameter, index) =>
+        (experiment[parameter]?.trim() || "") === names[index],
+    );
+  if (!names.some(Boolean)) return;
+  try {
+    const token = await getProlificToken(user);
+    if (!isCurrent()) return;
+    if (
+      experiment.prolificWorkspaceProjectId &&
+      resources.beforeProlificGroupLookup
+    ) {
+      const eligible = await resources.beforeProlificGroupLookup({
+        projectId: experiment.prolificWorkspaceProjectId,
+        token,
+      });
+      if (eligible === false)
+        throw new Error("Check Prolific project access, then compile again.");
+    }
+    if (!isCurrent()) return;
+    const ids = await resolveProlificParticipantGroups(
+      token || "",
+      experiment.prolificWorkspaceProjectId || "",
+      names[0],
+      names[1],
+    );
+    if (!isCurrent()) return;
+    setProlificGroupResolution(experiment, token, ids);
+  } catch (error: any) {
+    if (!isCurrent()) return;
+    if (error.category === "not_found") {
+      for (const parameter of error.parameters)
         errors.push(
-          PROLIFIC_API_ERROR(
-            "_prolific2CompletionPathAddToGroup",
-            error.message || "Unknown error",
-            completionGroupName,
+          PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND(
+            parameter,
+            experiment[parameter],
           ),
         );
-      }
-      if (abortedGroupName) {
-        errors.push(
-          PROLIFIC_API_ERROR(
-            "_prolific2AbortedAddToGroup",
-            error.message || "Unknown error",
-            abortedGroupName,
-          ),
-        );
-      }
+    } else {
+      for (let index = 0; index < parameters.length; index++)
+        if (names[index])
+          errors.push(
+            PROLIFIC_API_ERROR(
+              parameters[index],
+              error.message ||
+                "Prolific group verification is unavailable. Please retry.",
+              names[index],
+            ),
+          );
     }
   }
 }
@@ -311,6 +312,11 @@ export const prepareExperimentFileForThreshold = async (
   isLocal: boolean = false,
 ) => {
   const compileStatus = { glossaryAuditVersionMismatch: false };
+  let deliveringResult = false;
+  const deliverResult = async (...args: any[]) => {
+    deliveringResult = true;
+    await callback(...args);
+  };
   try {
     // Column letters in error messages are relative to the original file until
     // disabled conditions are dropped below; start each run with no mapping.
@@ -318,6 +324,11 @@ export const prepareExperimentFileForThreshold = async (
     if (user.currentExperiment) {
       delete user.currentExperiment.phraseAnalysis;
       delete user.currentExperiment.glossaryAnalysis;
+      clearProlificGroupResolution(user.currentExperiment);
+      user.currentExperiment.prolificWorkspaceProjectId = "";
+      user.currentExperiment.prolificWorkspaceModeBool = false;
+      user.currentExperiment._prolific2CompletionPathAddToGroup = "";
+      user.currentExperiment._prolific2AbortedAddToGroup = "";
     }
 
     parsed.data = discardCommentedLines(parsed);
@@ -739,6 +750,18 @@ export const prepareExperimentFileForThreshold = async (
     );
     fillCurrentExperiment("_saveSnapshotsBool", "_saveSnapshotsBool");
 
+    const prolificId =
+      table.colB("_online2ProlificProjectID") ||
+      table.colB("_prolific1ProjectID") ||
+      table.colB("_prolificProjectID");
+    if (prolificId) {
+      user.currentExperiment.prolificWorkspaceProjectId = prolificId;
+      user.currentExperiment.prolificWorkspaceModeBool = true;
+    } else {
+      user.currentExperiment.prolificWorkspaceProjectId = "";
+      user.currentExperiment.prolificWorkspaceModeBool = false;
+    }
+
     if (isLocal) {
       // Account-dependent, not table-dependent: cannot be verified locally.
       const prolificGroupsConfigured = [
@@ -750,7 +773,11 @@ export const prepareExperimentFileForThreshold = async (
           "Prolific participant-group validation (_prolific2CompletionPathAddToGroup, _prolific2AbortedAddToGroup): requires the experimenter's Prolific account token; cannot be verified in the local `npm run examples` environment.",
         );
     } else {
-      await validateProlificParticipantGroupNames(user, errors);
+      await validateProlificParticipantGroupNames(
+        user,
+        errors,
+        easyeyesResources,
+      );
     }
 
     user.currentExperiment._language = table.colBOrDefault("_language");
@@ -779,17 +806,6 @@ export const prepareExperimentFileForThreshold = async (
     user.currentExperiment.pavloviaPreferRunningModeBool = table.colBBool(
       "_pavloviaPreferRunningModeBool",
     );
-
-    const prolificId =
-      table.colB("_online2ProlificProjectID") ||
-      table.colB("_prolific1ProjectID") ||
-      table.colB("_prolificProjectID");
-    if (prolificId) {
-      user.currentExperiment.prolificWorkspaceProjectId = prolificId;
-      user.currentExperiment.prolificWorkspaceModeBool = true;
-    } else {
-      user.currentExperiment.prolificWorkspaceModeBool = false;
-    }
 
     user.currentExperiment._pavloviaNewExperimentBool = table.colBBool(
       "_pavloviaNewExperimentBool",
@@ -1313,7 +1329,8 @@ export const prepareExperimentFileForThreshold = async (
     // Warnings (kind === "warning") do not block compilation; only real errors do.
     const hasBlockingError = errors.some((e: any) => e.kind === "error");
     if (hasBlockingError) {
-      callback(
+      clearProlificGroupResolution(user.currentExperiment);
+      await deliverResult(
         user,
         requestedForms,
         requestedFontList,
@@ -1354,7 +1371,7 @@ export const prepareExperimentFileForThreshold = async (
         null,
         compatibilityRequirements.parsedInfo,
       ).compatibilityRequirements[0];
-      callback(
+      await deliverResult(
         user,
         requestedForms,
         requestedFontList,
@@ -1374,6 +1391,8 @@ export const prepareExperimentFileForThreshold = async (
       );
     }
   } catch (e: any) {
+    clearProlificGroupResolution(user.currentExperiment);
+    if (deliveringResult) throw e;
     const message = e?.message || String(e);
     // Handle the case of compiler errors like "Phrase 'badPhrase' not defined"
     const match = message.match(/Phrase\s+"([^"]+)"\s+not defined/i);
@@ -1387,7 +1406,7 @@ export const prepareExperimentFileForThreshold = async (
       kind: "error",
       parameters: unexpectedPhrase ? [unexpectedPhrase] : [],
     });
-    callback(
+    await deliverResult(
       user,
       {},
       [],

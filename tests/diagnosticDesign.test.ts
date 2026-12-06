@@ -46,6 +46,7 @@ it("uses production group-value markup and retains Prolific recovery details", (
     '<code class="alert-value">&lt;img src=x&gt;</code>',
   );
   expect(error.hint).toContain("HTTP 503");
-  expect(error.hint).toContain("Prolific token and internet connection");
+  expect(error.hint).toBe("HTTP 503.");
+  expect(error.hint).not.toContain("token and internet");
   expect(error.kind).toBe("error");
 });

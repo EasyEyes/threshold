@@ -1,97 +1,173 @@
 jest.mock("../preprocess/prolificRequest", () => ({
   prolificRequest: jest.fn(),
 }));
-
 import {
-  clearProlificMetadataCache,
   getProlificParticipantGroups,
+  resolveProlificParticipantGroups,
+  getProlificGroupResolution,
+  setProlificGroupResolution,
+  clearProlificGroupResolution,
 } from "../preprocess/prolificMetadata";
 import { prolificRequest } from "../preprocess/prolificRequest";
-
-const response = (ok: boolean, status: number, groups: string[] = []) =>
-  ({
-    ok,
-    status,
-    json: jest.fn().mockResolvedValue({
-      results: groups.map((name) => ({ id: `id-${name}`, name })),
-    }),
-  }) as any;
-
-beforeEach(() => {
-  jest.clearAllMocks();
-  clearProlificMetadataCache();
+const respond = (data: any, status = 200) => ({
+  ok: status === 200,
+  status,
+  json: async () => data,
 });
+beforeEach(() => jest.clearAllMocks());
 
-describe("Prolific participant-group metadata", () => {
-  it("makes no request for an empty token", async () => {
-    await getProlificParticipantGroups("");
+describe("compilation-scoped Prolific group metadata", () => {
+  it("G1/G15 scopes each fresh attempt to the opaque selected project", async () => {
+    (prolificRequest as jest.Mock).mockImplementation(async () =>
+      respond({ results: [{ id: "group", name: "testGroup" }] }),
+    );
+    await getProlificParticipantGroups("token", "project / opaque");
+    await getProlificParticipantGroups("token", "project / opaque");
+    expect(prolificRequest).toHaveBeenCalledTimes(2);
+    expect((prolificRequest as jest.Mock).mock.calls[0][0]).toBe(
+      "/.netlify/functions/prolific/participant-groups/?project_id=project%20%2F%20opaque",
+    );
+  });
+  it("G11 makes no group request when neither name is configured", async () => {
+    await expect(
+      resolveProlificParticipantGroups("token", "project", "", ""),
+    ).resolves.toEqual({});
     expect(prolificRequest).not.toHaveBeenCalled();
   });
-  it("deduplicates concurrent and subsequent calls per token", async () => {
+  it("G1 resolves both case-insensitive names in one read", async () => {
     (prolificRequest as jest.Mock).mockResolvedValue(
-      response(true, 200, ["Done"]),
+      respond({ results: [{ id: "shared", name: " testGroup " }] }),
     );
-
-    const [a, b] = await Promise.all([
-      getProlificParticipantGroups("token-a"),
-      getProlificParticipantGroups("token-a"),
-    ]);
-    const c = await getProlificParticipantGroups("token-a");
-
-    expect(a.map((g) => g.name)).toEqual(["Done"]);
-    expect(b).toBe(a);
-    expect(c).toBe(a);
+    await expect(
+      resolveProlificParticipantGroups(
+        "token",
+        "project",
+        "TESTGROUP",
+        "testGroup",
+      ),
+    ).resolves.toEqual({ completionId: "shared", abortedId: "shared" });
     expect(prolificRequest).toHaveBeenCalledTimes(1);
   });
-
-  it("does not share metadata between tokens", async () => {
-    (prolificRequest as jest.Mock).mockImplementation(async () =>
-      response(true, 200, ["Done"]),
-    );
-
-    await getProlificParticipantGroups("token-a");
-    await getProlificParticipantGroups("token-b");
-
-    expect(prolificRequest).toHaveBeenCalledTimes(2);
+  it.each([
+    {},
+    { results: null },
+    { results: [{ name: "testGroup" }] },
+    { results: [{ id: "x", name: "testGroup", deleted: true }] },
+    { results: [], next: "page2" },
+    { results: [], count: 2 },
+  ])("G5 rejects malformed, deleted or incomplete roster %j", async (data) => {
+    (prolificRequest as jest.Mock).mockResolvedValue(respond(data));
+    await expect(getProlificParticipantGroups("token")).rejects.toThrow();
   });
-
-  it("does not cache failed responses", async () => {
-    (prolificRequest as jest.Mock)
-      .mockResolvedValueOnce(response(false, 429))
-      .mockResolvedValueOnce(response(true, 200, ["Recovered"]));
-
-    await expect(getProlificParticipantGroups("token-a")).rejects.toMatchObject(
-      { status: 429 },
-    );
-    const recovered = await getProlificParticipantGroups("token-a");
-
-    expect(recovered.map((g) => g.name)).toEqual(["Recovered"]);
-    expect(prolificRequest).toHaveBeenCalledTimes(2);
-  });
-
-  it("refreshes after five minutes", async () => {
-    let now = Date.parse("2026-01-01T00:00:00Z");
-    const dateNow = jest.spyOn(Date, "now").mockImplementation(() => now);
-    try {
-      (prolificRequest as jest.Mock).mockImplementation(async () =>
-        response(true, 200, ["Done"]),
-      );
-      await getProlificParticipantGroups("token-a");
-      now += 5 * 60_000 + 1;
-      await getProlificParticipantGroups("token-a");
-      expect(prolificRequest).toHaveBeenCalledTimes(2);
-    } finally {
-      dateNow.mockRestore();
-    }
-  });
-
-  it("clears cached values on account change", async () => {
+  it("G5 rejects ambiguous normalized names", async () => {
     (prolificRequest as jest.Mock).mockResolvedValue(
-      response(true, 200, ["Done"]),
+      respond({
+        results: [
+          { id: "one", name: "Test" },
+          { id: "two", name: "test" },
+        ],
+      }),
     );
-    await getProlificParticipantGroups("token-a");
-    clearProlificMetadataCache();
-    await getProlificParticipantGroups("token-a");
-    expect(prolificRequest).toHaveBeenCalledTimes(2);
+    await expect(
+      resolveProlificParticipantGroups("token", "project", "test", ""),
+    ).rejects.toMatchObject({ category: "invalid_data" });
+  });
+  it("G4 only a complete valid empty roster establishes absence", async () => {
+    (prolificRequest as jest.Mock).mockResolvedValue(respond({ results: [] }));
+    await expect(
+      resolveProlificParticipantGroups("token", "project", "test", ""),
+    ).rejects.toMatchObject({
+      category: "not_found",
+      parameters: ["_prolific2CompletionPathAddToGroup"],
+    });
+  });
+  it("G14 preserves rejected status without raw upstream details", async () => {
+    (prolificRequest as jest.Mock).mockResolvedValue(
+      respond({ error: "secret raw provider reason" }, 400),
+    );
+    await expect(getProlificParticipantGroups("token")).rejects.toMatchObject({
+      status: 400,
+      category: "rejected",
+    });
+    await expect(
+      getProlificParticipantGroups("token"),
+    ).rejects.not.toHaveProperty("responseMessage");
+  });
+  it("G7 retains only same-context transient IDs without serializing them", () => {
+    const experiment = {
+      prolificWorkspaceProjectId: "project",
+      _prolific2CompletionPathAddToGroup: "Test",
+    };
+    setProlificGroupResolution(experiment, "token", { completionId: "group" });
+    expect(getProlificGroupResolution(experiment, "token")).toEqual({
+      completionId: "group",
+    });
+    expect(
+      getProlificGroupResolution(experiment, "other-token"),
+    ).toBeUndefined();
+    expect(JSON.stringify(experiment)).not.toContain("group");
+    experiment.prolificWorkspaceProjectId = "other";
+    expect(getProlificGroupResolution(experiment, "token")).toBeUndefined();
+    clearProlificGroupResolution(experiment);
+    expect(getProlificGroupResolution(experiment, "token")).toBeUndefined();
+  });
+});
+it("G5 rejects duplicate normalized roster names before matching any configured group", async () => {
+  (prolificRequest as jest.Mock).mockResolvedValue(
+    respond({
+      results: [
+        { id: "one", name: "other" },
+        { id: "two", name: "OTHER" },
+        { id: "wanted", name: "test" },
+      ],
+    }),
+  );
+  await expect(
+    resolveProlificParticipantGroups("token", "project", "test", ""),
+  ).rejects.toMatchObject({ category: "invalid_data" });
+});
+it("G14 preserves only a safe upstream stage in support details", async () => {
+  (prolificRequest as jest.Mock).mockResolvedValue(
+    respond({ stage: "project", error: "private upstream body" }, 403),
+  );
+  await expect(
+    getProlificParticipantGroups("token", "project"),
+  ).rejects.toMatchObject({ status: 403, stage: "project" });
+  (prolificRequest as jest.Mock).mockResolvedValue(
+    respond(
+      { stage: "private-token-value", error: "private upstream body" },
+      400,
+    ),
+  );
+  try {
+    await getProlificParticipantGroups("token");
+  } catch (error: any) {
+    expect(error.stage).toBe("groups");
+    expect(error.message).not.toContain("private");
+  }
+});
+it.each([
+  { results: [], next: false },
+  { results: [], next: 0 },
+  { results: [{ id: "x", name: "test", deleted: "false" }] },
+  { results: [{ id: "x", name: "test", is_deleted: 0 }] },
+])("G5 rejects malformed pagination or deletion flags %j", async (data) => {
+  (prolificRequest as jest.Mock).mockResolvedValue(respond(data));
+  await expect(getProlificParticipantGroups("token")).rejects.toMatchObject({
+    category: "invalid_data",
+  });
+});
+it("G5 rejects duplicate IDs that cannot establish a complete roster", async () => {
+  (prolificRequest as jest.Mock).mockResolvedValue(
+    respond({
+      results: [
+        { id: "one", name: "first" },
+        { id: "one", name: "second" },
+      ],
+      count: 2,
+    }),
+  );
+  await expect(getProlificParticipantGroups("token")).rejects.toMatchObject({
+    category: "invalid_data",
   });
 });
