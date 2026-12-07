@@ -26,6 +26,7 @@
   margin: 0;
   background: transparent;
   cursor: pointer;
+  outline: none;
 }
 
 #adjust-to-equiluminance-slider input::-webkit-slider-runnable-track {
