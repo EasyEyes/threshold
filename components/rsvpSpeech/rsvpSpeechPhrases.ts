@@ -16,14 +16,21 @@ export const rsvpSpeechFinishInstructions = (
     language,
   );
   const placeholder = /\[\[xxx\]\]/i;
+  const firstSentence = /^([^<\n]+?[.?!؟。！？])(?=\s|$)/u;
+  const emphasizedTemplate = template.replace(firstSentence, (sentence) =>
+    placeholder.test(sentence) || sentence.includes("**")
+      ? sentence
+      : `<strong>${sentence}</strong>`,
+  );
   const spoken =
     phrase && placeholder.test(template)
-      ? template.replace(placeholder, () =>
-          phrase.replace(
+      ? emphasizedTemplate.replace(placeholder, () => {
+          const encoded = phrase.replace(
             /[^\p{L}\p{M}\p{N} ]/gu,
             (character) => `&#${character.codePointAt(0)};`,
-          ),
-        )
+          );
+          return `<strong><bdi>${encoded}</bdi></strong>`;
+        })
       : "";
   const keyboard = canFinishWithSpace
     ? readRsvpSpeechPhrase("T_rsvpSpeechSpaceFinishInstruction", language)
