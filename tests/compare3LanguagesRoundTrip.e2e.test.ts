@@ -30,7 +30,7 @@ import {
   findPhrasesSpreadsheetName,
   parseSpreadsheetRows,
 } from "../preprocess/exportBeforeCompile";
-import { parsePhraseFile } from "../../source/components/parsePhraseFile";
+import { parsePhraseFile } from "../preprocess/parsePhraseFile";
 import type { Alert } from "../preprocess/alerts";
 
 const FIXTURES = path.resolve(__dirname, "fixtures/compare3languages");

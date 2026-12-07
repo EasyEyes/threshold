@@ -10,7 +10,7 @@ import {
 } from "../preprocess/resolveTildeValues";
 import { getFontNameListBySource } from "../preprocess/utils";
 import { validateExperimentTable } from "../preprocess/validateExperimentTable";
-import type { PhraseTable } from "../../source/components/parsePhraseFile";
+import type { PhraseTable } from "../preprocess/parsePhraseFile";
 import { loadGlossaryForTests } from "./helpers/glossary";
 import { alertValue } from "../preprocess/alertHtml";
 

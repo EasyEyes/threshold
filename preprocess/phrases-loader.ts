@@ -1,6 +1,6 @@
 import { wait, getRetryDelayMs } from "./retry";
 import { initPhrases } from "../parameters/phrasesRegistry";
-import type { PhrasesData } from "../../source/components/types";
+import type { PhrasesData } from "./compilerDataTypes";
 import { getEasyEyesBaseUrl } from "../components/easyeyesBaseUrl";
 
 export async function loadPhrases(pathname: string): Promise<PhrasesData> {

@@ -1,5 +1,5 @@
 import { wait, getRetryDelayMs } from "./retry";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "./compilerDataTypes";
 import { getEasyEyesBaseUrl } from "../components/easyeyesBaseUrl";
 
 export async function loadGlossary(pathname: string): Promise<GlossaryData> {

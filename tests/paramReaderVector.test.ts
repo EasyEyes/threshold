@@ -5,7 +5,7 @@
  * defaults become number[] / MatrixValue at read time. Inert for all
  * existing scalar-typed params.
  */
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const entry = (name: string, type: string, def: string) => ({
   name,

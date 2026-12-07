@@ -22,7 +22,7 @@
  * @jest-environment node
  */
 
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const fixture: GlossaryData = {
   version: "1",

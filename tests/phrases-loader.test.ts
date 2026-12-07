@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { jest, beforeEach, describe, it, expect } from "@jest/globals";
-import type { PhrasesData } from "../../source/components/types";
+import type { PhrasesData } from "../preprocess/compilerDataTypes";
 
 const mockPhrasesData: PhrasesData = {
   version: "1.0",

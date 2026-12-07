@@ -33,7 +33,7 @@ import {
   verballyEnumerate,
 } from "./utils";
 import { getGlossary } from "../parameters/glossaryRegistry";
-import type { GlossaryEntry } from "../../source/components/types";
+import type { GlossaryEntry } from "./compilerDataTypes";
 import {
   hasLigatureContradiction,
   variantLigaturesToFeatureEntries,
@@ -801,10 +801,20 @@ const diffSuggestion = (name: string, suggestion: string): string | null => {
     : `${correctWord}${struck(deletion)}`;
 };
 
+// Older source files still use these recruitment metadata keys. They remain
+// valid inputs even when the active glossary snapshot does not list them.
+const recruitmentMetadataParameters = new Set([
+  "_participantRecruitmentService",
+  "_online2ProlificProjectID",
+  "_prolific1ProjectID",
+  "_prolificProjectID",
+]);
+
 const checkParametersRecognized = (t: ExperimentTable): Alert[] => {
   const e: Alert[] = [];
   const gl = getGlossary();
   for (const n of t.params) {
+    if (recruitmentMetadataParameters.has(n)) continue;
     if (gl[n]?.type === "obsolete") {
       e.push(OBSOLETE_PARAMETER(n));
       continue;
@@ -2909,11 +2919,22 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
 export const validateExperimentTable = (
   t: ExperimentTable,
   sourceTable?: ExperimentTable,
+  validateProlific = true,
 ): Alert[] =>
-  TABLE_CHECKS.flatMap((check) => runSafely(check, t, sourceTable)).sort(
-    (a, b) =>
-      // Tie order is snapshot-pinned — keep this exact comparator.
-      // parameters[0] may be undefined (compiler-bug errors); comparisons
-      // with undefined are false, so those sink deterministically.
-      a.parameters[0] > b.parameters[0] ? 1 : -1,
+  TABLE_CHECKS.flatMap((check) => {
+    const alerts = runSafely(check, t, sourceTable);
+    if (validateProlific || check !== checkParameterTypes) return alerts;
+    return alerts.filter(
+      (alert) =>
+        !alert.parameters.every(
+          (parameter) =>
+            parameter.startsWith("_prolific") ||
+            parameter === "_online2ProlificProjectID",
+        ),
+    );
+  }).sort((a, b) =>
+    // Tie order is snapshot-pinned — keep this exact comparator.
+    // parameters[0] may be undefined (compiler-bug errors); comparisons
+    // with undefined are false, so those sink deterministically.
+    a.parameters[0] > b.parameters[0] ? 1 : -1,
   );

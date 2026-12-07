@@ -101,18 +101,10 @@ import {
   downloadCommonResources,
   gatherUserUploadedFileActions,
   gatherRequestedResourceActions,
-  generateAndUploadCompletionURL,
-  createProlificStudyIdFile,
-  getProlificStudyId,
   getCommonResourcesNames,
-  getProlificToken,
-  createOrUpdateProlificToken,
   getCompatibilityRequirementsForProject,
   getDurationForProject,
   getOriginalFileNameForProject,
-  getPastProlificIdFromExperimentTables,
-  getProlificStudyConfig,
-  getRecruitmentServiceConfig,
   setRepoName,
   searchRepoNameMatches,
 } from "../preprocess/gitlabUtils";
@@ -153,100 +145,6 @@ function makeUser(overrides: Record<string, any> = {}) {
 }
 
 beforeEach(() => jest.clearAllMocks());
-
-describe("getProlificStudyConfig", () => {
-  it("loads the selected repository's persisted Prolific settings", async () => {
-    const config = {
-      titleOfStudy: "Selected study",
-      experimentUrl: "https://run.pavlovia.org/scientist/selected-study",
-    };
-    const client = makeApiClient({});
-    client.apiRequest.mockResolvedValue({
-      ok: true,
-      text: jest.fn().mockResolvedValue(JSON.stringify(config)),
-    });
-    mockLoadFromStorage.mockReturnValue(client);
-
-    await expect(
-      getProlificStudyConfig(makeUser(), "study-42"),
-    ).resolves.toEqual(config);
-    expect(client.apiRequest).toHaveBeenCalledWith(
-      "/projects/study-42/repository/files/.easyeyes/prolific-study-config.json/raw?ref=master",
-      { expectedStatuses: [404] },
-    );
-  });
-});
-
-describe("generateAndUploadCompletionURL", () => {
-  it("stops creation and preserves Pavlovia's error when the completion-code upload fails", async () => {
-    const client = makeApiClient({});
-    client.apiRequest
-      .mockResolvedValueOnce({ ok: false, status: 404 })
-      .mockRejectedValueOnce(new Error("403 Forbidden"));
-    mockLoadFromStorage.mockReturnValue(client);
-    await expect(
-      generateAndUploadCompletionURL(makeUser(), { id: 42 }, jest.fn()),
-    ).rejects.toThrow(
-      "Pavlovia could not save the Prolific completion codes. 403 Forbidden",
-    );
-    expect(Swal.fire).not.toHaveBeenCalled();
-  });
-  it.each([
-    [true, "update"],
-    [false, "create"],
-  ])(
-    "when configExists=%s, uses the GitLab %s action",
-    async (configExists, expectedAction) => {
-      const client = makeApiClient({});
-      client.apiRequest
-        .mockResolvedValueOnce({ ok: configExists })
-        .mockResolvedValueOnce({ json: jest.fn().mockResolvedValue({}) });
-      mockLoadFromStorage.mockReturnValue(client);
-      const user = makeUser({
-        currentExperiment: { prolificWorkspaceModeBool: true },
-      });
-
-      await generateAndUploadCompletionURL(user, { id: 42 }, jest.fn());
-
-      const commitRequest = client.apiRequest.mock.calls[1][1];
-      const commitBody = JSON.parse(commitRequest.body);
-      expect(commitBody.actions[0].action).toBe(expectedAction);
-    },
-  );
-});
-
-describe("Prolific study ID persistence errors", () => {
-  it("allows a missing ID file before creating a study", async () => {
-    const client = makeApiClient({}, 404);
-    mockLoadFromStorage.mockReturnValue(client);
-    await expect(getProlificStudyId(makeUser(), 42)).resolves.toBe("");
-    expect(client.apiRequest).toHaveBeenCalledWith(
-      expect.stringContaining("ProlificStudyId.txt"),
-      { expectedStatuses: [404] },
-    );
-  });
-
-  it("propagates lookup failures instead of treating them as a missing study", async () => {
-    const client = makeApiClient({});
-    client.apiRequest.mockRejectedValue(new Error("401 Unauthorized"));
-    mockLoadFromStorage.mockReturnValue(client);
-    await expect(getProlificStudyId(makeUser(), 42)).rejects.toThrow(
-      "Pavlovia could not read ProlificStudyId.txt. 401 Unauthorized",
-    );
-  });
-
-  it("propagates save failures to the creation dialog without showing a second icon-bearing dialog", async () => {
-    const client = makeApiClient({});
-    client.apiRequest.mockRejectedValue(new Error("403 Forbidden"));
-    mockLoadFromStorage.mockReturnValue(client);
-    await expect(
-      createProlificStudyIdFile({ id: 42 } as any, makeUser(), "study-id"),
-    ).rejects.toThrow(
-      "Pavlovia could not save ProlificStudyId.txt. 403 Forbidden",
-    );
-    expect(Swal.fire).not.toHaveBeenCalled();
-  });
-});
 
 // ─── Cycle 1: createResourcesRepo idempotent pre-flight check ────────────────
 
@@ -352,93 +250,6 @@ describe("getCommonResourcesNames — finds EasyEyesResources via search", () =>
   });
 });
 
-// ─── Cycle 4: getProlificToken finds repo via search ─────────────────────────
-
-describe("getProlificToken — finds EasyEyesResources via search", () => {
-  it("returns empty string when searchProjectByName returns null", async () => {
-    mockSearch.mockResolvedValue(null);
-
-    const result = await getProlificToken(makeUser());
-
-    expect(result).toBe("");
-    expect(mockSearch).toHaveBeenCalledWith(
-      expect.anything(),
-      "EasyEyesResources",
-    );
-  });
-});
-
-// ─── Cycle 5: createOrUpdateProlificToken finds repo via search ──────────────
-
-describe("createOrUpdateProlificToken — finds EasyEyesResources via search", () => {
-  it("calls searchProjectByName to locate the resources repo", async () => {
-    const repo = { id: "99", name: "EasyEyesResources" };
-    mockSearch.mockResolvedValue(repo);
-    const client = makeApiClient({});
-    mockLoadFromStorage.mockReturnValue(client);
-
-    const user = makeUser();
-    await createOrUpdateProlificToken(user, "tok123");
-
-    expect(mockSearch).toHaveBeenCalledWith(user, "EasyEyesResources");
-  });
-});
-
-// ─── Cycle 19: createOrUpdateProlificToken — null guard ──────────────────────
-
-describe("createOrUpdateProlificToken — null guard when EasyEyesResources is missing", () => {
-  afterEach(() => mockSearch.mockReset());
-
-  it("does not throw and calls createEmptyRepo when searchProjectByName returns null", async () => {
-    const createdRepo = { id: "55", name: "EasyEyesResources" };
-    // First call: createOrUpdateProlificToken's own search → null (repo missing)
-    // Second call: createResourcesRepo pre-flight → null (still missing, so POST fires)
-    mockSearch.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-    const client = makeApiClient(createdRepo, 201);
-    mockLoadFromStorage.mockReturnValue(client);
-
-    const user = makeUser();
-    await expect(
-      createOrUpdateProlificToken(user, "tok-abc"),
-    ).resolves.not.toThrow();
-
-    const postCalls: string[] = client.apiRequest.mock.calls
-      .filter((c: any[]) => (c[1] as any)?.method === "POST")
-      .map((c: any[]) => c[0] as string);
-    expect(postCalls.some((url) => url === "/projects")).toBe(true);
-  });
-
-  it("writes the token using the id from the newly created repo", async () => {
-    const createdRepo = { id: "55", name: "EasyEyesResources" };
-    mockSearch.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-    const client = makeApiClient(createdRepo, 201);
-    mockLoadFromStorage.mockReturnValue(client);
-
-    const user = makeUser();
-    await createOrUpdateProlificToken(user, "tok-abc");
-
-    // pushCommits posts to /projects/:id/repository/commits — check the id used
-    const commitCalls: string[] = client.apiRequest.mock.calls
-      .filter((c: any[]) => (c[0] as string).includes("/repository/commits"))
-      .map((c: any[]) => c[0] as string);
-    expect(commitCalls.some((url) => url.includes("/55/"))).toBe(true);
-  });
-
-  it("does not call createEmptyRepo when EasyEyesResources already exists", async () => {
-    const existingRepo = { id: "99", name: "EasyEyesResources" };
-    mockSearch.mockResolvedValue(existingRepo);
-    const client = makeApiClient({});
-    mockLoadFromStorage.mockReturnValue(client);
-
-    await createOrUpdateProlificToken(makeUser(), "tok-xyz");
-
-    const postCalls: string[] = client.apiRequest.mock.calls
-      .filter((c: any[]) => (c[1] as any)?.method === "POST")
-      .map((c: any[]) => c[0] as string);
-    expect(postCalls.some((url) => url === "/projects")).toBe(false);
-  });
-});
-
 // ─── Cycle 6: getCompatibilityRequirementsForProject uses search ──────────────
 
 describe("getCompatibilityRequirementsForProject — finds experiment repo via search", () => {
@@ -518,61 +329,6 @@ describe("getOriginalFileNameForProject — finds experiment repo via search", (
       }),
       "compiler-defect",
     );
-  });
-});
-
-// ─── Cycle 9: getPastProlificIdFromExperimentTables uses search ──────────────
-
-describe("getPastProlificIdFromExperimentTables — finds experiment repo via search", () => {
-  it("returns null and calls searchProjectByName when repo not found", async () => {
-    mockSearch.mockResolvedValue(null);
-
-    const result = await getPastProlificIdFromExperimentTables(
-      makeUser(),
-      "myExp1",
-      "table.csv",
-    );
-
-    expect(result).toBeNull();
-    expect(mockSearch).toHaveBeenCalledWith(expect.anything(), "myExp1");
-  });
-});
-
-// ─── Cycle 10: getRecruitmentServiceConfig uses search ───────────────────────
-
-describe("getRecruitmentServiceConfig — finds experiment repo via search", () => {
-  it("calls searchProjectByName with the experiment repo name", async () => {
-    const repo = { id: "77", name: "myExp1" };
-    mockSearch.mockResolvedValue(repo);
-    // apiRequest rejects — the function catches it internally and returns null,
-    // allowing us to verify searchProjectByName was reached without hanging on
-    // the ReadableStream machinery that requires a browser environment.
-    mockLoadFromStorage.mockReturnValue({
-      apiRequest: jest.fn().mockRejectedValue(new Error("network")),
-      getAccessToken: jest.fn().mockReturnValue("tok"),
-    });
-
-    await getRecruitmentServiceConfig(makeUser(), "myExp1");
-
-    expect(mockSearch).toHaveBeenCalledWith(expect.anything(), "myExp1");
-  });
-
-  it("returns null when recruitmentServiceConfig.csv does not exist", async () => {
-    const repo = { id: "77", name: "myExp1" };
-    mockSearch.mockResolvedValue(repo);
-    mockLoadFromStorage.mockReturnValue({
-      apiRequest: jest.fn().mockResolvedValue(
-        new Response(JSON.stringify({ message: "404 File Not Found" }), {
-          status: 404,
-          headers: { "Content-Type": "application/json" },
-        }),
-      ),
-      getAccessToken: jest.fn().mockReturnValue("tok"),
-    });
-
-    await expect(
-      getRecruitmentServiceConfig(makeUser(), "myExp1"),
-    ).resolves.toBeNull();
   });
 });
 

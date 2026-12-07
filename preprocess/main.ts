@@ -51,8 +51,6 @@ import {
   Alert,
   PROLIFIC_TITLE_TOO_LONG,
   PROLIFIC_CURRENCY_NOT_SUPPORTED,
-  PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND,
-  PROLIFIC_API_ERROR,
   LOGGING_REQUIRES_AUTHOR_EMAIL,
   LOGGING_CAUTION,
 } from "./alerts";
@@ -67,7 +65,6 @@ import {
   getFrequencyResponseFiles,
   getRequestedFoldersForStructureCheck,
 } from "./folderStructureCheck";
-import { getProlificToken } from "./gitlabUtils";
 import {
   convertLanguageToLanguageCode,
   getCompatibilityInfoForScientistPage,
@@ -79,8 +76,8 @@ import { durations, EstimateDurationForScientistPage } from "./getDuration";
 import { PROLIFIC_SUPPORTED_CURRENCIES } from "./constants";
 import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
 import { getAuthConfig } from "./auth/config";
-import { parsePhraseFile } from "../../source/components/parsePhraseFile";
-import type { PhraseTable } from "../../source/components/parsePhraseFile";
+import { parsePhraseFile } from "./parsePhraseFile";
+import type { PhraseTable } from "./parsePhraseFile";
 import { checkStudyGlossaryAnalysis } from "./studyGlossaryAnalysis";
 import {
   checkObsoleteGlossaryReferences,
@@ -90,11 +87,6 @@ import {
 import { collectInternationalPhraseReferences } from "./internationalPhraseAudit";
 import { checkStudyPhraseAnalysis } from "./studyPhraseAnalysis";
 import { selectPhraseSource } from "./selectPhraseSource";
-import {
-  resolveProlificParticipantGroups,
-  setProlificGroupResolution,
-  clearProlificGroupResolution,
-} from "./prolificMetadata";
 import {
   readyResourceAvailabilities,
   withLocalResourceNames,
@@ -106,11 +98,21 @@ import {
   syncResolvedFontRows,
 } from "./resolveTildeValues";
 
+export type ProlificCompileValidator = (input: {
+  service: string;
+  projectId: string;
+  completionGroup: string;
+  abortedGroup: string;
+}) => Promise<{ eligible: boolean; alerts: Alert[]; unavailable?: boolean }>;
+
 export const preprocessExperimentFile = async (
   file: File,
   user: any,
   errors: Alert[],
-  easyeyesResources: any,
+  easyeyesResources: {
+    validateProlific?: ProlificCompileValidator;
+    [key: string]: any;
+  },
   isCompiledFromArchiveBool: boolean,
   callback: any,
 ) => {
@@ -144,82 +146,6 @@ export const preprocessExperimentFile = async (
     await parseAndPrepare(file);
   }
 };
-
-const prolificValidationAttempts = new WeakMap<object, object>();
-
-export async function validateProlificParticipantGroupNames(
-  user: any,
-  errors: any[],
-  resources: any = {},
-) {
-  const experiment = user.currentExperiment;
-  clearProlificGroupResolution(experiment);
-  const attempt = {};
-  prolificValidationAttempts.set(experiment, attempt);
-  const projectId = experiment.prolificWorkspaceProjectId || "";
-  const parameters = [
-    "_prolific2CompletionPathAddToGroup",
-    "_prolific2AbortedAddToGroup",
-  ];
-  const names = parameters.map(
-    (parameter) => experiment[parameter]?.trim() || "",
-  );
-  const isCurrent = () =>
-    prolificValidationAttempts.get(experiment) === attempt &&
-    resources.isProlificContextCurrent?.() !== false &&
-    (experiment.prolificWorkspaceProjectId || "") === projectId &&
-    parameters.every(
-      (parameter, index) =>
-        (experiment[parameter]?.trim() || "") === names[index],
-    );
-  if (!names.some(Boolean)) return;
-  try {
-    const token = await getProlificToken(user);
-    if (!isCurrent()) return;
-    if (
-      experiment.prolificWorkspaceProjectId &&
-      resources.beforeProlificGroupLookup
-    ) {
-      const eligible = await resources.beforeProlificGroupLookup({
-        projectId: experiment.prolificWorkspaceProjectId,
-        token,
-      });
-      if (eligible === false)
-        throw new Error("Check Prolific project access, then compile again.");
-    }
-    if (!isCurrent()) return;
-    const ids = await resolveProlificParticipantGroups(
-      token || "",
-      experiment.prolificWorkspaceProjectId || "",
-      names[0],
-      names[1],
-    );
-    if (!isCurrent()) return;
-    setProlificGroupResolution(experiment, token, ids);
-  } catch (error: any) {
-    if (!isCurrent()) return;
-    if (error.category === "not_found") {
-      for (const parameter of error.parameters)
-        errors.push(
-          PROLIFIC_PARTICIPANT_GROUP_NOT_FOUND(
-            parameter,
-            experiment[parameter],
-          ),
-        );
-    } else {
-      for (let index = 0; index < parameters.length; index++)
-        if (names[index])
-          errors.push(
-            PROLIFIC_API_ERROR(
-              parameters[index],
-              error.message ||
-                "Prolific group verification is unavailable. Please retry.",
-              names[index],
-            ),
-          );
-    }
-  }
-}
 
 // The logging parameters that cause the running experiment to POST reports to
 // Formspree. _logTrialsBool is listed for the experimenter's awareness even
@@ -304,7 +230,10 @@ export const prepareExperimentFileForThreshold = async (
   parsed: Papa.ParseResult<any>,
   user: any,
   errors: any[],
-  easyeyesResources: any,
+  easyeyesResources: {
+    validateProlific?: ProlificCompileValidator;
+    [key: string]: any;
+  },
   callback: any,
   space: string,
   isCompiledFromArchiveBool: boolean,
@@ -324,7 +253,6 @@ export const prepareExperimentFileForThreshold = async (
     if (user.currentExperiment) {
       delete user.currentExperiment.phraseAnalysis;
       delete user.currentExperiment.glossaryAnalysis;
-      clearProlificGroupResolution(user.currentExperiment);
       user.currentExperiment.prolificWorkspaceProjectId = "";
       user.currentExperiment.prolificWorkspaceModeBool = false;
       user.currentExperiment._prolific2CompletionPathAddToGroup = "";
@@ -532,7 +460,24 @@ export const prepareExperimentFileForThreshold = async (
     // sync with the resolved table so they never re-read a symbolic filename.
     parsed.data = syncResolvedFontRows(parsed.data, table);
 
-    errors.push(...validateExperimentTable(table, sourceTable));
+    // The browser policy runs before Prolific-only glossary checks. Standalone
+    // callers retain local validation without any authenticated requests.
+    const service = table.colB("_online1RecruitmentService");
+    const projectId =
+      table.colB("_online2ProlificProjectID") ||
+      table.colB("_prolific1ProjectID") ||
+      table.colB("_prolificProjectID");
+    const prolific = await easyeyesResources?.validateProlific?.({
+      service,
+      projectId,
+      completionGroup: table.colB("_prolific2CompletionPathAddToGroup"),
+      abortedGroup: table.colB("_prolific2AbortedAddToGroup"),
+    });
+    const validateProlific = prolific?.eligible ?? true;
+    if (prolific) errors.push(...prolific.alerts);
+    errors.push(
+      ...validateExperimentTable(table, sourceTable, validateProlific),
+    );
 
     if (!errors.some((error) => error.kind === "error")) {
       const references = collectStudyGlossaryReferences(glossaryReferenceRows);
@@ -750,16 +695,14 @@ export const prepareExperimentFileForThreshold = async (
     );
     fillCurrentExperiment("_saveSnapshotsBool", "_saveSnapshotsBool");
 
-    const prolificId =
-      table.colB("_online2ProlificProjectID") ||
-      table.colB("_prolific1ProjectID") ||
-      table.colB("_prolificProjectID");
-    if (prolificId) {
-      user.currentExperiment.prolificWorkspaceProjectId = prolificId;
-      user.currentExperiment.prolificWorkspaceModeBool = true;
-    } else {
-      user.currentExperiment.prolificWorkspaceProjectId = "";
-      user.currentExperiment.prolificWorkspaceModeBool = false;
+    user.currentExperiment.prolificWorkspaceProjectId = projectId;
+    user.currentExperiment.prolificWorkspaceModeBool = Boolean(projectId);
+    if (prolific) {
+      user.currentExperiment.participantRecruitmentServiceName = service;
+      user.currentExperiment.prolificSettingsValidated = prolific.eligible;
+      user.currentExperiment.prolificValidationUnavailable = Boolean(
+        prolific.unavailable,
+      );
     }
 
     if (isLocal) {
@@ -772,12 +715,6 @@ export const prepareExperimentFileForThreshold = async (
         easyeyesResources?.skippedChecks?.push(
           "Prolific participant-group validation (_prolific2CompletionPathAddToGroup, _prolific2AbortedAddToGroup): requires the experimenter's Prolific account token; cannot be verified in the local `npm run examples` environment.",
         );
-    } else {
-      await validateProlificParticipantGroupNames(
-        user,
-        errors,
-        easyeyesResources,
-      );
     }
 
     user.currentExperiment._language = table.colBOrDefault("_language");
@@ -1265,6 +1202,7 @@ export const prepareExperimentFileForThreshold = async (
 
     // Validate _online1Title length (must be <= 120 characters for Prolific)
     if (
+      validateProlific &&
       user.currentExperiment.participantRecruitmentServiceName === "Prolific" &&
       user.currentExperiment.titleOfStudy &&
       user.currentExperiment.titleOfStudy.length > 120
@@ -1281,6 +1219,7 @@ export const prepareExperimentFileForThreshold = async (
     // only pay in USD or GBP, and there is no API to change the account
     // currency, so any other currency with Prolific is a fatal error.
     if (
+      validateProlific &&
       user.currentExperiment.participantRecruitmentServiceName === "Prolific" &&
       user.currentExperiment._online2PayCurrencyCode &&
       !PROLIFIC_SUPPORTED_CURRENCIES.includes(
@@ -1329,7 +1268,6 @@ export const prepareExperimentFileForThreshold = async (
     // Warnings (kind === "warning") do not block compilation; only real errors do.
     const hasBlockingError = errors.some((e: any) => e.kind === "error");
     if (hasBlockingError) {
-      clearProlificGroupResolution(user.currentExperiment);
       await deliverResult(
         user,
         requestedForms,
@@ -1391,7 +1329,6 @@ export const prepareExperimentFileForThreshold = async (
       );
     }
   } catch (e: any) {
-    clearProlificGroupResolution(user.currentExperiment);
     if (deliveringResult) throw e;
     const message = e?.message || String(e);
     // Handle the case of compiler errors like "Phrase 'badPhrase' not defined"

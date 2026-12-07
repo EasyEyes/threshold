@@ -11,7 +11,7 @@
  *  - the English part is dropped when the study is already in English
  *  - a missing or unloaded phrase table still yields a complete dialog
  */
-import type { PhrasesData } from "../../source/components/types";
+import type { PhrasesData } from "../preprocess/compilerDataTypes";
 
 const phrases: PhrasesData = {
   version: "test",

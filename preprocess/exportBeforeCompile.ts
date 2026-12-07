@@ -45,10 +45,7 @@ import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
 import { getAuthConfig } from "./auth/config";
 import { ensureValidToken } from "./auth/ensureValidToken";
 import { redirectToOauth2 } from "./user";
-import {
-  parsePhraseFile,
-  type PhraseTable,
-} from "../../source/components/parsePhraseFile";
+import { parsePhraseFile, type PhraseTable } from "./parsePhraseFile";
 import { alertValue, alertValues, escapeAlertHtml } from "./alertHtml";
 
 /* -------------------------------- Errors --------------------------------- */

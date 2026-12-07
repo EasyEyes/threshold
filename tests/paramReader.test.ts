@@ -1,4 +1,4 @@
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const fixture: GlossaryData = {
   version: "1",
@@ -20,7 +20,10 @@ const fixture: GlossaryData = {
 describe("ParamReader", () => {
   beforeEach(() => {
     jest.resetModules();
-    jest.doMock("papaparse", () => ({ __esModule: true, default: { parse: () => {} } }));
+    jest.doMock("papaparse", () => ({
+      __esModule: true,
+      default: { parse: () => {} },
+    }));
   });
 
   it("read() throws when glossary registry is not initialized", async () => {

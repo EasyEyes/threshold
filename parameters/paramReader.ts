@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import type { GlossaryEntry } from "../../source/components/types";
+import type { GlossaryEntry } from "../preprocess/compilerDataTypes";
 import { getGlossary, getSuperMatchingParams } from "./glossaryRegistry";
 import { INTERNAL_GLOSSARY } from "./internal";
 import {

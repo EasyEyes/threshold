@@ -10,7 +10,7 @@ import {
   checkObsoleteGlossaryReferences,
   collectStudyGlossaryReferences,
 } from "../preprocess/glossaryAudit";
-import type { GlossaryEntry } from "../../source/components/types";
+import type { GlossaryEntry } from "../preprocess/compilerDataTypes";
 
 const entry = (
   name: string,

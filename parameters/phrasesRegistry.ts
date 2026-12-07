@@ -1,4 +1,4 @@
-import type { PhrasesData } from "../../source/components/types";
+import type { PhrasesData } from "../preprocess/compilerDataTypes";
 
 let registry: PhrasesData | null = null;
 

@@ -1,4 +1,4 @@
-import type { GlossaryEntry } from "../../source/components/types";
+import type { GlossaryEntry } from "../preprocess/compilerDataTypes";
 
 /**
  * Target kind derived from glossary source of truth.
