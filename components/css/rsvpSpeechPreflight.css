@@ -10,19 +10,48 @@
   background: rgb(0 0 0 / 55%);
 }
 
-body:has(.swal2-container) .rsvp-speech-preflight-overlay {
+body:has(.swal2-container)
+  :is(
+    .rsvp-speech-preflight-overlay,
+    .rsvp-speech-preflight-launch,
+    .rsvp-speech-preflight--preparing
+  ) {
   visibility: hidden;
+  pointer-events: none;
+}
+
+.rsvp-speech-preflight-launch {
+  position: fixed;
+  inset: auto 1rem 2rem;
+  z-index: 999998;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.rsvp-speech-preflight-launch .rsvp-speech-preflight {
+  position: static;
+  width: min(34rem, 100%);
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  box-shadow: none;
+  pointer-events: auto;
+}
+
+body:has(.swal2-container)
+  .rsvp-speech-preflight-launch
+  .rsvp-speech-preflight {
   pointer-events: none;
 }
 
 .rsvp-speech-preflight-overlay .rsvp-speech-preflight {
   position: static;
-  justify-items: start;
+  justify-items: center;
   width: min(36rem, 100%);
   padding: clamp(1.25rem, 4vw, 2rem);
   border: 0;
   border-radius: 0.4rem;
-  text-align: start;
+  text-align: center;
 }
 
 .rsvp-speech-preflight {
@@ -48,6 +77,54 @@ body:has(.swal2-container) .rsvp-speech-preflight-overlay {
   margin: 0;
   font-size: 1.1rem;
   line-height: 1.4;
+}
+
+.rsvp-speech-preflight__step {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: #15714d;
+}
+
+.rsvp-speech-preflight__progress {
+  width: min(14rem, 100%);
+  height: 0.5rem;
+  accent-color: #15714d;
+}
+
+.rsvp-speech-preflight__input {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: 100%;
+  font-size: 0.8rem;
+  color: #31483b;
+}
+
+.rsvp-speech-preflight__input bdi {
+  overflow-wrap: anywhere;
+}
+
+.rsvp-speech-meter {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.rsvp-speech-meter i {
+  height: 0.5rem;
+  width: 0.28rem;
+  border-radius: 2px;
+  background-color: #ccd9d1;
+}
+
+.rsvp-speech-meter i.lit {
+  background-color: #15714d;
+}
+
+.rsvp-speech-preflight [hidden] {
+  display: none;
 }
 
 .rsvp-speech-preflight__button:disabled {
@@ -78,18 +155,90 @@ body:has(.swal2-container) .rsvp-speech-preflight-overlay {
   pointer-events: none;
 }
 
-.rsvp-speech-preflight--preparing::before {
+.rsvp-speech-preflight--preparing::before,
+.rsvp-speech-trial-wait {
   content: "";
   width: 1.2rem;
   height: 1.2rem;
   border: 2px solid #cdd6df;
-  border-top-color: #18568a;
+  border-top-color: #15714d;
   border-radius: 50%;
+}
+
+.rsvp-speech-trial-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+}
+
+.rsvp-speech-trial-mic {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #566a5d;
+}
+
+.rsvp-speech-trial-mic svg,
+.rsvp-speech-preflight__input svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.rsvp-speech-trial-ui:is([data-phase="recording"], [data-phase="responding"])
+  .rsvp-speech-trial-mic {
+  color: #15714d;
+}
+
+.rsvp-speech-trial-ui[data-phase="unavailable"] .rsvp-speech-trial-mic {
+  color: #8a431c;
+}
+
+.rsvp-speech-preflight__input .rsvp-speech-mic-off,
+.rsvp-speech-trial-ui:is([data-phase="recording"], [data-phase="responding"])
+  .rsvp-speech-mic-off,
+.rsvp-speech-trial-ui:not([data-phase="responding"]) .rsvp-speech-meter,
+.rsvp-speech-trial-ui:not([data-phase="finishing"]) .rsvp-speech-trial-wait {
+  display: none;
+}
+
+.rsvp-speech-trial-wait {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  animation: rsvp-speech-wait-appear 0s 250ms both;
+}
+
+#ee-html-text-layer .rsvp-speech-response-copy {
+  left: 50% !important;
+  top: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  max-width: min(58ch, calc(100vw - 3rem)) !important;
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .rsvp-speech-preflight--preparing::before {
     animation: rsvp-speech-preflight-spin 0.8s linear infinite;
+  }
+
+  .rsvp-speech-trial-wait {
+    animation:
+      rsvp-speech-wait-appear 0s 250ms both,
+      rsvp-speech-preflight-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes rsvp-speech-wait-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

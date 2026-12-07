@@ -233,11 +233,13 @@ describe("RsvpSpeechController", () => {
         controller.startCapture();
         harness.capture.emit(quietChunk());
         controller.allowProviderFinalization();
+        expect(controller.hasRequestedFinish).toBe(false);
         if (reason === "manual") controller.finishResponse();
         if (reason === "silence") jest.advanceTimersByTime(8000);
         if (reason === "finishPhrase") {
           harness.session.emitText("cat Quit", false);
           expect(diagnostics.record.finishReason).toBeUndefined();
+          expect(controller.hasRequestedFinish).toBe(false);
           harness.session.emitText("cat Quit");
           jest.advanceTimersByTime(0);
           expect(diagnostics.record.firstInterimFinishPhrase?.text).toBe(
@@ -263,6 +265,7 @@ describe("RsvpSpeechController", () => {
           }
         }
         expect(diagnostics.record.finishReason).toBe(reason);
+        expect(controller.hasRequestedFinish).toBe(true);
         expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
         expect(diagnostics.record.timings.providerFinalRequested).toBeDefined();
         const now = performance.now();
@@ -394,6 +397,7 @@ describe("RsvpSpeechController", () => {
       }
       expect(harness.session.requestCommit).not.toHaveBeenCalled();
       expect(diagnostics.record.finishReason).toBeUndefined();
+      expect(controller.hasRequestedFinish).toBe(false);
       handler({
         code: "Space",
         target: { tagName: "BODY" },
@@ -401,6 +405,7 @@ describe("RsvpSpeechController", () => {
       } as unknown as KeyboardEvent);
       expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
       expect(diagnostics.record.finishReason).toBe("space");
+      expect(controller.hasRequestedFinish).toBe(true);
       expect(preventDefault).toHaveBeenCalledTimes(1);
       expect(listeners.has("keydown")).toBe(false);
       handler({

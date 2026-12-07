@@ -1,6 +1,11 @@
 import { rsvpSpeechPreflight } from "../global";
 import { readi18nPhrases } from "../readPhrases";
 import { readRsvpSpeechPhrase } from "../rsvpSpeech/rsvpSpeechPhrases";
+import {
+  createSpeechLevelMeter,
+  createSpeechMicIcon,
+  prepareRsvpSpeechTrialUi,
+} from "../rsvpSpeech/rsvpSpeechUi";
 import { calculateAudioSignalMetrics } from "./audioSignal";
 import {
   MicrophoneError,
@@ -61,6 +66,11 @@ interface SpeechPreflightRuntimeOptions {
 export interface RunSpeechPreflightOptions {
   signal?: AbortSignal;
   onPhaseChange?: (phase: SpeechPreflightPhase) => void;
+  onInputLevel?: (
+    deviceLabel: string,
+    rms: number,
+    ambientProgress?: number,
+  ) => void;
   runtime?: Partial<SpeechPreflightRuntimeOptions>;
   openMicrophone?: (
     options?: OpenMicrophoneOptions,
@@ -273,6 +283,7 @@ export const readRsvpSpeechPreflightCopy = (
 export const runSpeechPreflight = async ({
   signal,
   onPhaseChange,
+  onInputLevel,
   runtime,
   openMicrophone: acquireMicrophone = openMicrophone,
   now = () => performance.now(),
@@ -291,6 +302,7 @@ export const runSpeechPreflight = async ({
     session = await waitForMicrophone(request, signal);
     await waitForUsableTrack(session, config, now, wait, signal);
 
+    const deviceLabel = session.track.label || "";
     const frame = new Float32Array(session.frameSize);
     const ambientLevels: number[] = [];
     let ambientZeroRatioTotal = 0;
@@ -309,6 +321,13 @@ export const runSpeechPreflight = async ({
       );
       session.readFrame(frame);
       const metrics = calculateAudioSignalMetrics(frame);
+      onInputLevel?.(
+        deviceLabel,
+        metrics.acRms,
+        1 -
+          Math.max(0, ambientDeadline - now()) /
+            Math.max(1, config.ambientDurationMs),
+      );
       ambientLevels.push(metrics.acRms);
       ambientZeroRatioTotal += metrics.zeroSampleRatio;
       ambientFrameCount += 1;
@@ -346,6 +365,7 @@ export const runSpeechPreflight = async ({
       session.readFrame(frame);
       const timestampMs = now() - voiceStartedAt - voicePausedMs;
       const decision = vad.process(frame, timestampMs);
+      onInputLevel?.(deviceLabel, decision.signal.acRms);
       maximumVoiceAcRms = Math.max(maximumVoiceAcRms, decision.signal.acRms);
       maximumClippedSampleRatio = Math.max(
         maximumClippedSampleRatio,
@@ -390,8 +410,6 @@ interface ActivePreflightController {
 
 let activeController: ActivePreflightController | undefined;
 
-const CONFIRMATION_MS = 1200;
-
 export const showRsvpSpeechPreparation = (language: string): (() => void) => {
   const message = readRsvpSpeechPhrase("T_rsvpSpeechPreparingTrial", language);
   if (!message) return () => {};
@@ -432,9 +450,7 @@ export const mountRsvpSpeechPreflight = ({
 
   const container = document.createElement("section");
   container.id = PREFLIGHT_ELEMENT_ID;
-  container.className = "rsvp-speech-preflight-overlay";
-  container.setAttribute("role", "dialog");
-  container.setAttribute("aria-modal", "true");
+  container.className = "rsvp-speech-preflight-launch";
   container.setAttribute("aria-label", copy.startButton);
   container.dir = "auto";
   container.tabIndex = -1;
@@ -453,12 +469,30 @@ export const mountRsvpSpeechPreflight = ({
   button.className = "btn btn-success rsvp-speech-preflight__button";
   button.textContent = copy.startButton;
 
+  const step = document.createElement("span");
+  step.className = "rsvp-speech-preflight__step";
+  step.hidden = true;
+  const progress = document.createElement("progress");
+  progress.className = "rsvp-speech-preflight__progress";
+  progress.setAttribute("aria-labelledby", message.id);
+  progress.max = 1;
+  progress.value = 0;
+  progress.hidden = true;
+
+  const input = document.createElement("div");
+  input.className = "rsvp-speech-preflight__input";
+  input.hidden = true;
+  const device = document.createElement("bdi");
+  const meter = createSpeechLevelMeter(8);
+  input.append(createSpeechMicIcon(), device, meter.element);
+
   container.addEventListener("keydown", (event) => {
-    if (event.key !== "Tab") return;
+    if (event.key !== "Tab" || container.getAttribute("aria-modal") !== "true")
+      return;
     event.preventDefault();
     (button.disabled || button.hidden ? container : button).focus();
   });
-  panel.append(message, button);
+  panel.append(step, message, progress, input, button);
   container.append(panel);
   document.body.appendChild(container);
 
@@ -468,7 +502,6 @@ export const mountRsvpSpeechPreflight = ({
   rsvpSpeechPreflight.lastFailureCode = undefined;
 
   let runAbortController: AbortController | undefined;
-  let confirmationTimer: number | undefined;
   let cancelled = false;
   const handlePageHide = (): void => controller.cancel();
 
@@ -477,7 +510,6 @@ export const mountRsvpSpeechPreflight = ({
       if (cancelled) return;
       cancelled = true;
       runAbortController?.abort();
-      window.clearTimeout(confirmationTimer);
       window.removeEventListener("pagehide", handlePageHide);
       container.remove();
       if (!rsvpSpeechPreflight.completed) {
@@ -496,11 +528,35 @@ export const mountRsvpSpeechPreflight = ({
     event.stopPropagation();
     if (cancelled || button.disabled) return;
 
+    if (rsvpSpeechPreflight.status === "checked") {
+      rsvpSpeechPreflight.completed = true;
+      rsvpSpeechPreflight.required = false;
+      rsvpSpeechPreflight.status = "passed";
+      controller.cancel();
+      onPassed();
+      return;
+    }
+
+    container.className = "rsvp-speech-preflight-overlay";
+    container.setAttribute("role", "dialog");
+    container.setAttribute("aria-modal", "true");
     runAbortController = new AbortController();
     rsvpSpeechPreflight.status = "running";
     rsvpSpeechPreflight.lastFailureCode = undefined;
+    device.textContent = "";
+    button.hidden = true;
     button.disabled = true;
     container.focus();
+
+    const offerRetry = (code: SpeechPreflightFailureCode): void => {
+      rsvpSpeechPreflight.status = "failed";
+      rsvpSpeechPreflight.lastFailureCode = code;
+      setMessage(message, copy.failures[code], true);
+      step.hidden = progress.hidden = input.hidden = true;
+      button.textContent = copy.retryButton;
+      button.hidden = button.disabled = false;
+      button.focus();
+    };
 
     try {
       const result = await runPreflight({
@@ -513,41 +569,40 @@ export const mountRsvpSpeechPreflight = ({
             waitingForVoice: copy.waitingForVoice,
           };
           setMessage(message, phaseMessage[phase]);
+          step.hidden = phase === "requestingPermission";
+          step.textContent = phase === "measuringAmbient" ? "1 / 2" : "2 / 2";
+          progress.value = 0;
+          progress.hidden = phase !== "measuringAmbient";
+          input.hidden = phase === "requestingPermission";
+          meter.update(0);
+        },
+        onInputLevel: (deviceLabel, rms, ambientProgress) => {
+          if (cancelled) return;
+          if (device.textContent !== deviceLabel)
+            device.textContent = deviceLabel;
+          meter.update(rms);
+          if (ambientProgress !== undefined) progress.value = ambientProgress;
         },
       });
       if (cancelled) return;
 
       if (!result.ok) {
-        rsvpSpeechPreflight.status = "failed";
-        rsvpSpeechPreflight.lastFailureCode = result.code;
-        setMessage(message, copy.failures[result.code], true);
-        button.textContent = copy.retryButton;
-        button.disabled = false;
-        button.focus();
+        offerRetry(result.code);
         return;
       }
 
+      const proceedLabel = readi18nPhrases("T_proceed", language);
+      prepareRsvpSpeechTrialUi();
+      rsvpSpeechPreflight.status = "checked";
       setMessage(message, copy.success);
       panel.classList.add("rsvp-speech-preflight--success");
-      button.hidden = true;
-      confirmationTimer = window.setTimeout(() => {
-        if (cancelled) return;
-        rsvpSpeechPreflight.completed = true;
-        rsvpSpeechPreflight.required = false;
-        rsvpSpeechPreflight.status = "passed";
-        window.removeEventListener("pagehide", handlePageHide);
-        container.remove();
-        activeController = undefined;
-        onPassed();
-      }, CONFIRMATION_MS);
+      step.hidden = progress.hidden = meter.element.hidden = true;
+      button.textContent = proceedLabel;
+      button.hidden = button.disabled = false;
+      button.focus();
     } catch (error) {
       if (error instanceof SpeechPreflightCancelledError || cancelled) return;
-      rsvpSpeechPreflight.status = "failed";
-      rsvpSpeechPreflight.lastFailureCode = "unexpected";
-      setMessage(message, copy.failures.unexpected, true);
-      button.textContent = copy.retryButton;
-      button.disabled = false;
-      button.focus();
+      offerRetry("unexpected");
     }
   };
 
