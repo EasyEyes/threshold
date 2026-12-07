@@ -22,6 +22,7 @@ import {
   rsvpSpeechDiagnosticsEnabled,
   setActiveRsvpSpeechDiagnosticTrial,
 } from "./rsvpSpeechDiagnostics";
+import { hideRsvpSpeechTrialUi } from "./rsvpSpeechUi";
 
 export const RSVP_SPEECH_PARAMETER_NAMES = Object.freeze({
   provider: "rsvpReadingSTTProvider",
@@ -503,6 +504,7 @@ export const hasActiveRsvpSpeechResources = (): boolean =>
   runtime.controller !== undefined || activeClosePromise !== undefined;
 
 export const closeActiveRsvpSpeechTrial = async (): Promise<void> => {
+  hideRsvpSpeechTrialUi();
   if (activeClosePromise && runtime.controller === undefined) {
     await activeClosePromise;
     return;

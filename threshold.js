@@ -569,6 +569,10 @@ import {
 } from "./components/rsvpSpeech/rsvpSpeechRuntime.ts";
 import { getActiveRsvpSpeechDiagnosticTrial } from "./components/rsvpSpeech/rsvpSpeechDiagnostics.ts";
 import {
+  hideRsvpSpeechTrialUi,
+  mountRsvpSpeechTrialUi,
+} from "./components/rsvpSpeech/rsvpSpeechUi.ts";
+import {
   createExperimentProgressBar,
   updateExperimentProgressBar,
   showExperimentProgressBar,
@@ -3297,7 +3301,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       return Scheduler.Event.NEXT;
     }
 
-    if (!continueRoutine || clickedContinue.current) {
+    if (
+      (!continueRoutine || clickedContinue.current) &&
+      !isRsvpSpeechPreflightBlocking()
+    ) {
       if (await requireFullscreenForTrialInitiation(rc)) {
         continueRoutine = true;
         clickedContinue.current = false;
@@ -7358,7 +7365,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           if (!(await rsvpSpeechPreparationPromise)) {
             removeSkipTrialButton();
             skipTrial();
-          }
+          } else mountRsvpSpeechTrialUi();
         } finally {
           closePreparation?.();
         }
@@ -8759,8 +8766,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             isRsvpReadingAutomaticSpeechResponseMode(
               rsvpReadingResponse.responseType,
             )
-          )
+          ) {
+            instructions.setAutoDraw(false);
             void closeActiveRsvpSpeechTrial();
+          }
         }
         return Scheduler.Event.NEXT;
       }
@@ -10337,6 +10346,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   function trialRoutineEnd(snapshot) {
     return async function () {
       setCurrentFn("trialRoutineEnd");
+      if (
+        targetKind.current === "rsvpReading" &&
+        isRsvpReadingAutomaticSpeechResponseMode(
+          rsvpReadingResponse.responseType,
+        )
+      ) {
+        instructions.setAutoDraw(false);
+        hideRsvpSpeechTrialUi();
+      }
       endSoundBackground();
       // An adjustment: take down the patch, the slider and the instructions,
       // however the trial ended.

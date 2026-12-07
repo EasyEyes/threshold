@@ -17,13 +17,16 @@ describe("legacy RSVP response-path isolation", () => {
     const draw = rsvpReadingSource.indexOf("s.setAutoDraw(true)", onset);
     expect(onset).toBeGreaterThan(0);
     expect(draw).toBeGreaterThan(onset);
+    expect(rsvpReadingSource.replace(/\s+/g, "")).toContain(
+      "constautomaticSpeech=isRsvpReadingAutomaticSpeechResponseMode(responseMode);",
+    );
     expect(
       rsvpReadingSource
         .slice(onset, draw)
         .replace(/\s+/g, "")
         .replace(/,\)/g, ")"),
     ).toContain(
-      "isFirstTargetSet&&isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)){conststarted=startRsvpSpeechCapture();if(!started&&isGoogleRelayProvider(rsvpSpeechRuntime.controller?.configuration.provider))returnfalse;",
+      "isFirstTargetSet&&automaticSpeech){conststarted=startRsvpSpeechCapture();if(!started&&isGoogleRelayProvider(rsvpSpeechRuntime.controller?.configuration.provider))returnfalse;",
     );
   });
   it("keeps automatic registration behind the automatic-speech branch", () => {
