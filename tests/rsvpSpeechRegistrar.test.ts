@@ -145,6 +145,19 @@ describe("RSVP speech response registrar", () => {
     ]);
   });
 
+  it("preserves a preceding answer and does not score a word in the finish command", () => {
+    rsvpSpeechRuntime.result = result("cat I. End trial.");
+    const registered = registerRsvpSpeechResult({
+      targetWords: ["cat", "I", "trial"],
+      languageCode: "en",
+      ignoreWordOrder: false,
+      finishPhrase: "End trial",
+    });
+
+    expect(registered.status).toBe("registered");
+    expect(phraseIdentificationResponse.correct).toEqual([1, 1, 0]);
+  });
+
   it("waits while the provider result is still pending", () => {
     rsvpSpeechRuntime.status = "finalizing";
 
