@@ -650,6 +650,40 @@ describe("RsvpSpeechController", () => {
     },
   );
 
+  it("finishes on a settled form of I'm done, not on a near miss or interim result", async () => {
+    jest.useFakeTimers();
+    const harness = makeHarness();
+    const controller = new RsvpSpeechController(
+      makeConfiguration({ provider: "gemini-live", finishPhrase: "I'm done" }),
+      harness.dependencies,
+    );
+    try {
+      await controller.prepare();
+      controller.startCapture();
+      harness.capture.emit(quietChunk());
+      controller.allowProviderFinalization();
+
+      harness.session.emitText("cat I'm down");
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+
+      harness.session.emitText("cat I am done", false);
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+
+      harness.session.emitText("cat I am done");
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      harness.session.complete({ ...makeResult(), text: "cat I am done" });
+      await expect(controller.waitForResult()).resolves.toMatchObject({
+        text: "cat I am done",
+      });
+    } finally {
+      await controller.close();
+      jest.useRealTimers();
+    }
+  });
+
   it.each(["finish key", "silence window"])(
     "keeps an empty Gemini result after the %s",
     async (ending) => {
