@@ -47,7 +47,7 @@ const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 // A compiled experiment runs against the glossary version it was compiled
 // with, and reading a parameter that glossary lacks throws. Experiments
 // compiled before fontTransparency existed must keep running unchanged.
-const inGlossary = (name: string): boolean => {
+export const inGlossary = (name: string): boolean => {
   try {
     return name in getGlossary();
   } catch {

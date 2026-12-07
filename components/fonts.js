@@ -12,6 +12,7 @@ import {
   registerAdobeFontsFromGithubMirror,
 } from "./fontInstancing.ts";
 import { readFontDirection, fontDirectionToDirAttr } from "./fontDirection.js";
+import { fontColorOf } from "./colorVariables.ts";
 import { readFontTextRendering } from "./fontTextRendering.js";
 import {
   normalizeVariantLigatures,
@@ -456,7 +457,10 @@ export const setFontGlobalState = (blockOrCondition, paramReader) => {
     font.name = typekit.fonts.get(font.name);
   }
 
-  font.colorRGBA = paramReader.read("fontColorRGBA", BC);
+  // fontColorRGBA is four numbers, or the name of a color (see
+  // colorVariables.ts). A name with no color yet leaves the font black:
+  // the trial is not shown (see importConditions in threshold.js).
+  font.colorRGBA = fontColorOf(paramReader, BC).colorRGBA ?? "0, 0, 0, 1";
   font.letterSpacing = paramReader.read("fontTrackingForLetters", BC);
   font.padding = paramReader.read("fontPadding", BC);
   font.direction = readFontDirection(paramReader, BC);

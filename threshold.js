@@ -297,6 +297,7 @@ import {
   movePastFixation,
   removeBeepButton,
   removeProceedButton,
+  returnOrClickProceed,
   updateInstructionFont,
   checkIfCursorIsTrackingFixation,
   resetTrackingStats,
@@ -544,6 +545,22 @@ import {
   isFontTransparencyThreshold,
   readFontTransparency,
 } from "./components/fontTransparency.ts";
+import { fontColorOf } from "./components/colorVariables.ts";
+import {
+  ADJUST_TO_EQUILUMINANCE,
+  beginEquiluminanceBlock,
+  targetKindOfBlock,
+} from "./components/adjustToEquiluminance.ts";
+import {
+  adjustToEquiluminanceEachFrame,
+  adjustToEquiluminanceInstruction,
+  adjustToEquiluminanceSpecs,
+  beginAdjustToEquiluminanceTrial,
+  endAdjustToEquiluminanceTrial,
+  resumeAdjustToEquiluminance,
+  saveAdjustToEquiluminanceBlock,
+  saveAdjustToEquiluminanceTrial,
+} from "./components/adjustToEquiluminanceTrial.js";
 import {
   isRsvpReadingAutomaticSpeechResponseMode,
   resolveRsvpReadingBlockResponseModes,
@@ -3375,6 +3392,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           removeProceedButton();
         }
       },
+      [ADJUST_TO_EQUILUMINANCE]: () => {
+        if (
+          psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
+          frameN > 2
+        ) {
+          continueRoutine = false;
+          removeProceedButton();
+        }
+      },
       vocoderPhrase: () => {
         if (
           psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
@@ -3511,7 +3537,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // conserved block number rather than assuming block 1.
       const firstBlock = blockOrder.current[0];
       // ! Set current targetKind for the block
-      targetKind.current = paramReader.read("targetKind", firstBlock)[0];
+      targetKind.current = targetKindOfBlock(paramReader, firstBlock);
 
       // ! Set current task for the block
       // TODO support multiple target tasks in one block
@@ -3693,6 +3719,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             }
           },
           adjust: () => {
+            add(initInstructionRoutineBegin(snapshot));
+            add(initInstructionRoutineEachFrame());
+            add(initInstructionRoutineEnd());
+          },
+          [ADJUST_TO_EQUILUMINANCE]: () => {
             add(initInstructionRoutineBegin(snapshot));
             add(initInstructionRoutineEachFrame());
             add(initInstructionRoutineEnd());
@@ -4028,6 +4059,19 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             seed: handlerSeed(`trials-b${status.block}`),
           });
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          // Each setting is a trial. No Quest, so the block's trials are
+          // listed, conditionTrials of each condition, and randomly
+          // interleaved.
+          trials = new data.TrialHandler({
+            psychoJS: psychoJS,
+            name: "trials",
+            nReps: 1,
+            trialList: getImageAdjustTrialList(trialsConditions, paramReader),
+            method: TrialHandler.Method.RANDOM,
+            seed: handlerSeed(`trials-b${status.block}`),
+          });
+        },
       });
 
       trialCounter.setText("");
@@ -4164,6 +4208,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     status.trialCompleted_thisBlock = 0;
     status.nthTrialCorrectThisBlockByCondition.clear();
     status.nthTrialCompletedThisBlockByCondition.clear();
+    // adjustToEquiluminance: each condition's equiluminant color. A block
+    // abandoned for recalibration has none; it runs again from the start.
+    if (
+      targetKind.current === ADJUST_TO_EQUILUMINANCE &&
+      !(
+        skipTrialOrBlock.restartBlock &&
+        skipTrialOrBlock.blockId === status.block
+      )
+    )
+      saveAdjustToEquiluminanceBlock(
+        status.block,
+        paramReader,
+        psychoJS.experiment,
+      );
     addBlockStaircaseSummariesToData(currentLoop, psychoJS, Screens[0]);
 
     // terminate loop
@@ -4652,7 +4710,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       ]);
 
       // PRESETS
-      targetKind.current = paramReader.read("targetKind", status.block)[0];
+      targetKind.current = targetKindOfBlock(paramReader, status.block);
       // TODO support more
       targetTask.current = readTargetTask(`${status.block}_1`);
       // TODO move to per-trial location when (if?) move to supporting fixation pos by condition rather than just per block
@@ -4800,6 +4858,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           });
         },
         adjust: () => {
+          totalTrialsThisBlock.current = getTotalTrialsThisBlock();
+        },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
           totalTrialsThisBlock.current = getTotalTrialsThisBlock();
         },
       });
@@ -5032,6 +5093,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             targetTask.current,
           );
           _instructionSetup(instr, status.block, true, 1.0);
+        },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          beginEquiluminanceBlock(status.block);
+          _instructionSetup(
+            // adjustToEquiluminanceInstruction(L) +
+            //   "\n\n" +
+            returnOrClickProceed(L, responseType.current),
+            status.block,
+            true,
+            1.0,
+          );
         },
         sound: () => {
           const instr =
@@ -5312,7 +5384,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         await keypad.handler.update([], "sans-serif", undefined, true);
       }
 
-      if (targetKind.current !== "image") {
+      if (
+        targetKind.current !== "image" &&
+        targetKind.current !== ADJUST_TO_EQUILUMINANCE
+      ) {
         addBeepButton(L, correctSynth);
       }
 
@@ -5933,6 +6008,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           }
           letterSetResponseType();
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          status.condition = snapshot.getCurrentTrial();
+          status.block_condition = trials.thisTrial.block_condition;
+          letterSetResponseType();
+        },
         sound: () => {
           adoptStaircaseCondition();
         },
@@ -6291,6 +6371,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           // skip/next-trial cleanup passes.
           if (targetTask.current === "adjust")
             trialComponents.push(imageAdjustInstructions);
+        },
+
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          _instructionSetup(
+            adjustToEquiluminanceInstruction(rc.language.value),
+            status.block_condition,
+            false,
+            0.25,
+          );
+          // Nothing is scored in this kind of trial: it has no QUEST level
+          // and no right answer.
+          level = undefined;
+          key_resp.corr = undefined;
+          correctAns.current = [];
+          updateTargetSpecs(adjustToEquiluminanceSpecs(paramReader, BC));
         },
 
         reading: () => {
@@ -7560,6 +7655,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             continueRoutine = false;
           }
         },
+        // The adjustment begins at once; there is no step to request it.
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          continueRoutine = false;
+        },
         reading: () => {
           continueRoutine = false;
         },
@@ -7937,8 +8036,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       );
       // For targetTask=adjust, keep the distance nudger active during the
       // trial so the participant maintains correct viewing distance while
-      // adjusting the image.
-      if (targetTask.current !== "adjust") {
+      // adjusting the image. Likewise while adjusting to equiluminance.
+      if (
+        targetTask.current !== "adjust" &&
+        targetTask.current !== ADJUST_TO_EQUILUMINANCE
+      ) {
         rc.pauseNudger();
       }
       if (toShowCursor()) {
@@ -8466,6 +8568,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // set up in trialInstructionRoutineBegin) and persist through the trial;
       // the DOM instructions overlay is always hidden here.
       instructions.setAutoDraw(false);
+      // adjustToEquiluminance: the patch and the slider appear now, and the
+      // instructions stay up while the participant adjusts.
+      if (targetKind.current === ADJUST_TO_EQUILUMINANCE) {
+        beginAdjustToEquiluminanceTrial(paramReader, status.block_condition);
+        instructions.setAutoDraw(true);
+      }
 
       // // ! set background color
       // psychoJS.window.color = new util.Color(
@@ -8643,6 +8751,35 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             )
           )
             void closeActiveRsvpSpeechTrial();
+        }
+        return Scheduler.Event.NEXT;
+      }
+
+      // adjustToEquiluminance is the whole trial: the patch flickers until
+      // the participant presses Space.
+      if (targetKind.current === ADJUST_TO_EQUILUMINANCE) {
+        if (psychoJS.experiment.experimentEnded) {
+          return quitPsychoJS(
+            "",
+            false,
+            paramReader,
+            undefined,
+            undefined,
+            "escapeKey",
+          );
+        }
+        // Escape leaves full screen, which the pause overlay handles.
+        psychoJS.eventManager.getKeys({ keyList: ["escape"] });
+        positionInstructionStims();
+        if (stats.on) stats.current.end();
+        if (!adjustToEquiluminanceEachFrame())
+          return Scheduler.Event.FLIP_REPEAT;
+        // The keys of this trial are not for whatever comes next.
+        psychoJS.eventManager.clearKeys();
+        // Like any response, Space counts only in full screen.
+        if (await requireFullscreenForTrialInitiation(rc)) {
+          resumeAdjustToEquiluminance();
+          return Scheduler.Event.FLIP_REPEAT;
         }
         return Scheduler.Event.NEXT;
       }
@@ -10191,6 +10328,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     return async function () {
       setCurrentFn("trialRoutineEnd");
       endSoundBackground();
+      // adjustToEquiluminance: take down the patch, the slider and the
+      // instructions, however the trial ended.
+      endAdjustToEquiluminanceTrial();
+      if (targetKind.current === ADJUST_TO_EQUILUMINANCE)
+        instructions.setAutoDraw(false);
       // Memory telemetry for EVERY targetKind: heap-column validity plus the
       // renderer's texture cache (invisible to the heap columns). Sampled at
       // trial end so non-letter kinds (reading, rsvp, image, movie, vernier)
@@ -10950,6 +11092,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               );
             }
           },
+          [ADJUST_TO_EQUILUMINANCE]: () => {
+            // An adjustment is neither right nor wrong, so practicing until
+            // correct (thresholdPracticeUntilCorrectBool) does not apply.
+            status.retryThisTrialBool = false;
+            saveAdjustToEquiluminanceTrial(psychoJS.experiment);
+            // How long the participant took to adjust.
+            psychoJS.experiment.addData(
+              "trialRoutineDurationFromBeginSec",
+              trialClock.getTime(),
+            );
+          },
         });
 
         psychoJS.experiment.addData(
@@ -11207,6 +11360,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         // Update sampling rate for cursor tracking, as it can vary by condition
         updateTrackCursorHz(paramReader);
         setFontGlobalState(status.block_condition, paramReader);
+        // fontColorRGBA can be the name of a color (colorVariables.ts).
+        // Report the color it stands for in this trial. A name with no
+        // color yet has nothing to show, so the trial is skipped.
+        const fontColor = fontColorOf(paramReader, status.block_condition);
+        if (fontColor.byName && fontColor.colorRGBA === undefined) {
+          warning(
+            `fontColorRGBA: skipped the trial because no color has been saved under the name "${fontColor.name}".`,
+          );
+          skipTrial();
+        } else if (fontColor.byName) {
+          psychoJS.experiment.addData(
+            "actualFontColorRGBA",
+            fontColor.colorRGBA,
+          );
+        }
         psychoJS.fontRenderMaxPx = paramReader.read(
           "fontRenderMaxPx",
           status.block_condition,

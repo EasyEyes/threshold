@@ -158,6 +158,12 @@ markDotColorRGBA,,"0,0,0,1.2"`,
       expectName: /ColorRGBA component out of range/i,
     },
     {
+      label: "fontColorNames",
+      csv: `${BASE}
+fontColorRGBA,,Red`,
+      expectName: /Color name has no color/i,
+    },
+    {
       label: "responsePossible",
       csv: `${BASE}
 responseClickedBool,,FALSE

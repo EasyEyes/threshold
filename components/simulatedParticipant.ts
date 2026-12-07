@@ -1028,9 +1028,13 @@ export function act(
     }
     case "response":
       // Adjust trials: arrow keys adjust, SPACE finishes (see
-      // prepareImageAdjust's keydown handler). Do a couple of adjustments
+      // prepareImageAdjust's keydown handler, and onKeyDown in
+      // adjustToEquiluminanceTrial.js). Do a couple of adjustments
       // so there is a pending adjustment on record, then finish.
-      if (state.targetTask === "adjust") {
+      if (
+        state.targetTask === "adjust" ||
+        state.targetTask === "adjustToEquiluminance"
+      ) {
         dispatchKey("ArrowRight");
         dispatchKey("ArrowRight");
         dispatchKey(" ");

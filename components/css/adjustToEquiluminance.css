@@ -1,0 +1,67 @@
+/*
+ * The slider of an adjustToEquiluminance trial
+ * (components/adjustToEquiluminanceTrial.js).
+ *
+ * It is all gray, so it adds no color to the screen. Each part is a light
+ * gray outlined in dark gray, so it shows on a screen of any color. The
+ * track looks the same on both sides of the thumb, so the only cue to the
+ * setting is where the thumb is.
+ */
+#adjust-to-equiluminance-slider {
+  position: fixed;
+  left: 50%;
+  bottom: 12%;
+  transform: translateX(-50%);
+  width: min(60vw, 640px);
+  /* Above the canvas and the instructions, below any dialog. */
+  z-index: 11;
+}
+
+#adjust-to-equiluminance-slider input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+#adjust-to-equiluminance-slider input::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: 8px;
+  border-radius: 4px;
+  background: #a0a0a0;
+  border: 1px solid #404040;
+}
+
+#adjust-to-equiluminance-slider input::-moz-range-track {
+  box-sizing: border-box;
+  height: 8px;
+  border-radius: 4px;
+  background: #a0a0a0;
+  border: 1px solid #404040;
+}
+
+#adjust-to-equiluminance-slider input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  /* Center the thumb on the track. */
+  margin-top: -9px;
+  border-radius: 50%;
+  background: #d0d0d0;
+  border: 1px solid #404040;
+}
+
+#adjust-to-equiluminance-slider input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #d0d0d0;
+  border: 1px solid #404040;
+}

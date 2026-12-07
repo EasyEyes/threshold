@@ -57,6 +57,10 @@ beforeEach(() => {
 });
 
 import { setFontGlobalState } from "../components/fonts";
+import {
+  resetColorVariablesForTests,
+  saveColor,
+} from "../components/colorVariables";
 
 /** Build a fake paramReader whose read() returns `overrides[name]`, else "". */
 const makeReader = (overrides: Record<string, unknown> = {}) => ({
@@ -113,5 +117,27 @@ describe("setFontGlobalState — fontTextRendering", () => {
         }
       ).document.documentElement.style.textRendering,
     ).toBe("optimizeLegibility");
+  });
+});
+
+describe("setFontGlobalState — fontColorRGBA", () => {
+  beforeEach(() => resetColorVariablesForTests());
+
+  it("reads the numbers of a color into font.colorRGBA", () => {
+    const reader = makeReader({ fontColorRGBA: "0.33, 0.6, 0.2, 1" });
+    setFontGlobalState("1_1", reader);
+    expect(reader.read).toHaveBeenCalledWith("fontColorRGBA", "1_1");
+    expect(mockFont.colorRGBA).toBe("0.33, 0.6, 0.2, 1");
+  });
+
+  it("turns the name of a color into the color saved under it", () => {
+    saveColor("RedEq", "0.3, 0.55, 0.18, 1");
+    setFontGlobalState("1_1", makeReader({ fontColorRGBA: "RedEq" }));
+    expect(mockFont.colorRGBA).toBe("0.3, 0.55, 0.18, 1");
+  });
+
+  it("is black for a name that has no color yet (the trial is not shown)", () => {
+    setFontGlobalState("1_1", makeReader({ fontColorRGBA: "RedEq" }));
+    expect(mockFont.colorRGBA).toBe("0, 0, 0, 1");
   });
 });
