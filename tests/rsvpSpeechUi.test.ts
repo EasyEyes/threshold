@@ -51,3 +51,15 @@ it("centers only the existing response instructions and restores their normal la
   hideRsvpSpeechTrialUi();
   expect(document.querySelector(".rsvp-speech-response-copy")).toBeNull();
 });
+
+it("mounts the microphone indicator without touching the existing fixation instructions", () => {
+  document.body.innerHTML =
+    '<div id="ee-html-text-layer"><div data-name="instructions" style="left: 6px; top: 6px">Click the center of the cross.</div></div>';
+  const instructions = document.querySelector('[data-name="instructions"]')!;
+  const original = instructions.outerHTML;
+  mountRsvpSpeechTrialUi();
+  expect(document.querySelector(".rsvp-speech-trial-mic")).not.toBeNull();
+  expect(instructions.outerHTML).toBe(original);
+  hideRsvpSpeechTrialUi();
+  expect(instructions.outerHTML).toBe(original);
+});

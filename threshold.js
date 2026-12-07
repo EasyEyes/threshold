@@ -568,6 +568,7 @@ import {
   readRsvpSpeechFinishSettings,
 } from "./components/rsvpSpeech/rsvpSpeechRuntime.ts";
 import { getActiveRsvpSpeechDiagnosticTrial } from "./components/rsvpSpeech/rsvpSpeechDiagnostics.ts";
+import { readRsvpSpeechPhrase } from "./components/rsvpSpeech/rsvpSpeechPhrases.ts";
 import {
   hideRsvpSpeechTrialUi,
   mountRsvpSpeechTrialUi,
@@ -5077,6 +5078,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         !simulateActive &&
         !rsvpSpeechPreflight.completed &&
         isAutomaticSpeechResponseEnabledForBlock(paramReader, status.block);
+      let rsvpSpeechIntro;
 
       // Block #1 prepends the initial sound-check instructions. snapshot.block is
       // 1-based (getBlocksTrialList), so block #1 is `=== 1`.
@@ -5198,6 +5200,23 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           if (automaticSpeechModes.length > 0 && !automaticSpeechOnly) {
             rsvpReadingBlockInstructs +=
               "\n" + instructionsText.rsvpReadingAutomaticSpeechResponse(L);
+          }
+          if (automaticSpeechOnly && !simulateActive) {
+            const count = readi18nPhrases(
+              "T_thresholdRsvpReadingBeginBlock",
+              L,
+            ).split(/\r?\n/, 1)[0];
+            rsvpSpeechIntro = {
+              title:
+                readRsvpSpeechPhrase("T_rsvpSpeechReadingTitle", L) ||
+                (/^en(?:-|$)/i.test(L) ? "Read the words aloud" : ""),
+              count: /\[\[(xxx|n11)\]\]/i.test(count)
+                ? plainTextOfInstruction(
+                    replacePlaceholders(count, totalTrials),
+                  )
+                : "",
+              text: instructionsText.rsvpReadingAutomaticSpeechResponse(L),
+            };
           }
           _instructionSetup(rsvpReadingBlockInstructs, status.block, true, 1.0);
           rsvpReadingWordsForThisBlock.current = getThisBlockRSVPReadingWords(
@@ -5376,12 +5395,18 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
       });
 
+      const useRsvpSpeechIntro =
+        rsvpSpeechIntro !== undefined &&
+        !getCustomInstructionText("block", paramReader, status.block) &&
+        !paramReader.read("showViewingDistanceBool", status.block)[0] &&
+        (shouldRunRsvpSpeechPreflight || canClick(responseType.current));
       clickedContinue.current = false;
       if (
         !document.getElementById("threshold-proceed-button") &&
         canClick(responseType.current) &&
         targetKind.current !== "reading" &&
-        !shouldRunRsvpSpeechPreflight
+        !shouldRunRsvpSpeechPreflight &&
+        !useRsvpSpeechIntro
       )
         addProceedButton(rc.language.value, paramReader);
 
@@ -5444,10 +5469,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           1.0,
         );
 
-      if (shouldRunRsvpSpeechPreflight) {
+      if (shouldRunRsvpSpeechPreflight || useRsvpSpeechIntro) {
         mountRsvpSpeechPreflight({
           block: status.block,
           language: L,
+          needsCheck: shouldRunRsvpSpeechPreflight,
+          intro: useRsvpSpeechIntro
+            ? {
+                ...rsvpSpeechIntro,
+                counter: showCounterBool ? trialCounterStr : undefined,
+              }
+            : undefined,
           onPassed: () => {
             clickedContinue.current = true;
           },
@@ -7358,7 +7390,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         doubleCheckSizeToSpacing(target, flanker1, stimulusParameters);
       if (rsvpSpeechPreparationPromise) {
         const closePreparation = !showedFirstSpeechPreparation
-          ? showRsvpSpeechPreparation(rc.language.value)
+          ? showRsvpSpeechPreparation(
+              rc.language.value,
+              showCounterBool ? trialCounterStr : undefined,
+            )
           : undefined;
         showedFirstSpeechPreparation = true;
         try {

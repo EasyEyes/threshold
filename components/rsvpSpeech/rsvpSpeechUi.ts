@@ -56,8 +56,11 @@ const createTrialUi = () => {
 
   const mic = document.createElement("span");
   mic.className = "rsvp-speech-trial-mic";
+  const icon = document.createElement("span");
+  icon.className = "rsvp-speech-mic-icon";
+  icon.append(createSpeechMicIcon());
   const meter = createSpeechLevelMeter(4);
-  mic.append(createSpeechMicIcon(), meter.element);
+  mic.append(icon, meter.element);
 
   const wait = document.createElement("span");
   wait.className = "rsvp-speech-trial-wait";
