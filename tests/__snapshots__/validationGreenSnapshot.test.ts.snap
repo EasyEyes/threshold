@@ -1967,6 +1967,31 @@ exports[`Part B: per-check trigger scenarios underscoreFormat — fires its chec
 ]
 `;
 
+exports[`Part B: per-check trigger scenarios uniqueHueScreenColor — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C, where the chroma would be <code class="alert-value">0.0</code>. Use a mid-gray <span class="alert-parameter">screenColorRGBA</span>, such as <code class="alert-value">0.5, 0.5, 0.5, 1</code>.",
+    "kind": "error",
+    "message": "A unique hue trial (<span class="alert-parameter">targetTask</span>=<code class="alert-value">adjustToUniqueRed</code>, <code class="alert-value">adjustToUniqueYellow</code>, <code class="alert-value">adjustToUniqueGreen</code>, and <code class="alert-value">adjustToUniqueBlue</code>) shows a disk that has the lightness of <span class="alert-parameter">screenColorRGBA</span>, with the chroma that the display can show for every hue of the slider at that lightness. Near black and near white that is hardly any: here it is less than <code class="alert-value">5</code>, too little for the hue to be adjusted.",
+    "name": "screenColorRGBA is too dark or too light for a unique hue",
+    "parameters": [
+      "screenColorRGBA",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "The erroneous value is:  <code class="alert-value">adjustToUniqueRed</code> [column C]. ",
+    "kind": "error",
+    "message": "All values for the parameter <span class="alert-parameter">targetTask</span> must be <code class="alert-value">categorical</code>. Valid categories are: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">adjust</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">questionAnswer</code>.",
+    "name": "Parameter contains values of the wrong type",
+    "parameters": [
+      "targetTask",
+    ],
+  },
+]
+`;
+
 exports[`Part B: per-check trigger scenarios vernierThreshold: offset without vernier — fires its check, output unchanged 1`] = `
 [
   {

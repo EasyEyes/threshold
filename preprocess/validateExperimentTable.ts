@@ -39,6 +39,15 @@ import {
   EQUILUMINANCE_SUFFIX,
   isAdjustToEquiluminanceTask,
 } from "../components/adjustToEquiluminance";
+import {
+  ADJUST_TO_UNIQUE_HUE,
+  MIN_CHROMA,
+  UNIQUE_HUES,
+  hueArcIsUsable,
+  hueArcOf,
+  uniqueHueOfTask,
+} from "../components/adjustToUniqueHue";
+import { adjustmentKindOfTask } from "../components/adjustmentKinds";
 import { FONT_COLOR_NAME, isColorName } from "../components/colorVariables";
 import {
   hasLigatureContradiction,
@@ -1313,9 +1322,10 @@ const shufflingCanReverse = (
 /**
  * fontColorRGBA is four numbers, or the name of a color (see
  * components/colorVariables.ts). A color gets its name from fontColorName,
- * or from an adjustment, which saves the color it produces under the name
- * of the color it adjusted plus a suffix, when its block ends. Every name
- * must have a color by the time it is used, however the blocks are shuffled.
+ * or from an adjustment, which saves the color it produces when its block
+ * ends: under the name of the color it adjusted plus a suffix, or, for a
+ * unique hue, under the name of the hue. Every name must have a color by
+ * the time it is used, however the blocks are shuffled.
  */
 const checkFontColorNames = (t: ExperimentTable): Alert[] => {
   const colors = t.effectiveValues("fontColorRGBA");
@@ -1364,6 +1374,9 @@ const checkFontColorNames = (t: ExperimentTable): Alert[] => {
         block: blocks[i],
         column: i,
       });
+    // A unique hue is saved under the name of the hue, e.g. UniqueRed.
+    const hue = uniqueHueOfTask(tasks[i]);
+    if (hue) saved.push({ name: hue.colorName, block: blocks[i], column: i });
   }
 
   if (notColors.length)
@@ -1523,6 +1536,8 @@ const checkFontColorNames = (t: ExperimentTable): Alert[] => {
       ...given.keys(),
       ...savedNames,
     ]);
+    // The name of a unique hue, which only its own task saves.
+    const hue = UNIQUE_HUES.find((uniqueHue) => uniqueHue.colorName === name);
     errors.push(
       makeAlert({
         name: "Color name has no color",
@@ -1536,6 +1551,10 @@ const checkFontColorNames = (t: ExperimentTable): Alert[] => {
               )} ${alertValue(
                 Math.min(...savers.map((s) => s.block)),
               )} ends, so only later blocks can use it.`
+            : hue
+            ? `The color ${alertValue(name)} is saved by ${alertParameter(
+                "targetTask",
+              )}=${alertValue(hue.task)}, and no condition has that task.`
             : `A color gets a name from ${alertParameter(
                 FONT_COLOR_NAME,
               )}, or when the participant adjusts a named color: ${alertParameter(
@@ -1555,6 +1574,49 @@ const checkFontColorNames = (t: ExperimentTable): Alert[] => {
     );
   }
   return errors;
+};
+
+/**
+ * A unique hue trial (components/adjustToUniqueHue.ts) shows a disk that
+ * has the lightness of the screen, with the chroma that the display can
+ * show for every hue of its slider at that lightness. Near black and near
+ * white that is hardly any chroma, and then the hue cannot be adjusted.
+ */
+const checkUniqueHueScreenColor = (t: ExperimentTable): Alert[] => {
+  const tasks = t.effectiveValues("targetTask");
+  const screenColors = t.effectiveValues("screenColorRGBA");
+  const columns: number[] = [];
+  const chromas: string[] = [];
+  for (let i = 0; i < t.conditionCount; i++) {
+    // Whether the screen color is a color is for checkColorRGBAValues to say.
+    const arc = hueArcOf(tasks[i], screenColors[i]);
+    if (!arc || hueArcIsUsable(arc)) continue;
+    columns.push(i);
+    chromas.push(alertValue(arc.chroma.toFixed(1)));
+  }
+  if (!columns.length) return [];
+  return [
+    makeAlert({
+      name: "screenColorRGBA is too dark or too light for a unique hue",
+      message: `A unique hue trial (${alertParameter(
+        "targetTask",
+      )}=${verballyEnumerate(
+        UNIQUE_HUES.map((hue) => alertValue(hue.task)),
+      )}) shows a disk that has the lightness of ${alertParameter(
+        "screenColorRGBA",
+      )}, with the chroma that the display can show for every hue of the slider at that lightness. Near black and near white that is hardly any: here it is less than ${alertValue(
+        MIN_CHROMA,
+      )}, too little for the hue to be adjusted.`,
+      hint: `${columnsHint(
+        columns,
+      )}, where the chroma would be ${verballyEnumerate(
+        chromas,
+      )}. Use a mid-gray ${alertParameter(
+        "screenColorRGBA",
+      )}, such as ${alertValue("0.5, 0.5, 0.5, 1")}.`,
+      parameters: ["screenColorRGBA"],
+    }),
+  ];
 };
 
 const checkResponsePossible = (t: ExperimentTable): Alert[] => {
@@ -1642,38 +1704,66 @@ const checkBlockUniqueValuesConsistent = (t: ExperimentTable): Alert[] => {
     }
   }
   // targetTask may differ within a block (a sound block can both identify
-  // and detect), with one exception. adjustToEquiluminance is a kind of
-  // trial of its own, and a block is all one kind of trial.
+  // and detect), with one exception. A task that is a kind of trial of its
+  // own (components/adjustmentKinds.ts) needs a block of that kind alone,
+  // because a block is all one kind of trial. The four unique hue tasks are
+  // one kind, so they may share a block.
   const tasks = t.effectiveValues("targetTask");
-  const equiluminanceBlocks = new Set(
-    blocks.filter((_, i) =>
-      getCategoriesFromString(tasks[i]).includes(ADJUST_TO_EQUILUMINANCE),
-    ),
-  );
-  const otherTask = blocks.flatMap((block, i) =>
-    equiluminanceBlocks.has(block) && !isAdjustToEquiluminanceTask(tasks[i])
-      ? [i]
-      : [],
-  );
-  if (otherTask.length)
+  const uniqueHueTasks = UNIQUE_HUES.map((hue) => hue.task);
+  const targetTaskIs = `${alertParameter("targetTask")}=`;
+  const aBlockIsOneKind = `and a ${alertParameter(
+    "block",
+  )} is all one kind of trial.`;
+  for (const { kind, tasksOfKind, name, message, setTo } of [
+    {
+      kind: ADJUST_TO_EQUILUMINANCE,
+      tasksOfKind: [ADJUST_TO_EQUILUMINANCE],
+      name: "adjustToEquiluminance shares a block with another task",
+      message: `${targetTaskIs}${alertValue(
+        ADJUST_TO_EQUILUMINANCE,
+      )} is a kind of trial of its own, ${aBlockIsOneKind} Every condition of its ${alertParameter(
+        "block",
+      )} must have that task, and no other.`,
+      setTo: alertValue(ADJUST_TO_EQUILUMINANCE),
+    },
+    {
+      kind: ADJUST_TO_UNIQUE_HUE,
+      tasksOfKind: uniqueHueTasks,
+      name: "A unique hue task shares a block with another task",
+      message: `The unique hue tasks (${targetTaskIs}${verballyEnumerate(
+        uniqueHueTasks.map(alertValue),
+      )}) are a kind of trial of their own, ${aBlockIsOneKind} Every condition of their ${alertParameter(
+        "block",
+      )} must have one of those tasks, and no other.`,
+      setTo: "one of those tasks",
+    },
+  ]) {
+    const blocksOfKind = new Set(
+      blocks.filter((_, i) =>
+        getCategoriesFromString(tasks[i]).some((task) =>
+          tasksOfKind.includes(task),
+        ),
+      ),
+    );
+    const otherTask = blocks.flatMap((block, i) =>
+      blocksOfKind.has(block) && adjustmentKindOfTask(tasks[i]) !== kind
+        ? [i]
+        : [],
+    );
+    if (!otherTask.length) continue;
     e.push(
       makeAlert({
-        name: "adjustToEquiluminance shares a block with another task",
-        message: `${alertParameter("targetTask")}=${alertValue(
-          ADJUST_TO_EQUILUMINANCE,
-        )} is a kind of trial of its own, and a ${alertParameter(
-          "block",
-        )} is all one kind of trial. Every condition of its ${alertParameter(
-          "block",
-        )} must have that task, and no other.`,
+        name,
+        message,
         hint: `${columnsHint(otherTask)}. Set ${alertParameter(
           "targetTask",
-        )} to ${alertValue(ADJUST_TO_EQUILUMINANCE)} there, or move ${
+        )} to ${setTo} there, or move ${
           otherTask.length > 1 ? "those conditions" : "that condition"
         } to another ${alertParameter("block")}.`,
         parameters: ["targetTask"],
       }),
     );
+  }
   return e;
 };
 
@@ -2036,8 +2126,9 @@ const checkTargetKindPresent = (t: ExperimentTable): Alert[] => {
   const off: number[] = [];
   for (let i = 0; i < t.conditionCount; i++) {
     if (tk[i] !== "") continue;
-    // An adjustToEquiluminance condition brings its own stimulus.
-    if (isAdjustToEquiluminanceTask(tt[i])) continue;
+    // A task that is a kind of trial of its own (adjustToEquiluminance, a
+    // unique hue) brings its own stimulus.
+    if (adjustmentKindOfTask(tt[i])) continue;
     // Empty targetKind is otherwise legal only for questionAndAnswer
     // conditions, which need no stimulus kind. (Q&A-only conditions have
     // empty targetTask.)
@@ -3209,6 +3300,7 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkParameterTypes,
   checkColorRGBAValues,
   checkFontColorNames,
+  checkUniqueHueScreenColor,
   checkResponsePossible,
   checkBlockUniqueValuesConsistent,
   checkShuffleGroupsContiguous,

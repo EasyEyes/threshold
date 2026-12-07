@@ -1,4 +1,4 @@
-import { isAdjustToEquiluminanceCondition } from "./adjustToEquiluminance.ts";
+import { isAdjustmentCondition } from "./adjustmentKinds.ts";
 import { rc, status, viewingDistanceCm } from "./global.js";
 import { replacePlaceholders } from "./multiLang.js";
 import { Screens } from "./multiple-displays/globals.ts";
@@ -174,11 +174,12 @@ export const incrementTrialsAttempted = (BC) => {
 export const incrementTrialsCompleted = (BC, paramReader) => {
   const prev = status.nthTrialByCondition.get(BC);
   status.nthTrialByCondition.set(BC, prev + 1);
-  // These targetKinds count their own trials. An equiluminance adjustment
-  // does not, whatever its targetKind cell says.
+  // These targetKinds count their own trials. An adjustment that is a kind
+  // of trial of its own (adjustmentKinds.ts) does not, whatever its
+  // targetKind cell says.
   // TODO can this !rsvp&!repeated clause be removed?
   if (
-    isAdjustToEquiluminanceCondition(paramReader, BC) ||
+    isAdjustmentCondition(paramReader, BC) ||
     !["rsvpReading", "repeatedLetters", "image"].includes(
       paramReader.read("targetKind", BC),
     )

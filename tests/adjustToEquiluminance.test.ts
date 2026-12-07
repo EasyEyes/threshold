@@ -24,7 +24,6 @@ import {
   frameRateHzOfIntervals,
   framesPerColorOf,
   geometricMean,
-  isAdjustToEquiluminanceCondition,
   isAdjustToEquiluminanceTask,
   maxScaleOfColorRGBA,
   readFlickerHz,
@@ -33,7 +32,6 @@ import {
   scaledColorRGBA,
   showsTestColor,
   summarizeEquiluminanceBlock,
-  targetKindOfBlock,
 } from "../components/adjustToEquiluminance";
 import {
   fontColorOf,
@@ -63,19 +61,6 @@ const readerOf = (cells: Record<string, unknown>) => ({
   read: (name: string, _blockOrCondition: string | number) => {
     if (!(name in cells)) throw new Error(`unexpected read of ${name}`);
     return cells[name];
-  },
-});
-
-/**
- * A reader over a block's conditions. Like the real one, a block number
- * reads every condition's value, and "1_2" reads the second condition's.
- */
-const blockReaderOf = (conditions: Record<string, unknown>[]) => ({
-  read: (name: string, key: string | number) => {
-    if (typeof key === "number") return conditions.map((c) => c[name]);
-    const condition = conditions[Number(key.split("_")[1]) - 1];
-    if (!(name in condition)) throw new Error(`unexpected read of ${name}`);
-    return condition[name];
   },
 });
 
@@ -112,73 +97,6 @@ describe("isAdjustToEquiluminanceTask", () => {
   test("nor does a cell that also names another task", () => {
     expect(isAdjustToEquiluminanceTask("adjustToEquiluminance,identify")).toBe(
       false,
-    );
-  });
-});
-
-describe("isAdjustToEquiluminanceCondition", () => {
-  test("is the condition's targetTask", () => {
-    expect(
-      isAdjustToEquiluminanceCondition(
-        readerOf({ targetTask: "adjustToEquiluminance" }),
-        BC,
-      ),
-    ).toBe(true);
-    for (const other of ["adjust", "identify", ""])
-      expect(
-        isAdjustToEquiluminanceCondition(readerOf({ targetTask: other }), BC),
-      ).toBe(false);
-  });
-
-  test("reads no other parameter, so it is safe with any glossary", () => {
-    useGlossary(GLOSSARY_WITHOUT);
-    // Reading a parameter that the glossary lacks throws; readerOf throws on
-    // a read of anything but targetTask, which every glossary has.
-    expect(
-      isAdjustToEquiluminanceCondition(readerOf({ targetTask: "adjust" }), BC),
-    ).toBe(false);
-  });
-});
-
-describe("targetKindOfBlock", () => {
-  const equiluminance = { targetTask: "adjustToEquiluminance", targetKind: "" };
-  const letter = { targetTask: "identify", targetKind: "letter" };
-
-  test("an equiluminance block is its own kind", () => {
-    expect(
-      targetKindOfBlock(blockReaderOf([equiluminance, equiluminance]), 1),
-    ).toBe(ADJUST_TO_EQUILUMINANCE);
-  });
-
-  test("whatever its targetKind cells say", () => {
-    expect(
-      targetKindOfBlock(
-        blockReaderOf([{ ...equiluminance, targetKind: "image" }]),
-        3,
-      ),
-    ).toBe(ADJUST_TO_EQUILUMINANCE);
-  });
-
-  test("any other block is the targetKind of its first condition", () => {
-    expect(targetKindOfBlock(blockReaderOf([letter, letter]), 1)).toBe(
-      "letter",
-    );
-    expect(
-      targetKindOfBlock(
-        blockReaderOf([
-          { ...letter, targetKind: "image", targetTask: "adjust" },
-        ]),
-        2,
-      ),
-    ).toBe("image");
-  });
-
-  test("like the block's task, the kind is decided by the first condition", () => {
-    expect(targetKindOfBlock(blockReaderOf([letter, equiluminance]), 1)).toBe(
-      "letter",
-    );
-    expect(targetKindOfBlock(blockReaderOf([equiluminance, letter]), 1)).toBe(
-      ADJUST_TO_EQUILUMINANCE,
     );
   });
 });

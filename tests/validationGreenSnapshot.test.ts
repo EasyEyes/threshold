@@ -164,6 +164,13 @@ fontColorRGBA,,Red`,
       expectName: /Color name has no color/i,
     },
     {
+      label: "uniqueHueScreenColor",
+      csv: `${BASE}
+screenColorRGBA,,"1, 1, 1, 1"
+targetTask,,adjustToUniqueRed`,
+      expectName: /too dark or too light for a unique hue/i,
+    },
+    {
       label: "responsePossible",
       csv: `${BASE}
 responseClickedBool,,FALSE

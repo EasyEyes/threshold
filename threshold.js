@@ -453,6 +453,7 @@ import {
 } from "./components/lifetime.js";
 import { registerVisibilityBreadcrumb } from "./components/visibilityBreadcrumb";
 import { hideStaleCalibrationUi } from "./components/rcUiHygiene";
+import { setNudgerColors } from "./components/nudgerColors.ts";
 import { startPartialSaveScheduler } from "./components/partialSaveScheduler.ts";
 import { registerCameraAttemptSavePreparation } from "./components/cameraAttemptTelemetry.ts";
 import { registerDistanceCalibrationAttemptSavePreparation } from "./components/distanceCalibrationAttemptTelemetry.ts";
@@ -546,21 +547,13 @@ import {
   readFontTransparency,
 } from "./components/fontTransparency.ts";
 import { fontColorOf } from "./components/colorVariables.ts";
+import { ADJUST_TO_EQUILUMINANCE } from "./components/adjustToEquiluminance.ts";
+import { ADJUST_TO_UNIQUE_HUE } from "./components/adjustToUniqueHue.ts";
+import { targetKindOfBlock } from "./components/adjustmentKinds.ts";
 import {
-  ADJUST_TO_EQUILUMINANCE,
-  beginEquiluminanceBlock,
-  targetKindOfBlock,
-} from "./components/adjustToEquiluminance.ts";
-import {
-  adjustToEquiluminanceEachFrame,
-  adjustToEquiluminanceInstruction,
-  adjustToEquiluminanceSpecs,
-  beginAdjustToEquiluminanceTrial,
-  endAdjustToEquiluminanceTrial,
-  resumeAdjustToEquiluminance,
-  saveAdjustToEquiluminanceBlock,
-  saveAdjustToEquiluminanceTrial,
-} from "./components/adjustToEquiluminanceTrial.js";
+  adjustmentOfKind,
+  endAdjustmentTrial,
+} from "./components/adjustmentTasks.js";
 import {
   isRsvpReadingAutomaticSpeechResponseMode,
   resolveRsvpReadingBlockResponseModes,
@@ -3392,6 +3385,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           removeProceedButton();
         }
       },
+      // The kinds of adjustment (components/adjustmentTasks.js) all run the
+      // same way, here and below.
       [ADJUST_TO_EQUILUMINANCE]: () => {
         if (
           psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
@@ -3401,6 +3396,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           removeProceedButton();
         }
       },
+      [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       vocoderPhrase: () => {
         if (
           psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
@@ -3728,6 +3724,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             add(initInstructionRoutineEachFrame());
             add(initInstructionRoutineEnd());
           },
+          [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         });
 
         trialsLoopScheduler = new Scheduler(psychoJS);
@@ -4072,6 +4069,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             seed: handlerSeed(`trials-b${status.block}`),
           });
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       });
 
       trialCounter.setText("");
@@ -4208,16 +4206,16 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     status.trialCompleted_thisBlock = 0;
     status.nthTrialCorrectThisBlockByCondition.clear();
     status.nthTrialCompletedThisBlockByCondition.clear();
-    // adjustToEquiluminance: each condition's equiluminant color. A block
-    // abandoned for recalibration has none; it runs again from the start.
+    // A block of adjustments: each condition's result, e.g. its equiluminant
+    // color or its unique hue. A block abandoned for recalibration has none;
+    // it runs again from the start.
     if (
-      targetKind.current === ADJUST_TO_EQUILUMINANCE &&
       !(
         skipTrialOrBlock.restartBlock &&
         skipTrialOrBlock.blockId === status.block
       )
     )
-      saveAdjustToEquiluminanceBlock(
+      adjustmentOfKind(targetKind.current)?.saveBlock(
         status.block,
         paramReader,
         psychoJS.experiment,
@@ -4863,6 +4861,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         [ADJUST_TO_EQUILUMINANCE]: () => {
           totalTrialsThisBlock.current = getTotalTrialsThisBlock();
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       });
 
       // keep track of which components have finished
@@ -5057,6 +5056,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // Redundant since Window's color attribute gained an onChange that
       // sets _needUpdate (psychojs/src/core/Window.js);
       psychoJS.window._needUpdate = true;
+      // A block of adjustments or of questions leaves the nudger on. Until
+      // the first trial of this block, it has the colors of this block.
+      setNudgerColors(rc, paramReader, status.block);
 
       thresholdParameter = paramReader.read(
         "thresholdParameter",
@@ -5095,16 +5097,16 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           _instructionSetup(instr, status.block, true, 1.0);
         },
         [ADJUST_TO_EQUILUMINANCE]: () => {
-          beginEquiluminanceBlock(status.block);
+          adjustmentOfKind(targetKind.current).beginBlock(status.block);
+          // What to do is said during each trial, beside the patch.
           _instructionSetup(
-            // adjustToEquiluminanceInstruction(L) +
-            //   "\n\n" +
             returnOrClickProceed(L, responseType.current),
             status.block,
             true,
             1.0,
           );
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         sound: () => {
           const instr =
             targetTask.current == "identify"
@@ -5386,7 +5388,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
       if (
         targetKind.current !== "image" &&
-        targetKind.current !== ADJUST_TO_EQUILUMINANCE
+        !adjustmentOfKind(targetKind.current)
       ) {
         addBeepButton(L, correctSynth);
       }
@@ -5910,6 +5912,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
         updateNearestPointFromRc(0, rc);
 
+        // The nudger covers the screen: give it this condition's colors.
+        setNudgerColors(rc, paramReader, status.block_condition);
         rc.resumeDistance(paramReader.read("_showIrisesBool")[0] || false);
         rc.resumeNudger();
         // A pause/restore (Escape, laptop sleep) can leave RC's tracking
@@ -6013,6 +6017,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           status.block_condition = trials.thisTrial.block_condition;
           letterSetResponseType();
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         sound: () => {
           adoptStaircaseCondition();
         },
@@ -6374,8 +6379,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
 
         [ADJUST_TO_EQUILUMINANCE]: () => {
+          const adjustment = adjustmentOfKind(targetKind.current);
           _instructionSetup(
-            adjustToEquiluminanceInstruction(rc.language.value),
+            adjustment.instruction(paramReader, BC, rc.language.value),
             status.block_condition,
             false,
             0.25,
@@ -6385,8 +6391,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           level = undefined;
           key_resp.corr = undefined;
           correctAns.current = [];
-          updateTargetSpecs(adjustToEquiluminanceSpecs(paramReader, BC));
+          updateTargetSpecs(adjustment.specs(paramReader, BC));
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
 
         reading: () => {
           loggerText("READING TASK INSTRUCTIONS BEGIN");
@@ -7659,6 +7666,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         [ADJUST_TO_EQUILUMINANCE]: () => {
           continueRoutine = false;
         },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         reading: () => {
           continueRoutine = false;
         },
@@ -8036,10 +8044,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       );
       // For targetTask=adjust, keep the distance nudger active during the
       // trial so the participant maintains correct viewing distance while
-      // adjusting the image. Likewise while adjusting to equiluminance.
+      // adjusting the image. Likewise in a block of adjustments
+      // (components/adjustmentTasks.js).
       if (
         targetTask.current !== "adjust" &&
-        targetTask.current !== ADJUST_TO_EQUILUMINANCE
+        !adjustmentOfKind(targetKind.current)
       ) {
         rc.pauseNudger();
       }
@@ -8568,10 +8577,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // set up in trialInstructionRoutineBegin) and persist through the trial;
       // the DOM instructions overlay is always hidden here.
       instructions.setAutoDraw(false);
-      // adjustToEquiluminance: the patch and the slider appear now, and the
+      // An adjustment: the patch and the slider appear now, and the
       // instructions stay up while the participant adjusts.
-      if (targetKind.current === ADJUST_TO_EQUILUMINANCE) {
-        beginAdjustToEquiluminanceTrial(paramReader, status.block_condition);
+      const adjustment = adjustmentOfKind(targetKind.current);
+      if (adjustment) {
+        adjustment.beginTrial(paramReader, status.block_condition);
         instructions.setAutoDraw(true);
       }
 
@@ -8755,9 +8765,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         return Scheduler.Event.NEXT;
       }
 
-      // adjustToEquiluminance is the whole trial: the patch flickers until
-      // the participant presses Space.
-      if (targetKind.current === ADJUST_TO_EQUILUMINANCE) {
+      // An adjustment is the whole trial: the patch stays, or flickers,
+      // until the participant presses Space.
+      const adjustment = adjustmentOfKind(targetKind.current);
+      if (adjustment) {
         if (psychoJS.experiment.experimentEnded) {
           return quitPsychoJS(
             "",
@@ -8772,13 +8783,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         psychoJS.eventManager.getKeys({ keyList: ["escape"] });
         positionInstructionStims();
         if (stats.on) stats.current.end();
-        if (!adjustToEquiluminanceEachFrame())
-          return Scheduler.Event.FLIP_REPEAT;
+        if (!adjustment.eachFrame()) return Scheduler.Event.FLIP_REPEAT;
         // The keys of this trial are not for whatever comes next.
         psychoJS.eventManager.clearKeys();
         // Like any response, Space counts only in full screen.
         if (await requireFullscreenForTrialInitiation(rc)) {
-          resumeAdjustToEquiluminance();
+          adjustment.resume();
           return Scheduler.Event.FLIP_REPEAT;
         }
         return Scheduler.Event.NEXT;
@@ -10328,11 +10338,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     return async function () {
       setCurrentFn("trialRoutineEnd");
       endSoundBackground();
-      // adjustToEquiluminance: take down the patch, the slider and the
-      // instructions, however the trial ended.
-      endAdjustToEquiluminanceTrial();
-      if (targetKind.current === ADJUST_TO_EQUILUMINANCE)
-        instructions.setAutoDraw(false);
+      // An adjustment: take down the patch, the slider and the instructions,
+      // however the trial ended.
+      endAdjustmentTrial();
+      if (adjustmentOfKind(targetKind.current)) instructions.setAutoDraw(false);
       // Memory telemetry for EVERY targetKind: heap-column validity plus the
       // renderer's texture cache (invisible to the heap columns). Sampled at
       // trial end so non-letter kinds (reading, rsvp, image, movie, vernier)
@@ -10523,6 +10532,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           Screens[0].viewingDistanceCm = viewingDistanceCm.current;
           updateNearestPointFromRc(0, rc);
 
+          // The nudger covers the screen: give it this condition's colors.
+          setNudgerColors(rc, paramReader, status.block_condition);
           rc.resumeDistance(paramReader.read("_showIrisesBool")[0] || false);
           rc.resumeNudger();
           // Same pause/restore leak guard as the reading site above.
@@ -11096,13 +11107,14 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             // An adjustment is neither right nor wrong, so practicing until
             // correct (thresholdPracticeUntilCorrectBool) does not apply.
             status.retryThisTrialBool = false;
-            saveAdjustToEquiluminanceTrial(psychoJS.experiment);
+            adjustmentOfKind(targetKind.current).saveTrial(psychoJS.experiment);
             // How long the participant took to adjust.
             psychoJS.experiment.addData(
               "trialRoutineDurationFromBeginSec",
               trialClock.getTime(),
             );
           },
+          [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         });
 
         psychoJS.experiment.addData(

@@ -1,3 +1,4 @@
+import { adjustmentKindOfTask } from "./adjustmentKinds";
 import { safeExecuteFunc } from "./utils";
 
 type DispatchHandler = (() => unknown) | undefined;
@@ -18,7 +19,10 @@ const canonicalTaskName = (
     !(hasOwn(mappings, name) && typeof mappings[name] === "string")
   )
     return "questionAndAnswer";
-  return name;
+  // A task that is a kind of block of its own goes by the name of its kind,
+  // which several tasks can share: adjustToUniqueRed and adjustToUniqueBlue
+  // are both adjustToUniqueHue (see adjustmentKinds.ts).
+  return adjustmentKindOfTask(name) ?? name;
 };
 
 const executeMapping = (

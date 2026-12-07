@@ -11,7 +11,8 @@
  * possible, then presses Space.
  *
  * A condition is such a trial when its targetTask is adjustToEquiluminance.
- * conditionTrials is the number of settings.
+ * conditionTrials is the number of settings. A block of such conditions is
+ * a kind of block of its own (see adjustmentKinds.ts).
  *
  * THE TEST COLOR is the condition's font color (the numbers in
  * fontColorRGBA, or the color that it names) with its light multiplied by
@@ -80,24 +81,6 @@ const mean = (values: number[]): number =>
  */
 export const isAdjustToEquiluminanceTask = (targetTask: unknown): boolean =>
   targetTask === ADJUST_TO_EQUILUMINANCE;
-
-/** Is this condition an equiluminance adjustment? */
-export const isAdjustToEquiluminanceCondition = (
-  reader: Reader,
-  blockCondition: string,
-): boolean =>
-  isAdjustToEquiluminanceTask(reader.read("targetTask", blockCondition));
-
-/**
- * The kind of trial a block runs. A block is all one kind, which EasyEyes
- * takes from the block's first condition. If that condition is an
- * equiluminance adjustment, the block is that kind, whatever its targetKind
- * cells say. Any other block is its targetKind.
- */
-export const targetKindOfBlock = (reader: Reader, block: number): unknown =>
-  isAdjustToEquiluminanceCondition(reader, `${block}_1`)
-    ? ADJUST_TO_EQUILUMINANCE
-    : (reader.read("targetKind", block) as unknown[])[0];
 
 /** The desired flicker rate: full cycles (both colors) per second. */
 export const readFlickerHz = (

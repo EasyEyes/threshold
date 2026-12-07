@@ -3,14 +3,8 @@
  * adjustToEquiluminance trial. The method and the arithmetic are in
  * adjustToEquiluminance.ts.
  *
- * THE PATCH is a disk, targetSizeDeg in diameter (default 2 deg), centered
- * at the target eccentricity (default: at fixation, the screen center). It
- * is drawn as text — one full-block character █, in Arial, clipped to a
- * circle — because text is the one stimulus whose color goes through the
- * float color pipeline (psychojs ColorPipeline.js). The patch therefore
- * shows exactly the color that the same numbers give text in a later
- * condition. A single large glyph is solid; an array of small ones leaves
- * hairlines where the glyphs meet.
+ * THE PATCH is the disk of adjustmentStimulus.js, which also makes the
+ * slider.
  *
  * THE FLICKER alternates the patch with nothing. The screen behind the
  * patch already has the condition's screenColorRGBA, so hiding the patch
@@ -32,12 +26,8 @@
  * Space during it does not count: it is left over from the trial before.
  * Then the flicker runs until Space.
  */
-import "./css/adjustToEquiluminance.css";
-import * as visual from "../psychojs/src/visual/index.js";
-import * as util from "../psychojs/src/util/index.js";
 import { psychoJS } from "./globalPsychoJS.js";
-import { status, targetEccentricityDeg } from "./global.js";
-import { XYPxOfDeg } from "./multiple-displays/utils.ts";
+import { status } from "./global.js";
 import { random } from "./rng";
 import { showCursor } from "./utils.js";
 import { warning } from "./errorHandling.js";
@@ -47,6 +37,14 @@ import { fullscreenPauseIsActive } from "./fullscreenPause.js";
 import { onStudyTermination } from "./interaction/termination";
 import { readi18nPhrases } from "./readPhrases.js";
 import { fontColorOf } from "./colorVariables.ts";
+import {
+  colorOf,
+  makePatch,
+  makeSlider,
+  patchGeometryPx,
+  removePatch,
+  setPatchVisible,
+} from "./adjustmentStimulus.js";
 import {
   actualFlickerHz,
   frameRateHzOfIntervals,
@@ -58,12 +56,6 @@ import {
   showsTestColor,
   summarizeEquiluminanceBlock,
 } from "./adjustToEquiluminance.ts";
-
-const BLOCK_CHARACTER = "\u2588";
-const PATCH_FONT = "Arial, Helvetica, sans-serif";
-// How far the ink of Arial's block character reaches from the center of its
-// box, as a fraction of the font size. Used only if it cannot be measured.
-const ARIAL_BLOCK_REACH = 0.35;
 
 // How long the plain screen that begins a trial lasts.
 const PLAIN_SCREEN_MS = 250;
@@ -103,90 +95,6 @@ let trial = null;
 /** The result of a trial the participant completed, until it is saved. */
 let completed = null;
 
-const colorOf = ([r, g, b]) =>
-  new util.Color(`rgb(${r * 255},${g * 255},${b * 255})`);
-
-/**
- * How far the ink of the block character reaches from the center of its
- * box, in every direction, as a fraction of the font size. The text is
- * drawn on a canvas as wide as the character's advance and as tall as its
- * ink, so ink beyond the advance is cut off.
- */
-const blockReachPerFontSize = () => {
-  const referencePx = 200;
-  try {
-    const context = document.createElement("canvas").getContext("2d");
-    context.font = `${referencePx}px ${PATCH_FONT}`;
-    const m = context.measureText(BLOCK_CHARACTER);
-    const inkLeft = Math.max(0, -m.actualBoundingBoxLeft);
-    const inkRight = Math.min(m.width, m.actualBoundingBoxRight);
-    const reach =
-      Math.min(
-        m.width / 2 - inkLeft,
-        inkRight - m.width / 2,
-        (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2,
-      ) / referencePx;
-    if (Number.isFinite(reach) && reach > 0) return reach;
-  } catch (e) {
-    // No canvas to measure with; assume Arial.
-  }
-  return ARIAL_BLOCK_REACH;
-};
-
-/** Center [x, y] and diameter of the patch, in pix. */
-const patchGeometryPx = (reader, blockCondition) => {
-  const x = Number(targetEccentricityDeg.x) || 0;
-  const y = Number(targetEccentricityDeg.y) || 0;
-  const radiusDeg = Number(reader.read("targetSizeDeg", blockCondition)) / 2;
-  const [center, left, right] = XYPxOfDeg(0, [
-    [x, y],
-    [x - radiusDeg, y],
-    [x + radiusDeg, y],
-  ]);
-  return { center, diameterPx: Math.abs(right[0] - left[0]) };
-};
-
-/**
- * The patch: the block character, big enough to cover the disk with a
- * margin to spare, and the circle that clips it. The circle is drawn in the
- * window's own coordinates, so it stays on the patch if the window resizes.
- */
-const makePatch = (center, diameterPx, color) => {
-  const { PIXI } = util;
-  const mask = new PIXI.Graphics();
-  mask.beginFill(0xffffff);
-  mask.drawCircle(center[0], center[1], diameterPx / 2);
-  mask.endFill();
-  psychoJS.window._rootContainer.addChild(mask);
-
-  const marginPx = Math.max(2, 0.05 * diameterPx);
-  const stim = new visual.TextStim({
-    win: psychoJS.window,
-    name: "adjustToEquiluminancePatch",
-    text: BLOCK_CHARACTER,
-    font: PATCH_FONT,
-    units: "pix",
-    pos: center,
-    height: Math.ceil((diameterPx / 2 + marginPx) / blockReachPerFontSize()),
-    wrapWidth: Infinity,
-    color,
-    // The text's canvas is as tall as the ink of this string.
-    characterSet: BLOCK_CHARACTER,
-    clipMask: mask,
-    autoLog: false,
-  });
-  stim.setAutoDraw(true);
-  return { stim, mask };
-};
-
-/**
- * Show or hide the patch for the coming frame. Done on the patch's pixi
- * object: it costs nothing, and the stim stays in the window's draw list.
- */
-const setPatchVisible = (visible) => {
-  if (trial.stim._pixi) trial.stim._pixi.visible = visible;
-};
-
 /** Move the slider to `position` (0…1) and give the patch that color. */
 const setSliderPosition = (position) => {
   trial.position = Math.min(1, Math.max(0, position));
@@ -194,26 +102,6 @@ const setSliderPosition = (position) => {
   if (Number(trial.slider.value) !== trial.position)
     trial.slider.value = String(trial.position);
   trial.stim.setColor(colorOf(scaledColorRGBA(trial.fontColorRGBA, trial.a)));
-};
-
-/** The slider, at `position` (0…1). Styled by css/adjustToEquiluminance.css. */
-const makeSlider = (position) => {
-  const holder = document.createElement("div");
-  holder.id = "adjust-to-equiluminance-slider";
-  const slider = document.createElement("input");
-  slider.type = "range";
-  slider.min = "0";
-  slider.max = "1";
-  slider.step = "any";
-  slider.value = String(position);
-  // Left is always the low end, whatever the language's direction.
-  slider.dir = "ltr";
-  slider.addEventListener("input", () =>
-    setSliderPosition(Number(slider.value)),
-  );
-  holder.appendChild(slider);
-  document.body.appendChild(holder);
-  return { holder, slider };
 };
 
 const onKeyDown = (event) => {
@@ -296,14 +184,15 @@ export const beginAdjustToEquiluminanceTrial = (reader, blockCondition) => {
     flickerMs: 0,
     flickerFrames: 0,
     ...makePatch(
+      "adjustToEquiluminancePatch",
       center,
       diameterPx,
       colorOf(scaledColorRGBA(fontColorRGBA, position * aMax)),
     ),
-    ...makeSlider(position),
+    ...makeSlider(position, setSliderPosition),
     stopWatchingTermination: onStudyTermination(endAdjustToEquiluminanceTrial),
   };
-  setPatchVisible(false);
+  setPatchVisible(trial, false);
   window.addEventListener("keydown", onKeyDown);
   // The slider needs the pointer, which a trial otherwise hides.
   showCursor();
@@ -335,11 +224,11 @@ export const adjustToEquiluminanceEachFrame = () => {
   if (trial.spacePressed) {
     // Draw one frame without the patch, so that nothing that follows the
     // trial (e.g. a take-a-break popup) appears over a frozen patch.
-    setPatchVisible(false);
+    setPatchVisible(trial, false);
     trial.ending = true;
     return false;
   }
-  setPatchVisible(showsTestColor(trial.frame, trial.framesPerColor));
+  setPatchVisible(trial, showsTestColor(trial.frame, trial.framesPerColor));
   if (trial.lastFrameMs !== undefined && nowMs - trial.lastFrameMs < PAUSE_MS) {
     trial.flickerMs += nowMs - trial.lastFrameMs;
     trial.flickerFrames += 1;
@@ -369,10 +258,7 @@ export const endAdjustToEquiluminanceTrial = () => {
   window.removeEventListener("keydown", onKeyDown);
   ended.stopWatchingTermination();
   ended.holder.remove();
-  ended.stim.release();
-  // Released, the patch no longer hides its mask, so the mask must go too.
-  ended.mask.parent?.removeChild(ended.mask);
-  ended.mask.destroy();
+  removePatch(ended);
   if (!ended.ending) return;
   const cycles = ended.flickerFrames / (2 * ended.framesPerColor);
   completed = {

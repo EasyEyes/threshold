@@ -23,6 +23,7 @@ import { installErrorReporter } from "./errorInstrumentation";
 import { installDialogReporter } from "./dialogInstrumentation";
 import { logDispatch } from "./simDispatchLog";
 import { activateSimulation } from "./simulatedState";
+import { adjustmentKindOfTask } from "./adjustmentKinds";
 import { MinimalStim } from "../psychojs/src/core/MinimalStim.js";
 import { ParamReader } from "../parameters/paramReader";
 import { applyEvent, type DerivedState } from "./eventStream/derivedState";
@@ -1029,11 +1030,12 @@ export function act(
     case "response":
       // Adjust trials: arrow keys adjust, SPACE finishes (see
       // prepareImageAdjust's keydown handler, and onKeyDown in
-      // adjustToEquiluminanceTrial.js). Do a couple of adjustments
-      // so there is a pending adjustment on record, then finish.
+      // adjustToEquiluminanceTrial.js and adjustToUniqueHueTrial.js). Do a
+      // couple of adjustments so there is a pending adjustment on record,
+      // then finish.
       if (
         state.targetTask === "adjust" ||
-        state.targetTask === "adjustToEquiluminance"
+        adjustmentKindOfTask(state.targetTask)
       ) {
         dispatchKey("ArrowRight");
         dispatchKey("ArrowRight");
