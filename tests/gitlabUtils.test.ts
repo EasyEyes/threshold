@@ -923,6 +923,38 @@ describe("downloadCommonResources — single shared client", () => {
   });
 });
 
+describe("Numbers original-file preservation", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each(["experiment.numbers", "Experiment.NUMBERS"])(
+    "stores %s unchanged as base64",
+    async (fileName) => {
+      const { getBase64Data, readXLSXFile } = jest.requireMock(
+        "../preprocess/fileUtils",
+      );
+      getBase64Data.mockResolvedValue("numbers-document-base64");
+      const experiment = new File(["numbers bytes"], fileName);
+
+      const actions = await gatherUserUploadedFileActions({
+        experiment,
+        blockFiles: [],
+      } as any);
+
+      expect(getBase64Data).toHaveBeenCalledWith(experiment);
+      expect(readXLSXFile).not.toHaveBeenCalled();
+      expect(extractWorkbookFormatting).not.toHaveBeenCalled();
+      expect(actions).toEqual([
+        {
+          action: "create",
+          file_path: fileName,
+          content: "numbers-document-base64",
+          encoding: "base64",
+        },
+      ]);
+    },
+  );
+});
+
 describe("XLSX formatting preservation", () => {
   beforeEach(setupDownloadMocks);
   afterEach(teardownDownloadMocks);

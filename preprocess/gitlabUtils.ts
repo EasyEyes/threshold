@@ -30,6 +30,7 @@ import {
   getTextFileDataFromGitLab,
   readXLSXFile,
 } from "./fileUtils";
+import { spreadsheetFormatOf } from "./spreadsheet/validators";
 import { compatibilityRequirements, typekit } from "./global";
 import { durations } from "./getDuration";
 import {
@@ -560,7 +561,7 @@ export const downloadCommonResources = async (
         Swal.fire({
           icon: "error",
           title: `No data`,
-          text: `The experiment file is not stored in pavlovia.`,
+          text: `The study file is not stored in pavlovia.`,
           confirmButtonColor: "#666",
         });
         return;
@@ -2501,24 +2502,29 @@ export const gatherUserUploadedFileActions = async (
   const commitActionList: ICommitAction[] = [];
 
   // add experiment file to root
-  let fileData = "";
-  if (repoFiles.experiment!.name.includes(".csv")) {
-    fileData = await getFileTextData(repoFiles.experiment!);
+  const experimentFile = repoFiles.experiment!;
+  if (spreadsheetFormatOf(experimentFile.name) === "numbers") {
+    // A .numbers document is binary; store it byte-for-byte.
+    commitActionList.push({
+      action: "create",
+      file_path: experimentFile.name,
+      content: await getBase64Data(experimentFile),
+      encoding: "base64",
+    });
   } else {
-    fileData = (await readXLSXFile(repoFiles.experiment!)) as string;
-    if (repoFiles.experiment!.name.toLowerCase().endsWith(".numbers")) {
-      console.log(
-        `[spreadsheet] ${repoFiles.experiment!.name} stored in Pavlovia as:`,
-        fileData,
-      );
+    let fileData = "";
+    if (experimentFile.name.includes(".csv")) {
+      fileData = await getFileTextData(experimentFile);
+    } else {
+      fileData = (await readXLSXFile(experimentFile)) as string;
     }
-  }
 
-  commitActionList.push({
-    action: "create",
-    file_path: repoFiles.experiment!.name,
-    content: fileData as string,
-  });
+    commitActionList.push({
+      action: "create",
+      file_path: experimentFile.name,
+      content: fileData as string,
+    });
+  }
   onFileReady?.();
 
   if (repoFiles.experiment!.name.includes(".xlsx")) {
