@@ -28,6 +28,11 @@ import {
   alertValues,
   escapeAlertHtml,
 } from "./alertHtml";
+import {
+  MULTIPLE_TABLES_MESSAGE,
+  spreadsheetFormats,
+} from "./spreadsheet/validators";
+import type { SpreadsheetError } from "./spreadsheet/validators";
 
 export interface Alert {
   /** Stable identifier for programmatic recovery; display text may change. */
@@ -1201,6 +1206,52 @@ export const FONT_WEIGHT_OUT_OF_RANGE = (
     hint: `${offendingString}. ${FONT_GAUNTLET_HINT}`,
     parameters: ["fontWeight", "font"],
   });
+};
+
+/** A spreadsheet that preprocess/spreadsheet refused to read. */
+export const SPREADSHEET_REJECTED = (
+  fileName: string,
+  error: SpreadsheetError,
+): Alert => {
+  const file = alertValue(fileName);
+  switch (error.code) {
+    case "multipleTables":
+      return makeAlert({
+        code: "spreadsheet-multiple-tables",
+        name: "Spreadsheet has multiple tables",
+        message: escapeAlertHtml(MULTIPLE_TABLES_MESSAGE),
+        hint: `${file} has ${error.tableNames.length} tables: ${alertValues(
+          error.tableNames,
+        )}. Keep one table and delete the others, or move them to another file. In Numbers, one sheet can hold several tables.`,
+      });
+    case "unsupportedFormat":
+      return makeAlert({
+        code: "spreadsheet-unsupported-format",
+        name: "Unsupported spreadsheet format",
+        message: `EasyEyes cannot read ${file}. ${escapeAlertHtml(
+          error.message,
+        )}`,
+        hint: `Supported formats: ${alertValues(
+          spreadsheetFormats.map((format) => `.${format}`),
+        )}.`,
+      });
+    case "empty":
+      return makeAlert({
+        code: "spreadsheet-empty",
+        name: "Spreadsheet is empty",
+        message: `${file} has no content.`,
+        hint: "Check that you selected the right file.",
+      });
+    default:
+      return makeAlert({
+        code: "spreadsheet-unreadable",
+        name: "Cannot read spreadsheet",
+        message: `EasyEyes cannot read ${file} as a spreadsheet.`,
+        hint: `${escapeAlertHtml(
+          error.message,
+        )}<br/>Try saving the file again from your spreadsheet app.`,
+      });
+  }
 };
 
 export const PHRASE_FILE_MISSING = (

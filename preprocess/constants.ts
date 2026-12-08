@@ -1,3 +1,5 @@
+import { spreadsheetFormats } from "./spreadsheet/validators";
+
 export const resourcesRepoName = "EasyEyesResources";
 
 export const PROLIFIC_SUPPORTED_CURRENCIES: string[] = ["USD", "GBP"];
@@ -31,7 +33,7 @@ export interface IUserFileTypes {
 }
 
 export const acceptableExtensions: IUserFileTypes = {
-  experiments: ["csv", "xlsx"],
+  experiments: [...spreadsheetFormats],
   fonts: ["woff", "woff2", "otf", "ttf", "svg"],
   forms: ["md", "pdf"],
   texts: ["txt"],

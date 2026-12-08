@@ -2506,6 +2506,12 @@ export const gatherUserUploadedFileActions = async (
     fileData = await getFileTextData(repoFiles.experiment!);
   } else {
     fileData = (await readXLSXFile(repoFiles.experiment!)) as string;
+    if (repoFiles.experiment!.name.toLowerCase().endsWith(".numbers")) {
+      console.log(
+        `[spreadsheet] ${repoFiles.experiment!.name} stored in Pavlovia as:`,
+        fileData,
+      );
+    }
   }
 
   commitActionList.push({

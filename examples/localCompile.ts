@@ -16,13 +16,15 @@
  * `result.skippedChecks`.
  */
 
-import { read, utils } from "xlsx";
 import Papa from "papaparse";
-import { basename, extname, resolve } from "path";
+import { basename, resolve } from "path";
 import { existsSync, readdirSync, readFileSync } from "fs";
 
 import { prepareExperimentFileForThreshold } from "../preprocess/main";
+import { SPREADSHEET_REJECTED } from "../preprocess/alerts";
 import type { Alert } from "../preprocess/alerts";
+import { parseSpreadsheetBytes } from "../preprocess/spreadsheet/spreadsheet";
+import { SpreadsheetError } from "../preprocess/spreadsheet/validators";
 import type { PhraseSourceIndex } from "../preprocess/phrasePathAnalysis";
 
 import type { GlossaryCompilerAudit } from "../preprocess/glossaryAudit";
@@ -165,29 +167,30 @@ const makeLocalFetchers = (resourcesRoot: string) => ({
     }),
 });
 
-/**
- * Parse a table file exactly like the web compiler's preprocessExperimentFile:
- * .xlsx → first sheet → sheet_to_csv → PapaParse; .csv → PapaParse directly.
- */
-const parseTableFile = (tablePath: string): Papa.ParseResult<any>[] => {
-  const results: Papa.ParseResult<any>[] = [];
-  const complete = (parsed: Papa.ParseResult<any>) => results.push(parsed);
-  if (extname(tablePath).toLowerCase().includes("xlsx")) {
-    // Same as the web compiler: read(new Uint8Array(data), { type: "array" })
-    const book = read(new Uint8Array(readFileSync(tablePath)), {
-      type: "array",
-    });
-    for (const sheet in book.Sheets) {
-      const csv: any = utils.sheet_to_csv(book.Sheets[sheet]);
-      Papa.parse(csv, { skipEmptyLines: true, encoding: "UTF-8", complete });
-      break; // Only the very first sheet
-    }
-  } else {
-    const text = readFileSync(tablePath, { encoding: "utf-8" }) as string;
-    Papa.parse(text, { skipEmptyLines: true, encoding: "UTF-8", complete });
-  }
-  return results;
-};
+/** A table the shared spreadsheet reader refused, reported like the web compiler. */
+const rejectedTableResult = (
+  tableName: string,
+  error: SpreadsheetError,
+  skippedChecks: string[],
+): LocalCompileResult => ({
+  user: {},
+  requestedForms: {},
+  requestedFontList: [],
+  requestedTextList: [],
+  requestedFolderList: [],
+  requestedImageList: [],
+  requestedCodeList: [],
+  fileStringList: [],
+  blockingErrors: [SPREADSHEET_REJECTED(tableName, error)],
+  warnings: [],
+  glossaryAuditVersionMismatch: false,
+  skippedChecks,
+  requestedImpulseResponseList: [],
+  requestedFrequencyResponseList: [],
+  requestedTargetSoundLists: [],
+  requestedPhraseFile: "",
+  tableName,
+});
 
 export const compileExperimentTableLocally = async (
   tablePath: string,
@@ -224,10 +227,22 @@ export const compileExperimentTableLocally = async (
     skippedChecks,
   };
 
-  const parsedList = parseTableFile(tablePath);
-  if (parsedList.length === 0)
-    throw new Error(`Failed to parse experiment table: ${tablePath}`);
-  const parsed = parsedList[0];
+  // Same reader as the web compiler's preprocessExperimentFile.
+  let rows: string[][];
+  try {
+    rows = parseSpreadsheetBytes(
+      tableName,
+      new Uint8Array(readFileSync(tablePath)),
+    ).rows;
+  } catch (error) {
+    if (!(error instanceof SpreadsheetError)) throw error;
+    return rejectedTableResult(tableName, error, skippedChecks);
+  }
+  const parsed: Papa.ParseResult<any> = {
+    data: rows,
+    errors: [],
+    meta: {} as Papa.ParseMeta,
+  };
   if (options.transformParsedData)
     parsed.data = options.transformParsedData(parsed.data);
 

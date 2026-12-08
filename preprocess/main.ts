@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { read, utils } from "xlsx";
 import Papa from "papaparse";
+import { parseSpreadsheet } from "./spreadsheet/spreadsheet";
+import { SpreadsheetError } from "./spreadsheet/validators";
 
 import {
   checkFormPresence,
@@ -55,6 +56,7 @@ import {
   PROLIFIC_API_ERROR,
   LOGGING_REQUIRES_AUTHOR_EMAIL,
   LOGGING_CAUTION,
+  SPREADSHEET_REJECTED,
 } from "./alerts";
 import { splitIntoBlockFiles } from "./blockGen";
 import {
@@ -110,43 +112,35 @@ export const preprocessExperimentFile = async (
   isCompiledFromArchiveBool: boolean,
   callback: any,
 ) => {
-  const completeCallback = (parsed: Papa.ParseResult<any>) => {
-    prepareExperimentFileForThreshold(
-      parsed,
-      user,
-      errors,
-      easyeyesResources,
-      callback,
-      "web",
-      isCompiledFromArchiveBool,
-      file.name,
-    );
-  };
-
-  if (file.name.includes("xlsx")) {
-    const data = await file.arrayBuffer();
-    // Peiling 1110: Not sure if this works.
-    const book = read(new Uint8Array(data), {
-      type: "array",
-    });
-
-    for (const sheet in book.Sheets) {
-      const csv: any = utils.sheet_to_csv(book.Sheets[sheet]);
-
-      Papa.parse(csv, {
-        skipEmptyLines: true,
-        encoding: "UTF-8",
-        complete: completeCallback,
-      });
-      // Only parse the very first sheet
-      break;
+  let rows: string[][];
+  try {
+    const parsed = await parseSpreadsheet(file);
+    rows = parsed.rows;
+    if (parsed.format === "numbers") {
+      console.log(
+        `[spreadsheet] ${file.name} (table "${parsed.sheetName}") parsed into:`,
+        JSON.stringify(rows, null, 2),
+      );
     }
-  } else
-    Papa.parse(file, {
-      skipEmptyLines: true,
-      encoding: "UTF-8",
-      complete: completeCallback,
+  } catch (error) {
+    if (!(error instanceof SpreadsheetError)) throw error;
+    errors.push(SPREADSHEET_REJECTED(file.name, error));
+    callback(user, {}, [], [], [], [], [], [], errors, [], [], [], "", {
+      glossaryAuditVersionMismatch: false,
     });
+    return;
+  }
+
+  prepareExperimentFileForThreshold(
+    { data: rows, errors: [], meta: {} as Papa.ParseMeta },
+    user,
+    errors,
+    easyeyesResources,
+    callback,
+    "web",
+    isCompiledFromArchiveBool,
+    file.name,
+  );
 };
 
 async function validateProlificParticipantGroupNames(user: any, errors: any[]) {

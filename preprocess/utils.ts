@@ -10,6 +10,7 @@ import { doesFileNameContainIgnoreDirectory } from "./folderStructureCheck";
 import { stripBlankEnds } from "./parameterName";
 import { _superMatching } from "./experimentFileChecks";
 import { parseSoundBackground } from "../components/soundBackgroundRef";
+import { isSpreadsheetFileName } from "./spreadsheet/validators";
 
 export const getFolderNames = (parsed: any): any => {
   let maskedfolderList: string[] = [];
@@ -628,15 +629,9 @@ export const getNumericalSuffix = (n: number): string => {
   }
 };
 
-/**
- * Robust check for whether a file is a CSV/XLSX file
- * https://developer.mozilla.org/en-US/docs/Web/API/File
- * @param {File} file File object to be checked
- * @returns {Boolean}
- */
-export const isExpTableFile = (file: File): boolean => {
-  return file.name.includes("xlsx") || file.name.includes("csv");
-};
+/** Whether a file has an experiment-table spreadsheet extension. */
+export const isExpTableFile = (file: File): boolean =>
+  isSpreadsheetFileName(file.name);
 
 export const addNewInternalParam = (
   df: any,
