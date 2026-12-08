@@ -577,16 +577,20 @@ export const downloadCommonResources = async (
           user.accessToken = dlInnerClient.getAccessToken();
         }
         if (!dlInnerClient) throw new Error("Not authenticated");
-        if (originalFileName.includes(".csv")) {
-          const csvContent: string = await getBase64FileDataFromGitLab(
+        const format = spreadsheetFormatOf(originalFileName);
+
+        // Pavlovia stores CSV and Numbers files byte-for-byte; Excel is stored
+        // as cell data and has to be rebuilt.
+        if (format === "csv" || format === "numbers") {
+          const content: string = await getBase64FileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
             dlInnerClient,
           );
-          zip.file(originalFileName, csvContent, { base64: true });
+          zip.file(originalFileName, content, { base64: true });
         }
 
-        if (originalFileName.includes(".xlsx")) {
+        if (format === "xlsx") {
           const xlsxContent = await getTextFileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
@@ -1144,9 +1148,10 @@ export const getOriginalFileNameForProject = async (
     const fileList = allData.flat();
 
     const originalFile = fileList.find(
-      (i: any) =>
-        (i.name.includes(".csv") || i.name.includes(".xlsx")) &&
-        i.name !== "recruitmentServiceConfig.csv",
+      (entry: any) =>
+        entry.type !== "tree" &&
+        entry.name !== "recruitmentServiceConfig.csv" &&
+        spreadsheetFormatOf(entry.name) !== undefined,
     );
 
     return originalFile?.name;

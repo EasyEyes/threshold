@@ -953,6 +953,73 @@ describe("Numbers original-file preservation", () => {
       ]);
     },
   );
+
+  describe("source download", () => {
+    beforeEach(setupDownloadMocks);
+    afterEach(teardownDownloadMocks);
+
+    const listRepositoryRoot = (entries: object[]) => {
+      const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+        "../preprocess/fetchAllPages",
+      );
+      mockFetchAllPages.mockImplementation((path: string) =>
+        Promise.resolve([
+          {
+            json: jest
+              .fn()
+              .mockResolvedValue(path.includes("path=%2E") ? entries : []),
+          },
+        ]),
+      );
+    };
+
+    it("finds the .numbers study file, skipping folders and the recruitment config", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([
+        { name: "recruitmentServiceConfig.csv", type: "blob" },
+        { name: "folder.csv", type: "tree" },
+        { name: "experiment.numbers", type: "blob" },
+      ]);
+
+      await expect(
+        getOriginalFileNameForProject(makeUser(), "myExp"),
+      ).resolves.toBe("experiment.numbers");
+    });
+
+    it("copies the stored .numbers bytes into the source ZIP", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([{ name: "experiment.numbers", type: "blob" }]);
+      const zipFile = jest.fn();
+      (jest.requireMock("jszip") as jest.MockedClass<any>).mockImplementation(
+        () => ({ file: zipFile, generateAsync: jest.fn() }),
+      );
+      const { getBase64FileDataFromGitLab, getTextFileDataFromGitLab } =
+        jest.requireMock("../preprocess/fileUtils");
+      (getBase64FileDataFromGitLab as jest.Mock).mockResolvedValue(
+        "numbers-document-base64",
+      );
+
+      await downloadCommonResources(makeUser(), "42", "myExp");
+
+      expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+        42,
+        "experiment.numbers",
+        expect.anything(),
+      );
+      expect(getTextFileDataFromGitLab).not.toHaveBeenCalledWith(
+        42,
+        "experiment.numbers",
+        expect.anything(),
+      );
+      expect(zipFile).toHaveBeenCalledWith(
+        "experiment.numbers",
+        "numbers-document-base64",
+        { base64: true },
+      );
+    });
+  });
 });
 
 describe("XLSX formatting preservation", () => {
