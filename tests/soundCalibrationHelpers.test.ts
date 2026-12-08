@@ -93,18 +93,30 @@ const mockHttpError = () => {
   });
 };
 
-const workbookBytes = (rows: unknown[][]) => {
+const workbookBytes = (
+  rows: unknown[][],
+  format: "xlsx" | "numbers" = "xlsx",
+) => {
   const workbook = xlsxUtils.book_new();
   xlsxUtils.book_append_sheet(
     workbook,
     xlsxUtils.aoa_to_sheet(rows),
     "Calibration",
   );
-  return write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  return write(workbook, {
+    type: "array",
+    bookType: format,
+    ...(format === "numbers"
+      ? { numbers: require("xlsx/dist/xlsx.zahl") }
+      : {}),
+  }) as ArrayBuffer;
 };
 
-const mockWorkbookResponse = (rows: unknown[][]) => {
-  const bytes = workbookBytes(rows);
+const mockWorkbookResponse = (
+  rows: unknown[][],
+  format: "xlsx" | "numbers" = "xlsx",
+) => {
+  const bytes = workbookBytes(rows, format);
   fetchMock().mockResolvedValue({
     ok: true,
     status: 200,
@@ -419,6 +431,25 @@ describe("parseImpulseResponseFile", () => {
     });
   });
 
+  it("loads a Numbers impulse response through runtime format dispatch", async () => {
+    mockWorkbookResponse(
+      [
+        ["time", "amplitude"],
+        ["0", "-1"],
+        ["0.001", "0.5"],
+      ],
+      "numbers",
+    );
+    await expect(
+      parseImpulseResponseOrFrequencyResponseFile("mic.gainVTime.numbers"),
+    ).resolves.toEqual({
+      time: [0, 0.001],
+      amplitudes: [-1, 0.5],
+      samplingRate: 1000,
+      type: "impulseResponse",
+    });
+  });
+
   it("returns an empty result for a missing filename", async () => {
     await expect(parseImpulseResponseFile("")).resolves.toEqual({
       time: [],
@@ -469,6 +500,24 @@ describe("parseFrequencyResponseFile", () => {
     ]);
     await expect(
       parseFrequencyResponseFile("speaker.gainVFreq.xlsx"),
+    ).resolves.toEqual({
+      frequencies: [100, 1000],
+      gains: [-10, 0],
+      type: "frequencyResponse",
+    });
+  });
+
+  it("loads a Numbers frequency response through runtime format dispatch", async () => {
+    mockWorkbookResponse(
+      [
+        ["frequency", "gain"],
+        ["100", "-10"],
+        ["1000", "0"],
+      ],
+      "numbers",
+    );
+    await expect(
+      parseImpulseResponseOrFrequencyResponseFile("speaker.gainVFreq.numbers"),
     ).resolves.toEqual({
       frequencies: [100, 1000],
       gains: [-10, 0],

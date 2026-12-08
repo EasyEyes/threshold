@@ -1,9 +1,21 @@
 import type { WorkBook, WorkSheet } from "xlsx";
 
+export const workbookSpreadsheetFormats = ["xlsx", "numbers"] as const;
+
 /** Experiment spreadsheet formats EasyEyes reads, by file extension. */
-export const spreadsheetFormats = ["csv", "xlsx", "numbers"] as const;
+export const spreadsheetFormats = [
+  "csv",
+  ...workbookSpreadsheetFormats,
+] as const;
 
 export type SpreadsheetFormat = (typeof spreadsheetFormats)[number];
+
+const soundSpreadsheetKinds = [
+  "gainVTime",
+  "gainVFreq",
+  "targetSoundList",
+] as const;
+type SoundSpreadsheetKind = (typeof soundSpreadsheetKinds)[number];
 
 export type SpreadsheetErrorCode =
   | "unsupportedFormat"
@@ -44,6 +56,32 @@ export const spreadsheetFormatOf = (
 
 export const isSpreadsheetFileName = (fileName: string): boolean =>
   spreadsheetFormatOf(fileName) !== undefined;
+
+export const isWorkbookSpreadsheetFileName = (fileName: string): boolean => {
+  const lowerCaseName = fileName.toLowerCase();
+  return workbookSpreadsheetFormats.some((format) =>
+    lowerCaseName.endsWith(`.${format}`),
+  );
+};
+
+export const isSoundResourceSpreadsheet = (
+  fileName: string,
+  kind?: SoundSpreadsheetKind,
+): boolean => {
+  const format = spreadsheetFormatOf(fileName);
+  if (!format) return false;
+  const lowerName = fileName.toLowerCase();
+  return (kind ? [kind] : soundSpreadsheetKinds).some((suffix) =>
+    lowerName.endsWith(`.${suffix.toLowerCase()}.${format}`),
+  );
+};
+
+export const isPhraseSpreadsheetFileName = (fileName: string): boolean => {
+  const lowerCaseName = fileName.toLowerCase();
+  return workbookSpreadsheetFormats.some((format) =>
+    lowerCaseName.endsWith(`.phrases.${format}`),
+  );
+};
 
 /** ".csv, .xlsx, or .numbers" */
 export const listSpreadsheetFormats = (): string => {

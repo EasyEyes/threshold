@@ -19,6 +19,7 @@ import { getMaxValueOfAbsoluteValueOfBuffer } from "./soundTest";
 import { readi18nPhrases } from "./readPhrases";
 import { paramReader } from "../parameters/paramReader.ts";
 import * as XLSX from "xlsx";
+import { isWorkbookSpreadsheetFileName } from "../preprocess/spreadsheet/validators";
 
 export var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -337,7 +338,7 @@ const trimRowData = (row) => {
   return trimmedRow;
 };
 
-const parseXlsxFile = async (data) => {
+const parseWorkbookFile = async (data) => {
   const arrayBuffer = await data.arrayBuffer();
   const workbook = XLSX.read(arrayBuffer, { type: "array" });
   const firstSheetName = workbook.SheetNames[0];
@@ -362,9 +363,9 @@ const parseCsvFile = async (data) => {
 const parseSoundListFile = async (filename) => {
   const response = await fetchMedia(`targetSoundLists/${filename}`);
   const data = await response.blob();
-  const isXlsx = filename.toLowerCase().endsWith(".xlsx");
-
-  return isXlsx ? parseXlsxFile(data) : parseCsvFile(data);
+  return isWorkbookSpreadsheetFileName(filename)
+    ? parseWorkbookFile(data)
+    : parseCsvFile(data);
 };
 
 const validateAndStoreSoundMapping = (row, blockCondition) => {

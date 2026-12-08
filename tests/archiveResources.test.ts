@@ -5,6 +5,12 @@
  * @jest-environment node
  */
 import JSZip from "jszip";
+import { utils, write } from "xlsx";
+import {
+  validateImpulseResponseFile,
+  validateFrequencyResponseFile,
+} from "../preprocess/experimentFileChecks";
+import { parseTargetSoundListFile } from "../preprocess/utils";
 import { buildArchiveResources } from "../preprocess/archiveResources";
 import { createFontDataCache, FontFile } from "../preprocess/fontDataCache";
 
@@ -89,6 +95,86 @@ describe("buildArchiveResources — classification", () => {
 });
 
 describe("buildArchiveResources — localFetchers", () => {
+  it("routes Numbers resources and supplies their original bytes to validation", async () => {
+    const makeNumbers = (rows: string[][], multipleTables = false) => {
+      const book = utils.book_new();
+      utils.book_append_sheet(book, utils.aoa_to_sheet(rows), "Resource");
+      if (multipleTables)
+        utils.book_append_sheet(book, utils.aoa_to_sheet([["Extra"]]), "Notes");
+      return new Uint8Array(
+        write(book, {
+          bookType: "numbers",
+          type: "array",
+          numbers: require("xlsx/dist/xlsx.zahl"),
+        }),
+      );
+    };
+    const impulse = "mic.gainVTime.numbers";
+    const frequency = "speaker.gainVFreq.numbers";
+    const list = "words.targetSoundList.numbers";
+    const phrases = "Study.phrases.numbers";
+    const rateRows = [
+      ["time", "amplitude"],
+      ["0", "-0.2"],
+      ["0.001", "0.1"],
+    ];
+    const soundFiles = new JSZip();
+    soundFiles.file("word.wav", "sample");
+    const audioZip = await soundFiles.generateAsync({ type: "base64" });
+    const listBytes = makeNumbers([
+      ["Left", "Right"],
+      ["word.wav", "word.wav"],
+    ]);
+    const resourceArchive = await makeArchive({
+      [impulse]: makeNumbers(rateRows),
+      [frequency]: makeNumbers([
+        ["frequency", "gain"],
+        ["100", "-30"],
+      ]),
+      [list]: listBytes,
+      [phrases]: makeNumbers([
+        ["~LanguageCode", "en"],
+        ["Ⓛhello", "Hello"],
+      ]),
+    });
+    const resources = await buildArchiveResources(resourceArchive);
+    expect(resources.impulseResponses).toEqual([impulse]);
+    expect(resources.frequencyResponses).toEqual([frequency]);
+    expect(resources.targetSoundLists).toEqual([list]);
+    expect(resources.phrases.map((file: File) => file.name)).toEqual([phrases]);
+
+    const [impulseFile] = await resources.localFetchers.getImpulseResponseFiles(
+      [impulse],
+    );
+    const [frequencyFile] =
+      await resources.localFetchers.getFrequencyResponseFiles([frequency]);
+    const [listFile] = await resources.localFetchers.getTargetSoundListFiles([
+      list,
+    ]);
+    expect(Buffer.from(listFile.file, "base64")).toEqual(
+      Buffer.from(listBytes),
+    );
+    await expect(
+      validateImpulseResponseFile(impulseFile, 1000),
+    ).resolves.toBeNull();
+    await expect(
+      validateFrequencyResponseFile(frequencyFile),
+    ).resolves.toBeNull();
+    await expect(
+      parseTargetSoundListFile(listFile, audioZip, "C", "1"),
+    ).resolves.toMatchObject({ errors: [] });
+    await expect(
+      validateImpulseResponseFile({
+        name: impulse,
+        file: Buffer.from(makeNumbers(rateRows, true)).toString("base64"),
+      }),
+    ).resolves.toMatchObject({
+      code: "spreadsheet-multiple-tables",
+      kind: "error",
+      hint: expect.stringContaining(impulse),
+    });
+  });
+
   it("returns {name, file: base64} for impulse/frequency/targetSoundList files, skipping absent names", async () => {
     const archive = await makeArchive({
       "speaker.gainVTime.xlsx": "impulse content",

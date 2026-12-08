@@ -40,6 +40,8 @@ import {
 import { getCommonResourcesNames } from "./gitlabUtils";
 import { repoBaseNameFromSpreadsheetFileName } from "./repoName";
 import {
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
   isSpreadsheetFileName,
   spreadsheetFormatOf,
   spreadsheetFormats,
@@ -113,8 +115,7 @@ export const EXPORT_FAILED = (fileName: string, details: string): Alert => ({
 // so that e.g. a dropped "x.gainVTime.xlsx" is bundled as a resource rather
 // than mistaken for the experiment table.
 const isResourceSpreadsheet = (name: string): boolean =>
-  /\.(gainVTime|gainVFreq|targetSoundList)\.(xlsx|csv)$/i.test(name) ||
-  /\.phrases\.xlsx$/i.test(name);
+  isSoundResourceSpreadsheet(name) || isPhraseSpreadsheetFileName(name);
 
 const isExperimentSpreadsheet = (file: File): boolean =>
   isSpreadsheetFileName(file.name) && !isResourceSpreadsheet(file.name);

@@ -1125,6 +1125,53 @@ describe("downloadCommonResources — all folder listings fire concurrently", ()
   beforeEach(setupDownloadMocks);
   afterEach(teardownDownloadMocks);
 
+  it("downloads pretranslated Numbers phrases from the compiled study", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = path.startsWith("/projects/42/")
+          ? [{ name: "Study.phrases.numbers" }]
+          : [
+              { name: "Latest.phrases.xlsx" },
+              { name: "Unrelated.phrases.numbers" },
+            ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockResolvedValue("dGVzdA==");
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+      42,
+      "phrases/Study.phrases.numbers",
+      expect.anything(),
+    );
+    expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+      7,
+      "phrases/Latest.phrases.xlsx",
+      expect.anything(),
+    );
+    expect(getBase64FileDataFromGitLab).not.toHaveBeenCalledWith(
+      7,
+      expect.stringContaining("Unrelated"),
+      expect.anything(),
+    );
+  });
+
   it("continues export when an optional resource directory is missing", async () => {
     mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
     mockLoadFromStorage.mockReturnValue(makeApiClient({}));

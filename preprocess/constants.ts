@@ -1,4 +1,7 @@
-import { spreadsheetFormats } from "./spreadsheet/validators";
+import {
+  spreadsheetFormats,
+  workbookSpreadsheetFormats,
+} from "./spreadsheet/validators";
 
 export const resourcesRepoName = "EasyEyesResources";
 
@@ -40,10 +43,10 @@ export const acceptableExtensions: IUserFileTypes = {
   folders: ["zip"], // ?
   images: ["png", "jpg", "svg", "jpeg"],
   code: ["js"],
-  impulseResponses: ["csv", "xlsx"],
-  frequencyResponses: ["csv", "xlsx"],
-  targetSoundLists: ["csv", "xlsx"],
-  phrases: ["xlsx"],
+  impulseResponses: [...spreadsheetFormats],
+  frequencyResponses: [...spreadsheetFormats],
+  targetSoundLists: [...spreadsheetFormats],
+  phrases: [...workbookSpreadsheetFormats],
 };
 
 export const getAllUserAcceptableFileExtensions = (): string[] => {

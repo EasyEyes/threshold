@@ -35,6 +35,7 @@ const CORPUS_EN = "corpus-en.txt";
 const CORPUS_AR = "corpus-ar.txt";
 const PHRASES = "test.phrases.xlsx";
 const TABLE = "tildeReading.csv";
+const FONT = "Roboto Mono.woff2";
 
 const CORPUS_TEXT =
   "The quick brown fox jumps over the lazy dog. " +
@@ -52,9 +53,9 @@ const writeTable = (phrasesName = PHRASES): string => {
     calibrateDistanceBool: "FALSE",
     conditionName: "reading",
     conditionTrials: "1",
-    font: "Roboto Mono",
+    font: FONT,
     fontCharacterSet: "abcdefghijklmnopqrstuvwxyz ",
-    fontSource: "google",
+    fontSource: "file",
     readingCorpus: "~readingCorpus1",
     readingLineLength: "40",
     readingLineLengthUnit: "character",
@@ -77,6 +78,11 @@ const writeTable = (phrasesName = PHRASES): string => {
 };
 
 const writeResources = (phrasesName = PHRASES): void => {
+  fs.mkdirSync(path.join(tmpRoot, "fonts"), { recursive: true });
+  fs.copyFileSync(
+    path.join(__dirname, "../examples/fonts", FONT),
+    path.join(tmpRoot, "fonts", FONT),
+  );
   fs.mkdirSync(path.join(tmpRoot, "texts"), { recursive: true });
   fs.mkdirSync(path.join(tmpRoot, "phrases"), { recursive: true });
   fs.writeFileSync(path.join(tmpRoot, "texts", CORPUS_EN), CORPUS_TEXT);
@@ -134,6 +140,53 @@ afterAll(() => {
 });
 
 describe("source archive round trip", () => {
+  it("compiles a Numbers study with Numbers phrases and recompiles both from an archive", async () => {
+    const tableName = "reading.numbers";
+    const phraseName = "reading.phrases.numbers";
+    const csv = fs.readFileSync(writeTable(phraseName), "utf8");
+    const rows = Papa.parse<string[]>(csv, { skipEmptyLines: true }).data;
+    const makeNumbers = (values: string[][]): Buffer => {
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        book,
+        XLSX.utils.aoa_to_sheet(values),
+        "Table",
+      );
+      return XLSX.write(book, {
+        bookType: "numbers",
+        type: "buffer",
+        numbers: require("xlsx/dist/xlsx.zahl"),
+      });
+    };
+    const study = makeNumbers(rows);
+    const phrases = makeNumbers([
+      ["~LanguageCode", "en", "ar"],
+      ["~readingCorpus1", CORPUS_EN, CORPUS_AR],
+    ]);
+    const tablePath = path.join(tmpRoot, tableName);
+    fs.writeFileSync(tablePath, study);
+    fs.writeFileSync(path.join(tmpRoot, "phrases", phraseName), phrases);
+    const first = await compileExperimentTableLocally(
+      tablePath,
+      localCompileTestOptions({ resourcesRoot: tmpRoot }),
+    );
+    expect(first.blockingErrors).toEqual([]);
+    expect(first.requestedTextList).toContain(CORPUS_EN);
+
+    const zip = new JSZip();
+    zip.file(tableName, study);
+    zip.file(phraseName, phrases);
+    zip.file(CORPUS_EN, CORPUS_TEXT);
+    zip.file(FONT, fs.readFileSync(path.join(tmpRoot, "fonts", FONT)));
+    const compiled = await compileFromArchive(
+      await zip.generateAsync({ type: "nodebuffer" }),
+      tableName,
+    );
+    expect(compiled.blockingErrors).toEqual([]);
+    expect(compiled.requestedTextList).toContain(CORPUS_EN);
+    expect(compiled.blockFileCount).toBeGreaterThan(0);
+  });
+
   it("compiles, exports, and recompiles from the archive with no errors", async () => {
     const tablePath = writeTable();
 

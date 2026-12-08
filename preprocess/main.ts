@@ -391,14 +391,21 @@ export const prepareExperimentFileForThreshold = async (
           namedPhraseTable = parsedNamed.phraseTable;
           namedPhraseColumns = parsedNamed.availableLanguageCodes;
         } catch (error) {
-          errors.push({
-            name: "Invalid phrases spreadsheet",
-            message: String(error),
-            hint: "Check the column names and symbolic phrases.",
-            context: "preprocessor",
-            kind: "error",
-            parameters: ["_phrasesSpreadsheet"],
-          });
+          if (error instanceof SpreadsheetError)
+            errors.push(
+              SPREADSHEET_REJECTED(namedFile.name, error, [
+                "_phrasesSpreadsheet",
+              ]),
+            );
+          else
+            errors.push({
+              name: "Invalid phrases spreadsheet",
+              message: String(error),
+              hint: "Check the column names and symbolic phrases.",
+              context: "preprocessor",
+              kind: "error",
+              parameters: ["_phrasesSpreadsheet"],
+            });
         }
       }
     }
@@ -472,14 +479,21 @@ export const prepareExperimentFileForThreshold = async (
           phraseTable = parsed.phraseTable;
           phraseSourceLanguageCode = parsed.sourceLanguageCode;
         } catch (error) {
-          errors.push({
-            name: "Invalid language phrases spreadsheet",
-            message: String(error),
-            hint: "Check the language codes and symbolic phrases.",
-            context: "preprocessor",
-            kind: "error",
-            parameters: ["_languagePhrasesSpreadsheet"],
-          });
+          if (error instanceof SpreadsheetError)
+            errors.push(
+              SPREADSHEET_REJECTED(phraseFile.name, error, [
+                "_languagePhrasesSpreadsheet",
+              ]),
+            );
+          else
+            errors.push({
+              name: "Invalid language phrases spreadsheet",
+              message: String(error),
+              hint: "Check the language codes and symbolic phrases.",
+              context: "preprocessor",
+              kind: "error",
+              parameters: ["_languagePhrasesSpreadsheet"],
+            });
         }
       }
     }
@@ -1321,7 +1335,7 @@ export const prepareExperimentFileForThreshold = async (
         requestedFrequencyResponseList,
         requestedTargetSoundLists,
         requestedPhraseFile,
-        compileStatus,
+        { ...compileStatus, requestedNamedPhraseFile },
       );
     } else {
       durations.currentDuration = EstimateDurationForScientistPage(parsed);
@@ -1364,7 +1378,7 @@ export const prepareExperimentFileForThreshold = async (
         requestedFrequencyResponseList,
         requestedTargetSoundLists,
         requestedPhraseFile,
-        compileStatus,
+        { ...compileStatus, requestedNamedPhraseFile },
       );
     }
   } catch (e: any) {

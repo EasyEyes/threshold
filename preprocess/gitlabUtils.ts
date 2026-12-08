@@ -30,7 +30,10 @@ import {
   getTextFileDataFromGitLab,
   readXLSXFile,
 } from "./fileUtils";
-import { spreadsheetFormatOf } from "./spreadsheet/validators";
+import {
+  isSoundResourceSpreadsheet,
+  spreadsheetFormatOf,
+} from "./spreadsheet/validators";
 import { compatibilityRequirements, typekit } from "./global";
 import { durations } from "./getDuration";
 import {
@@ -661,26 +664,46 @@ export const downloadCommonResources = async (
                 : parseInt(projectRepoId);
 
             const encodedFolderPath = encodeURIComponent(`${type}/`);
-            let responses: Response[];
-            try {
-              responses = await fetchAllPages(
-                `/projects/${sourceRepoId}/repository/tree/?path=${encodedFolderPath}&ref=master`,
-                dlClient,
-              );
-            } catch (error) {
-              if ((error as { status?: number })?.status === 404) return;
-              throw error;
+            const listFolder = async (repoId: number) => {
+              try {
+                const responses = await fetchAllPages(
+                  `/projects/${repoId}/repository/tree/?path=${encodedFolderPath}&ref=master`,
+                  dlClient,
+                );
+                return (
+                  await Promise.all(responses.map((res) => res.json()))
+                ).flat();
+              } catch (error) {
+                if ((error as { status?: number })?.status === 404) return [];
+                throw error;
+              }
+            };
+            const studyRepoId = parseInt(projectRepoId);
+            const [files, compiledPhrases] = await Promise.all([
+              listFolder(sourceRepoId),
+              type === "phrases" && sourceRepoId !== studyRepoId
+                ? listFolder(studyRepoId)
+                : [],
+            ]);
+            const sourceByFileName = new Map<string, number>();
+            for (const file of files) {
+              if (!file?.name) continue;
+              // Numbers phrases are supplied pretranslated and travel with the study.
+              if (
+                type === "phrases" &&
+                sourceRepoId !== studyRepoId &&
+                spreadsheetFormatOf(file.name) === "numbers"
+              )
+                continue;
+              sourceByFileName.set(file.name, sourceRepoId);
             }
-            const allData = await Promise.all(
-              responses.map((res) => res.json()),
-            );
-            const files = allData.flat();
+            for (const file of compiledPhrases) {
+              if (file?.name && !sourceByFileName.has(file.name))
+                sourceByFileName.set(file.name, studyRepoId);
+            }
 
             await Promise.all(
-              files.map(async (file) => {
-                const fileName = file?.name;
-                if (!fileName) return;
-
+              Array.from(sourceByFileName, async ([fileName, fileRepoId]) => {
                 const resourcesRepoFilePath = encodeGitlabFilePath(
                   `${type}/${fileName}`,
                 );
@@ -689,12 +712,12 @@ export const downloadCommonResources = async (
                   content =
                     type === "texts"
                       ? await getTextFileDataFromGitLab(
-                          sourceRepoId,
+                          fileRepoId,
                           resourcesRepoFilePath,
                           dlClient,
                         )
                       : await getBase64FileDataFromGitLab(
-                          sourceRepoId,
+                          fileRepoId,
                           resourcesRepoFilePath,
                           dlClient,
                         );
@@ -1879,15 +1902,15 @@ export const createOrUpdateCommonResources = async (
 
   // Helper functions to identify specific file types by their filename patterns
   const isImpulseResponseFile = (file: File): boolean => {
-    return file.name.match(/\.gainVTime\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "gainVTime");
   };
 
   const isFrequencyResponseFile = (file: File): boolean => {
-    return file.name.match(/\.gainVFreq\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "gainVFreq");
   };
 
   const isTargetSoundListFile = (file: File): boolean => {
-    return file.name.match(/\.targetSoundList\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "targetSoundList");
   };
 
   // Update each type of resources one by one
@@ -1915,8 +1938,10 @@ export const createOrUpdateCommonResources = async (
       );
     } else {
       // Standard extension-based filtering for other file types
-      filesOfType = resourceFileList.filter((file) =>
-        acceptableExtensions[type].includes(getFileExtension(file)),
+      filesOfType = resourceFileList.filter(
+        (file) =>
+          acceptableExtensions[type].includes(getFileExtension(file)) &&
+          (type !== "phrases" || !isSoundResourceSpreadsheet(file.name)),
       );
     }
 

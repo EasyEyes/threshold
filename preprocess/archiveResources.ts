@@ -17,16 +17,10 @@ import { acceptableExtensions } from "./constants";
 import { getFileExtensionFromFileName } from "./fileUtils";
 import { parsePhraseFile } from "../../source/components/parsePhraseFile";
 
-// Filename-suffix predicates, identical to the routing in
-// source/components/dropzone.ts and createOrUpdateCommonResources.
-const isImpulseResponseFileName = (name: string): boolean =>
-  /\.gainVTime\.(xlsx|csv)$/i.test(name);
-const isFrequencyResponseFileName = (name: string): boolean =>
-  /\.gainVFreq\.(xlsx|csv)$/i.test(name);
-const isTargetSoundListFileName = (name: string): boolean =>
-  /\.targetSoundList\.(xlsx|csv)$/i.test(name);
-const isPhraseFileName = (name: string): boolean =>
-  /\.phrases\.xlsx$/i.test(name);
+import {
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
+} from "./spreadsheet/validators";
 
 export const buildArchiveResources = async (
   archivedZip: File,
@@ -51,13 +45,16 @@ export const buildArchiveResources = async (
 
   for (const { name, entry } of entries) {
     const ext = getFileExtensionFromFileName(name);
-    if (isImpulseResponseFileName(name)) impulseResponses.push(name);
-    else if (isFrequencyResponseFileName(name)) frequencyResponses.push(name);
-    else if (isTargetSoundListFileName(name)) targetSoundLists.push(name);
-    else if (isPhraseFileName(name))
+    if (isSoundResourceSpreadsheet(name, "gainVTime"))
+      impulseResponses.push(name);
+    else if (isSoundResourceSpreadsheet(name, "gainVFreq"))
+      frequencyResponses.push(name);
+    else if (isSoundResourceSpreadsheet(name, "targetSoundList"))
+      targetSoundLists.push(name);
+    else if (isPhraseSpreadsheetFileName(name))
       phrases.push(new File([await entry.async("arraybuffer")], name));
     else if (acceptableExtensions.phrases.includes(ext)) {
-      // A phrases spreadsheet need not follow the *.phrases.xlsx naming
+      // A phrases spreadsheet need not follow the *.phrases.<format> naming
       // convention: classify by content — it parses iff it has the required
       // LanguageCode row (the experiment table never does).
       const candidate = new File([await entry.async("arraybuffer")], name);
@@ -85,7 +82,7 @@ export const buildArchiveResources = async (
     } else if (acceptableExtensions.folders.includes(ext)) folders.push(name);
     else if (acceptableExtensions.images.includes(ext)) images.push(name);
     else if (acceptableExtensions.code.includes(ext)) code.push(name);
-    // Any remaining xlsx/csv is the experiment table itself, not a resource.
+    // Any remaining spreadsheet is the experiment table itself, not a resource.
   }
 
   const readBase64 = async (fileName: string): Promise<string | null> => {

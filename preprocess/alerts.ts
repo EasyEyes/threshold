@@ -811,9 +811,11 @@ export const FREQUENCY_RESPONSE_FILE_INVALID_FORMAT = (
     )} has an invalid format: ${reason}.`,
     hint: `Frequency response files must end with ${alertValue(
       ".gainVFreq.xlsx",
-    )} or ${alertValue(".gainVFreq.csv")} and contain ${alertValue(
-      "frequency",
-    )} and ${alertValue("gain")} columns.`,
+    )}, ${alertValue(".gainVFreq.csv")}, or ${alertValue(
+      ".gainVFreq.numbers",
+    )} and contain ${alertValue("frequency")} and ${alertValue(
+      "gain",
+    )} columns.`,
     parameters: [
       "_calibrateSoundSimulateLoudspeaker",
       "_calibrateSoundSimulateMicrophone",
@@ -851,9 +853,9 @@ export const TARGET_SOUND_LIST_FILE_INVALID_FORMAT = (
     )} has an invalid format: ${reason}.`,
     hint: `Target sound list files must end with ${alertValue(
       ".targetSoundList.xlsx",
-    )} or ${alertValue(".targetSoundList.csv")} and contain ${alertValue(
-      "targetSound",
-    )} and ${alertParameter("targetSoundList")} columns.`,
+    )}, ${alertValue(".targetSoundList.csv")}, or ${alertValue(
+      ".targetSoundList.numbers",
+    )} and contain ${alertValue("Left")} and ${alertValue("Right")} columns.`,
     parameters: ["targetSoundList"],
   });
 };
@@ -1212,11 +1214,13 @@ export const FONT_WEIGHT_OUT_OF_RANGE = (
 export const SPREADSHEET_REJECTED = (
   fileName: string,
   error: SpreadsheetError,
+  parameters: string[] = [],
 ): Alert => {
   const file = alertValue(fileName);
   switch (error.code) {
     case "multipleTables":
       return makeAlert({
+        parameters,
         code: "spreadsheet-multiple-tables",
         name: "Spreadsheet has multiple tables",
         message: escapeAlertHtml(MULTIPLE_TABLES_MESSAGE),
@@ -1226,6 +1230,7 @@ export const SPREADSHEET_REJECTED = (
       });
     case "unsupportedFormat":
       return makeAlert({
+        parameters,
         code: "spreadsheet-unsupported-format",
         name: "Unsupported spreadsheet format",
         message: `EasyEyes cannot read ${file}. ${escapeAlertHtml(
@@ -1237,6 +1242,7 @@ export const SPREADSHEET_REJECTED = (
       });
     case "empty":
       return makeAlert({
+        parameters,
         code: "spreadsheet-empty",
         name: "Spreadsheet is empty",
         message: `${file} has no content.`,
@@ -1244,6 +1250,7 @@ export const SPREADSHEET_REJECTED = (
       });
     default:
       return makeAlert({
+        parameters,
         code: "spreadsheet-unreadable",
         name: "Cannot read spreadsheet",
         message: `EasyEyes cannot read ${file} as a spreadsheet.`,

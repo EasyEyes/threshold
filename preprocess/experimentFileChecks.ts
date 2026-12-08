@@ -41,6 +41,7 @@ import {
   PHRASE_FILE_MISSING,
   FONT_FEATURE_ANALYSIS_ERROR,
   makeAlert,
+  SPREADSHEET_REJECTED,
 } from "./alerts";
 import { parseFontVariableSettings } from "./fontCheck";
 import {
@@ -64,6 +65,10 @@ import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
 import { ExperimentTable } from "./experimentTable";
 import { alertParameter, alertValue } from "./alertHtml";
 import type { ResourceAvailability } from "./resourceCatalog";
+import {
+  isSoundResourceSpreadsheet,
+  SpreadsheetError,
+} from "./spreadsheet/validators";
 
 import {
   folderStructureCheckImage,
@@ -822,13 +827,13 @@ export const checkImpulseResponsePresence = (
   parameter: string,
 ): Alert[] => {
   const hasValidSuffix = (name: string) =>
-    /\.gainVTime\.(xlsx|csv)$/i.test(name);
+    isSoundResourceSpreadsheet(name, "gainVTime");
   const formatErrors = requestedImpulseResponseList
     .filter((name) => !hasValidSuffix(name))
     .map((name) =>
       IMPULSE_RESPONSE_FILE_INVALID_FORMAT(
         name,
-        "Filename must end with .gainVTime.xlsx or .gainVTime.csv",
+        "Filename must end with .gainVTime.csv, .gainVTime.xlsx, or .gainVTime.numbers",
         parameter,
       ),
     );
@@ -899,6 +904,11 @@ export const validateImpulseResponseFile = async (
 
     return null;
   } catch (error: unknown) {
+    if (error instanceof SpreadsheetError)
+      return SPREADSHEET_REJECTED(file.name, error, [
+        "_calibrateSoundSimulateLoudspeaker",
+        "_calibrateSoundSimulateMicrophone",
+      ]);
     // If there was an error parsing the file, return a format error
     return IMPULSE_RESPONSE_FILE_INVALID_FORMAT(
       file.name,
@@ -920,13 +930,13 @@ export const checkFrequencyResponsePresence = (
   parameter: string,
 ): Alert[] => {
   const hasValidSuffix = (name: string) =>
-    /\.gainVFreq\.(xlsx|csv)$/i.test(name);
+    isSoundResourceSpreadsheet(name, "gainVFreq");
   const formatErrors = requestedFrequencyResponseList
     .filter((name) => !hasValidSuffix(name))
     .map((name) =>
       FREQUENCY_RESPONSE_FILE_INVALID_FORMAT(
         name,
-        "Filename must end with .gainVFreq.xlsx or .gainVFreq.csv",
+        "Filename must end with .gainVFreq.csv, .gainVFreq.xlsx, or .gainVFreq.numbers",
       ),
     );
   const validRequested = requestedFrequencyResponseList.filter(hasValidSuffix);
@@ -971,6 +981,11 @@ export const validateFrequencyResponseFile = async (
 
     return null;
   } catch (error: unknown) {
+    if (error instanceof SpreadsheetError)
+      return SPREADSHEET_REJECTED(file.name, error, [
+        "_calibrateSoundSimulateLoudspeaker",
+        "_calibrateSoundSimulateMicrophone",
+      ]);
     // If there was an error parsing the file, return a format error
     return FREQUENCY_RESPONSE_FILE_INVALID_FORMAT(
       file.name,
@@ -995,13 +1010,13 @@ export const checkTargetSoundListPresence = async (
   fetchTargetSoundListFiles?: (names: string[]) => Promise<any[]>,
 ): Promise<Alert[]> => {
   const hasValidSuffix = (name: string) =>
-    /\.targetSoundList\.(xlsx|csv)$/i.test(name);
+    isSoundResourceSpreadsheet(name, "targetSoundList");
   const formatErrors = requestedTargetSoundListList
     .filter((item) => !hasValidSuffix(item.targetSoundList))
     .map((item) =>
       TARGET_SOUND_LIST_FILE_INVALID_FORMAT(
         item.targetSoundList,
-        "Filename must end with .targetSoundList.xlsx or .targetSoundList.csv",
+        "Filename must end with .targetSoundList.csv, .targetSoundList.xlsx, or .targetSoundList.numbers",
       ),
     );
   const validRequests = requestedTargetSoundListList.filter((item) =>
@@ -1044,8 +1059,9 @@ export const checkTargetSoundListPresence = async (
             );
 
         for (const requested of validRequests) {
-          const { errors: targetSoundListErrors } =
-            await parseTargetSoundListFile(
+          let targetSoundListErrors: string[];
+          try {
+            ({ errors: targetSoundListErrors } = await parseTargetSoundListFile(
               targetSoundListFiles.find(
                 (file: any) => file.name === requested.targetSoundList,
               ),
@@ -1054,7 +1070,16 @@ export const checkTargetSoundListPresence = async (
               ).file,
               requested.column,
               requested.conditionTrials,
+            ));
+          } catch (error) {
+            if (!(error instanceof SpreadsheetError)) throw error;
+            errors.push(
+              SPREADSHEET_REJECTED(requested.targetSoundList, error, [
+                parameter,
+              ]),
             );
+            continue;
+          }
           if (targetSoundListErrors.length > 0) {
             errors.push(
               makeAlert({
