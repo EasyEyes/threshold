@@ -73,12 +73,13 @@ describe("color pipeline test page (source contracts)", () => {
     expect(src).not.toMatch(/watch\.disabled = !colorCALConnected/);
   });
 
-  test("the page registers Tests 3, 6 and 9 in an extensible registry", () => {
+  test("the page registers Tests 3, 6, 9 and 10 in an extensible registry", () => {
     const src = read(path.join("components", "colorPipelineTestPage.js"));
     expect(src).toMatch(/const TESTS = \[/);
     expect(src).toMatch(/id: "bitDepth"/);
     expect(src).toMatch(/id: "chromaticity"/);
     expect(src).toMatch(/id: "transferFunction"/);
+    expect(src).toMatch(/id: "transparencyLinearity"/);
     // Every test declares explained, parseable fields.
     expect(src).toMatch(/fields: \[/);
     expect(src).toMatch(/explain:/);
@@ -110,6 +111,51 @@ describe("color pipeline test page (source contracts)", () => {
     // The new CSV columns are in the glossary.
     for (const col of ["series", "baseCode", "stepCode", "stepLabel"])
       expect(src).toContain(`"${col} (Test 9 only)"`);
+  });
+
+  test("Test 10 measures the colors the app itself draws for fontTransparency", () => {
+    const src = read(path.join("components", "colorPipelineTestPage.js"));
+    // The mix under test is the shipped one, not a copy of its formula.
+    expect(src).toMatch(
+      /import \{\s*getDrawnFont,[^}]*\} from "\.\/fontTransparency\.ts"/,
+    );
+    expect(src).toMatch(
+      /drawnRGB: \(t\) => drawnTextRGB\(fontColor, screenColor, t\)/,
+    );
+    // The levels and their comparison with the straight line come from an
+    // import-free module, which has its own tests
+    // (tests/transparencyLinearity.unit.test.ts).
+    expect(src).toMatch(
+      /import \{[^}]*analyzeTransparencyLinearity,[^}]*buildTransparencyPlan,[^}]*\} from "\.\/transparencyLinearity\.js"/,
+    );
+    expect(
+      read(path.join("components", "transparencyLinearity.js")),
+    ).not.toMatch(/^import /m);
+    // Defaults: white text on a black screen at tenths, control off.
+    expect(src).toMatch(
+      /default: "0; 0\.1; 0\.2; 0\.3; 0\.4; 0\.5; 0\.6; 0\.7; 0\.8; 0\.9; 1"/,
+    );
+    expect(src).toMatch(/parse: parseTransparencies/);
+    // The three plots, with categories placed at their transparencies:
+    // luminance, with the ideal as a dashed reference line and R² in the
+    // legend; the luminance residual in cd/m² about a zero line; and the
+    // departures of X, Y and Z in percent.
+    expect(src).toMatch(/Text luminance vs fontTransparency/);
+    expect(src).toMatch(/Residual analysis of linear-light mixing/);
+    expect(src).toMatch(/Departure from the straight line/);
+    expect(src).toMatch(/xValues,/);
+    expect(src).toMatch(/name: "Ideal linear response",[^}]*reference: true/);
+    expect(src).toMatch(/\(R² = \$\{rSquaredText\(linearLight\)\}\)/);
+    expect(src).toMatch(/yLabel: "Luminance residual \(cd\/m²/);
+    expect(src).toMatch(/name: "Measured − ideal luminance"/);
+    expect(src).toMatch(/zeroLine\("Ideal response \(zero residual\)"\)/);
+    // A reference line is dashed, and has no points.
+    expect(src).toMatch(/s\.reference \? REFERENCE_DASH : ""/);
+    expect(src).toMatch(/if \(s\.reference\) return;/);
+    // The new CSV columns are in the glossary, and the zip is named.
+    for (const col of ["mix", "transparency"])
+      expect(src).toContain(`"${col} (Test 10 only)"`);
+    expect(src).toMatch(/colorcal-test10-transparencyLinearity/);
   });
 
   test("each run downloads a zip holding the CSV and a report with a labeled plot", () => {

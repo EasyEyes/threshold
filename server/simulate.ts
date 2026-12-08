@@ -365,6 +365,67 @@ export async function simulate(
       (window as any).__SIM_OPTIONS__ = o;
     }, simOptions);
   }
+  // Deterministic device facts for early-compatibility E2E. These are
+  // test-only browser overrides; production RC/device detection is unchanged.
+  const compatibilityDevice = (simOptions as any)?.compatibilityDevice;
+  if (compatibilityDevice) {
+    await context.addInitScript((device: Record<string, unknown>) => {
+      if ("deviceMemory" in device) {
+        Object.defineProperty(navigator, "deviceMemory", {
+          configurable: true,
+          get: () => device.deviceMemory,
+        });
+      }
+      // Screen geometry and a deterministic user agent, so browser/OS
+      // identity and screen-size requirements can be exercised for real.
+      if (device.screen && Array.isArray(device.screen)) {
+        const [width, height] = device.screen as [number, number];
+        Object.defineProperty(window.screen, "width", {
+          configurable: true,
+          get: () => width,
+        });
+        Object.defineProperty(window.screen, "height", {
+          configurable: true,
+          get: () => height,
+        });
+      }
+      if (typeof device.userAgent === "string") {
+        Object.defineProperty(navigator, "userAgent", {
+          configurable: true,
+          get: () => device.userAgent,
+        });
+      }
+      if (
+        device.webglSupported === false ||
+        device.float16Supported === false
+      ) {
+        const proto = HTMLCanvasElement.prototype as any;
+        const original = proto.getContext;
+        const webglKinds = ["webgl2", "webgl", "experimental-webgl"];
+        proto.getContext = function (kind: string, ...args: unknown[]) {
+          if (device.webglSupported === false && webglKinds.includes(kind))
+            return null;
+          const context = original.call(this, kind, ...args);
+          if (
+            context &&
+            device.float16Supported === false &&
+            webglKinds.includes(kind)
+          ) {
+            // Hide the two capabilities used by the production float16 probe.
+            Object.defineProperty(context, "drawingBufferStorage", {
+              configurable: true,
+              value: undefined,
+            });
+            Object.defineProperty(context, "RGBA16F", {
+              configurable: true,
+              value: undefined,
+            });
+          }
+          return context;
+        };
+      }
+    }, compatibilityDevice);
+  }
   // Sim option improvedDistanceTrackingNearestXYPx: [xPx, yPx] in rc's own
   // convention (top-left origin, y down). Installed as an init script (not in
   // simulatedParticipant.ts) so it works identically on any ref — the A/B

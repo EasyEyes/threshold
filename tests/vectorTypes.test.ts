@@ -458,6 +458,35 @@ const typeErrorsFor = (errors: any[], name: string) =>
   );
 
 describe("compiler: glossary type recognition", () => {
+  it.each(["", "2*float"])(
+    "ignores an unused glossary parameter with unsupported type %j",
+    (type) => {
+      addGlossaryEntry("testVec2Numerical", type);
+      const errors = validateExperimentTable(
+        makeTable([
+          ["spacingDirection", "", "horizontal", "horizontal"],
+          ["targetKind", "", "letter", "letter"],
+          ["targetTask", "", "identify", "identify"],
+          ["thresholdParameter", "", "spacingDeg", "spacingDeg"],
+        ]),
+      );
+      expect(errors.filter((e) => e.kind === "error")).toEqual([]);
+    },
+  );
+
+  it("reports only the used parameter when multiple glossary types are invalid", () => {
+    addGlossaryEntry("testVec2Numerical", "");
+    addGlossaryEntry("testMat2x2Numerical", "2*float");
+    const errors = validateExperimentTable(
+      makeTable([["testVec2Numerical", "", "1, 2", "3, 4"]]),
+    );
+    const error = errors.find(
+      (e) => e.name === "Type in glossary is unsupported",
+    );
+    expect(error?.parameters).toEqual(["testVec2Numerical"]);
+    expect(error?.kind).toBe("error");
+  });
+
   it("accepts vector and matrix types in the glossary", () => {
     addGlossaryEntry("testVec2Numerical", "2*numerical");
     addGlossaryEntry("testMat2x2Numerical", "2x2*numerical");
@@ -479,6 +508,22 @@ describe("compiler: glossary type recognition", () => {
 });
 
 describe("compiler: glossary defaults for vector-typed parameters", () => {
+  it.each(["", "1, 2, 3"])(
+    "ignores an unused vector parameter with invalid default %j",
+    (def) => {
+      addGlossaryEntry("testVecBadDefault", "2*numerical", def);
+      const errors = validateExperimentTable(
+        makeTable([
+          ["spacingDirection", "", "horizontal", "horizontal"],
+          ["targetKind", "", "letter", "letter"],
+          ["targetTask", "", "identify", "identify"],
+          ["thresholdParameter", "", "spacingDeg", "spacingDeg"],
+        ]),
+      );
+      expect(errors.filter((e) => e.kind === "error")).toEqual([]);
+    },
+  );
+
   const defaultErrors = (errors: any[], name: string) =>
     errors.filter(
       (e) =>

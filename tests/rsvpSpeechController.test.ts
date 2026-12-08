@@ -25,6 +25,7 @@ import {
   type RsvpSpeechSessionPort,
   type RsvpSpeechTrialConfiguration,
 } from "../components/rsvpSpeech/rsvpSpeechController";
+import { createRsvpSpeechDiagnosticTrial } from "../components/rsvpSpeech/rsvpSpeechDiagnostics";
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
@@ -201,6 +202,90 @@ const makeHarness = (
 };
 
 describe("RsvpSpeechController", () => {
+  it.each([
+    "silence",
+    "manual",
+    "finishPhrase",
+    "allTargetsCorrect",
+    "responseCap",
+  ] as const)(
+    "records the actual %s decision and keeps the original provider result",
+    async (reason) => {
+      jest.useFakeTimers();
+      const harness = makeHarness();
+      const diagnostics = createRsvpSpeechDiagnosticTrial({
+        blockCondition: "1_1",
+        trialNumber: 1,
+        provider: "gemini-live",
+        targetWords: ["cat", "dog", "fish"],
+      });
+      const controller = new RsvpSpeechController(
+        makeConfiguration({
+          provider: "gemini-live",
+          diagnostics,
+          maximumResponseDurationMs: 20000,
+          finishPhrase: "Quit",
+        }),
+        harness.dependencies,
+      );
+      try {
+        await controller.prepare();
+        controller.startCapture();
+        harness.capture.emit(quietChunk());
+        controller.allowProviderFinalization();
+        expect(controller.hasRequestedFinish).toBe(false);
+        if (reason === "manual") controller.finishResponse();
+        if (reason === "silence") jest.advanceTimersByTime(8000);
+        if (reason === "finishPhrase") {
+          harness.session.emitText("cat Quit", false);
+          expect(diagnostics.record.finishReason).toBeUndefined();
+          expect(controller.hasRequestedFinish).toBe(false);
+          harness.session.emitText("cat Quit");
+          jest.advanceTimersByTime(0);
+          expect(diagnostics.record.firstInterimFinishPhrase?.text).toBe(
+            "cat Quit",
+          );
+          expect(diagnostics.record.firstSettledFinishPhrase?.text).toBe(
+            "cat Quit",
+          );
+        }
+        if (reason === "allTargetsCorrect") {
+          harness.session.emitText("cat dog fish");
+          jest.advanceTimersByTime(0);
+        }
+        if (reason === "responseCap") {
+          for (let second = 0; second < 20; second++) {
+            harness.capture.emit({
+              ...quietChunk(),
+              samples: Int16Array.from({ length: 1600 }, (_, i) =>
+                i % 2 ? 16000 : -16000,
+              ),
+            });
+            jest.advanceTimersByTime(1000);
+          }
+        }
+        expect(diagnostics.record.finishReason).toBe(reason);
+        expect(controller.hasRequestedFinish).toBe(true);
+        expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+        expect(diagnostics.record.timings.providerFinalRequested).toBeDefined();
+        const now = performance.now();
+        harness.session.complete({
+          ...makeResult(),
+          completedAtMs: now,
+          text: "Cat, Quit.",
+          committedSegments: [{ text: "Cat, Quit.", receivedAtMs: now }],
+        });
+        await controller.waitForResult();
+        expect(diagnostics.record.providerResult?.text).toBe("Cat, Quit.");
+        expect(JSON.stringify(diagnostics.record)).not.toContain(
+          "session-token",
+        );
+      } finally {
+        await controller.close();
+        jest.useRealTimers();
+      }
+    },
+  );
   it("rejects unscorable normalized targets before opening the microphone", () => {
     expect(
       () =>
@@ -270,8 +355,14 @@ describe("RsvpSpeechController", () => {
       configurable: true,
     });
     const harness = makeHarness();
+    const diagnostics = createRsvpSpeechDiagnosticTrial({
+      blockCondition: "1_1",
+      trialNumber: 1,
+      provider: "elevenlabs",
+      targetWords: ["cat", "dog", "fish"],
+    });
     const controller = new RsvpSpeechController(
-      makeConfiguration(),
+      makeConfiguration({ diagnostics }),
       harness.dependencies,
     );
     try {
@@ -305,12 +396,16 @@ describe("RsvpSpeechController", () => {
         } as unknown as KeyboardEvent);
       }
       expect(harness.session.requestCommit).not.toHaveBeenCalled();
+      expect(diagnostics.record.finishReason).toBeUndefined();
+      expect(controller.hasRequestedFinish).toBe(false);
       handler({
         code: "Space",
         target: { tagName: "BODY" },
         preventDefault,
       } as unknown as KeyboardEvent);
       expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      expect(diagnostics.record.finishReason).toBe("space");
+      expect(controller.hasRequestedFinish).toBe(true);
       expect(preventDefault).toHaveBeenCalledTimes(1);
       expect(listeners.has("keydown")).toBe(false);
       handler({
@@ -532,6 +627,166 @@ describe("RsvpSpeechController", () => {
     expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
     await controller.close();
   });
+
+  it.each(["cat dog fish", "cat I don't know"])(
+    "finishes Gemini promptly, but only after presentation: %s",
+    async (text) => {
+      jest.useFakeTimers();
+      const harness = makeHarness();
+      const controller = new RsvpSpeechController(
+        makeConfiguration({ provider: "gemini-live" }),
+        harness.dependencies,
+      );
+      await controller.prepare();
+      controller.startCapture();
+      harness.capture.emit(quietChunk());
+      harness.session.emitText(text);
+      jest.advanceTimersByTime(1_000);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+      harness.session.emitText(text, false);
+      controller.allowProviderFinalization();
+      jest.advanceTimersByTime(50);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+      harness.session.emitText(text);
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      harness.session.complete({ ...makeResult(), text });
+      await expect(controller.waitForResult()).resolves.toMatchObject({ text });
+    },
+  );
+
+  it("finishes on a settled form of I'm done, not on a near miss or interim result", async () => {
+    jest.useFakeTimers();
+    const harness = makeHarness();
+    const controller = new RsvpSpeechController(
+      makeConfiguration({ provider: "gemini-live", finishPhrase: "I'm done" }),
+      harness.dependencies,
+    );
+    try {
+      await controller.prepare();
+      controller.startCapture();
+      harness.capture.emit(quietChunk());
+      controller.allowProviderFinalization();
+
+      harness.session.emitText("cat I'm down");
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+
+      harness.session.emitText("cat I am done", false);
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+
+      harness.session.emitText("cat I am done");
+      jest.advanceTimersByTime(0);
+      expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      harness.session.complete({ ...makeResult(), text: "cat I am done" });
+      await expect(controller.waitForResult()).resolves.toMatchObject({
+        text: "cat I am done",
+      });
+    } finally {
+      await controller.close();
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(["finish key", "silence window"])(
+    "keeps an empty Gemini result after the %s",
+    async (ending) => {
+      jest.useFakeTimers();
+      const harness = makeHarness();
+      const controller = new RsvpSpeechController(
+        makeConfiguration({
+          provider: "gemini-live",
+          maximumResponseDurationMs: 20000,
+        }),
+        harness.dependencies,
+      );
+      await controller.prepare();
+      controller.startCapture();
+      harness.capture.emit(quietChunk());
+      controller.allowProviderFinalization();
+      if (ending === "finish key")
+        expect(controller.finishResponse()).toBe(true);
+      else jest.advanceTimersByTime(8000);
+      expect(harness.session.requestCommit).toHaveBeenCalledTimes(1);
+      harness.session.complete({
+        ...makeResult(),
+        text: "",
+        committedSegments: [],
+      });
+      await expect(controller.waitForResult()).resolves.toMatchObject({
+        text: "",
+      });
+    },
+  );
+
+  it("does not reject an empty Gemini result because of input energy", async () => {
+    jest.useFakeTimers();
+    const harness = makeHarness();
+    const controller = new RsvpSpeechController(
+      makeConfiguration({ provider: "gemini-live" }),
+      harness.dependencies,
+    );
+    await controller.prepare();
+    controller.startCapture();
+    const samples = Int16Array.from({ length: 1600 }, (_, i) =>
+      Math.round(1000 * Math.sin((2 * Math.PI * 180 * i) / 16000)),
+    );
+    for (let i = 0; i < 3; i++) {
+      harness.capture.emit({ ...quietChunk(), samples });
+      jest.advanceTimersByTime(105);
+    }
+    controller.allowProviderFinalization();
+    controller.finishResponse();
+    harness.session.complete({
+      ...makeResult(),
+      text: "",
+      committedSegments: [],
+    });
+    await expect(controller.waitForResult()).resolves.toMatchObject({
+      text: "",
+    });
+  });
+
+  it.each(["muted", "ended"] as const)(
+    "invalidates Gemini if the microphone becomes %s during drain",
+    async (state) => {
+      const drain = deferred<void>();
+      const capture = Object.assign(new FakeCapture(), {
+        stopAndDrain: () => drain.promise,
+      });
+      const harness = makeHarness({ capture });
+      let reportHealth!: Parameters<MicrophoneSession["subscribeToHealth"]>[0];
+      jest
+        .spyOn(harness.microphone, "subscribeToHealth")
+        .mockImplementation((listener) => {
+          reportHealth = listener;
+          return jest.fn();
+        });
+      const controller = new RsvpSpeechController(
+        makeConfiguration({ provider: "gemini-live" }),
+        harness.dependencies,
+      );
+      await controller.prepare();
+      controller.startCapture();
+      harness.capture.emit(quietChunk());
+      harness.session.emitText("cat");
+      controller.allowProviderFinalization();
+      controller.finishResponse();
+      const failed = expect(controller.waitForResult()).rejects.toMatchObject({
+        code: "captureFailed",
+      });
+      reportHealth({
+        state,
+        readyState: state === "muted" ? "live" : "ended",
+        enabled: true,
+        muted: state === "muted",
+      });
+      drain.resolve(undefined);
+      await failed;
+      expect(harness.session.requestCommit).not.toHaveBeenCalled();
+    },
+  );
 
   it("finishes a partial answer on the spoken command and waits for provider output", async () => {
     jest.useFakeTimers();

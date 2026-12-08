@@ -706,6 +706,16 @@ export const prepareExperimentFileForThreshold = async (
     );
     fillCurrentExperiment("_prolific2ScreenerSet", "_prolific2ScreenerSet");
     fillCurrentExperiment("_prolific2StudyLabel", "_prolific2StudyLabel");
+    // Save glossary defaults too, so a study keeps the return mode it was
+    // compiled with when the glossary default changes to screenOut.
+    for (const parameter of [
+      "_prolific3IncompatibilityReturn",
+      "_prolific3IncompatibilityPayment",
+      "_prolific3IncompatibilityMaxProportion",
+    ]) {
+      const v = table.colBOrDefault(parameter);
+      if (v) user.currentExperiment[parameter] = v;
+    }
 
     fillCurrentExperiment("_authors", "_authors");
     fillCurrentExperiment("_authorAffiliations", "_authorAffiliations");

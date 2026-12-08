@@ -8,7 +8,14 @@
  * @jest-environment jsdom
  */
 import { loadPhrasesForTests } from "./helpers/phrases";
-import { summarizeKnownDeviceFacts } from "../components/compatibilityUI";
+import { summarizeKnownDeviceFacts as summarizeEvaluation } from "../components/compatibilityUI";
+import { evaluateDeviceRequirements } from "../components/deviceEvaluation";
+
+const summarizeKnownDeviceFacts = (reader: any, rc: any) =>
+  summarizeEvaluation(
+    evaluateDeviceRequirements(reader, rc),
+    rc?.language?.value || "en",
+  );
 
 const mkReader = (rows: Record<string, string[]>): any => ({
   _blockCount: 1,

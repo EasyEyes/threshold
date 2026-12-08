@@ -2,54 +2,18 @@ import { onStudyTermination } from "./interaction/termination";
 /**
  * EasyEyes Device-Compatibility Flow
  *
- * One-stop orchestrator for the participant-facing "Device Compatibility"
- * sequence at the start of every study. Replaces the inline pile of
- * camera-selection / headphone-check / system-check code that used to
- * live directly in `threshold.js`.
+ * The initial evaluation is recorded before any interactive step, so an early
+ * exit cannot hide an unmet need. Decisive failures go straight to the
+ * explanatory compatibility report. Otherwise the participant proceeds through:
  *
- *   ┌──────────────────────────────────────────────────────────┐
- *   │ 1. Compatibility preview page                            │
- *   │    - Lists which compatibility tests are about to run.   │
- *   │    - Shows what EasyEyes already knows about the         │
- *   │      participant's device, including issues that the     │
- *   │      tests cannot fix (e.g. wrong browser, screen too    │
- *   │      small, missing memory). The participant sees ALL    │
- *   │      problems up front so they can decide whether to     │
- *   │      switch device, install headphones, etc.             │
- *   │    - Single "Run tests" button.                          │
- *   └──────────────┬───────────────────────────────────────────┘
- *                  │   (only the steps that the study needs)
- *                  ▼
- *   ┌──────────────────────────────────────────────────────────┐
- *   │ 2. Choose camera (RemoteCalibrator), if calibrateDistance│
- *   │    Bool is enabled. Composed of up to three sub-pages    │
- *   │    rendered by RC: Choose Camera → Choose Screen →       │
- *   │    Camera Resolution.                                    │
- *   └──────────────┬───────────────────────────────────────────┘
- *                  │
- *                  ▼
- *   ┌──────────────────────────────────────────────────────────┐
- *   │ 3. Headphone check (Milne et al. 2020), if               │
- *   │    headphoneCheckIsNeeded() returns true.                │
- *   └──────────────┬───────────────────────────────────────────┘
- *                  │
- *                  ▼
- *   ┌──────────────────────────────────────────────────────────┐
- *   │ 4. Final compatibility report (displayCompatibilityMsg). │
- *   │    The single "OK / rejected" page the participant sees. │
- *   │    Includes the headphone-check verdict folded in.       │
- *   └──────────────────────────────────────────────────────────┘
+ *   1. Title page
+ *   2. Preview of known facts and upcoming tests
+ *   3. Camera selection, when distance calibration requires it
+ *   4. Headphone check, when required
+ *   5. Final compatibility report, re-evaluated after those steps
  *
- * Every sub-page in this flow shares a common "chrome" -- a fixed
- * page title in the upper-left (or upper-right in RTL) that reads
- * "Device Compatibility" + step name, plus an optional language
- * selector mirrored in the opposite corner -- so the participant
- * perceives the whole sequence as one section.
- *
- * The shared chrome and the ✓/✗ "known device facts" checklist live in
- * `compatibilityUI.js` so this preview page and the final report page
- * (`compatibilityCheck.js`) render identically without importing UI from
- * each other.
+ * All sub-pages share one visual chrome. The preview and final report use the
+ * same ✓/✗ known-device-facts checklist from compatibilityUI.js.
  */
 
 import Swal from "sweetalert2";
@@ -57,9 +21,11 @@ import { readi18nPhrases } from "./readPhrases";
 import { isFullscreen, requestFullscreenSafe } from "./utils";
 import {
   checkSystemCompatibility,
+  shouldRejectEarlyCompatibility,
   createCameraPageLanguageMenu,
   displayCompatibilityMessage,
   handleCantReadQROnError,
+  hideCompatibilityMessage,
   showExperimentEnding,
 } from "./compatibilityCheck";
 import {
@@ -86,6 +52,12 @@ import {
   runHeadphoneCheck,
 } from "./headphoneCheck";
 import { status } from "./global";
+import {
+  publishPhaseEntered,
+  SIM_PHASE,
+  simulateActive,
+} from "./simulatedState.ts";
+import { showTitlePage } from "./titlePage.js";
 import { formCalibrationList } from "./useCalibration";
 import { renderMarkdown } from "./markdownInline.js";
 import { neededSoundOutputKinds } from "./soundOutput";
@@ -575,10 +547,10 @@ const runHeadphoneCheckStep = async ({ paramReader, rc, psychoJS }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Step: final compatibility report. Calls into the existing
-// `displayCompatibilityMessage` and forwards every dependency that the page
-// still needs (PsychoJS, KeypadHandler, ConnectionManager, etc.). Folds the
-// headphone-check result into the report notes before rendering.
+// Step: final compatibility report. Uses the supplied initial evaluation,
+// or evaluates now after camera/headphone checks. Forwards every dependency
+// that the page still needs (PsychoJS, KeypadHandler, ConnectionManager,
+// etc.). Folds the headphone-check result into the report notes when present.
 // ---------------------------------------------------------------------------
 const runFinalCompatibilityReportStep = async ({
   paramReader,
@@ -586,6 +558,7 @@ const runFinalCompatibilityReportStep = async ({
   psychoJS,
   measureMeters,
   headphoneCheckResult,
+  initialCompMsg = null,
   keypad,
   KeypadHandler,
   _key_resp_event_handlers,
@@ -606,16 +579,24 @@ const runFinalCompatibilityReportStep = async ({
   const headphoneCheckMeetsRequirement =
     !headphoneCheckRan || headphoneCheckResult.meetsRequirement;
 
-  const compMsg = await checkSystemCompatibility(
-    paramReader,
-    rc.language.value,
-    rc,
-    true,
-    psychoJS,
-    measureMeters,
-    paramReader.read("_needBrowserActualName")[0],
-    headphoneCheckMeetsRequirement,
-  );
+  const compMsg =
+    initialCompMsg ??
+    (await checkSystemCompatibility(
+      paramReader,
+      rc.language.value,
+      rc,
+      true,
+      psychoJS,
+      measureMeters,
+      // The initial check already honored _needBrowserActualName. Reuse the
+      // resolved identity instead of asking a write-in participant twice.
+      "allowSpoofing",
+      headphoneCheckMeetsRequirement,
+      {
+        cameraEvaluatedBool: willCalibrateDistance(paramReader),
+        headphoneCheckEvaluatedBool: headphoneCheckRan,
+      },
+    ));
   if (status.terminated) return rejectionResult();
 
   // Closure that re-renders the headphone-check summary in any language.
@@ -711,14 +692,15 @@ const runFinalCompatibilityReportStep = async ({
     getHeadphoneCheckSummary,
     headphoneCheckMeetsRequirement,
     compMsg.unmetNeeds,
+    compMsg.evaluation,
   );
 };
 
 // ---------------------------------------------------------------------------
-// Public orchestrator. Pure top-down readability: preview → camera → headphone
-// → final report. Returns the displayCompatibilityMessage result shape
-// (plus terminationLabel/unmetNeeds on every settlement), so threshold.js
-// can keep using the result downstream.
+// Public orchestrator. Records the initial verdict, then either settles a
+// decisive rejection or runs title → preview → camera → headphone → final
+// report. Every result carries terminationLabel/unmetNeeds so threshold.js
+// can preserve the current verdict in the results file.
 // ---------------------------------------------------------------------------
 //
 // `needPhoneSurveyRef` / `needComputerSurveyBoolRef` are the global
@@ -745,9 +727,73 @@ export const runDeviceCompatibilityFlow = async ({
   needComputerSurveyBoolRef,
   EasyEyesPeer,
   quitPsychoJS,
+  // threshold.js's routine stamp: status.currentFunction plus the side
+  // channels every other startup routine gets (interaction-phase telemetry,
+  // log notice, sim EE state, chaos injection). Bare assignment when absent.
+  setCurrentFn = (fnName) => {
+    status.currentFunction = fnName;
+  },
 }) => {
   const testPlan = buildTestPlan(paramReader);
-  const knownFacts = summarizeKnownDeviceFacts(paramReader, rc);
+  // Own the routine stamp for the whole flow: the gate below runs before any
+  // participant-facing page, and threshold.js no longer stamps it beforehand.
+  setCurrentFn("compatibilityFlow");
+  if (simulateActive) publishPhaseEntered(SIM_PHASE.COMPATIBILITY);
+  const reportDependencies = {
+    paramReader,
+    rc,
+    psychoJS,
+    measureMeters,
+    keypad,
+    KeypadHandler,
+    _key_resp_event_handlers,
+    _key_resp_allKeys,
+    ConnectionManager,
+    ConnectionManagerDisplay,
+    getConnectionManagerDisplay,
+    handleLanguageChangeForConnectionManagerDisplay,
+    keypadRequiredInExperiment,
+    needPhoneSurveyRef,
+    needComputerSurveyBoolRef,
+    EasyEyesPeer,
+    quitPsychoJS,
+  };
+
+  // Record the initial verdict before any interactive step can be abandoned.
+  // Decisive failures skip title/camera and go straight to the same
+  // explanatory report used at the end of the full flow.
+  const initialCompMsg = await checkSystemCompatibility(
+    paramReader,
+    rc.language.value,
+    rc,
+    true,
+    psychoJS,
+    measureMeters,
+    paramReader.read("_needBrowserActualName")[0],
+    true,
+  );
+  if (status.terminated) return rejectionResult("", initialCompMsg.unmetNeeds);
+  let previewEvaluation = initialCompMsg.evaluation;
+  if (shouldRejectEarlyCompatibility(initialCompMsg)) {
+    const earlyReport = await runFinalCompatibilityReportStep({
+      ...reportDependencies,
+      headphoneCheckResult: null,
+      initialCompMsg,
+    });
+    if (!earlyReport.proceedBool) return earlyReport;
+    previewEvaluation = earlyReport.evaluation;
+    hideCompatibilityMessage();
+  }
+
+  const knownFacts = summarizeKnownDeviceFacts(
+    previewEvaluation,
+    rc.language.value,
+  );
+  setCurrentFn("titlePage");
+  await showTitlePage(paramReader, rc);
+  if (status.terminated) return rejectionResult();
+  setCurrentFn("compatibilityFlow");
+  if (simulateActive) publishPhaseEntered(SIM_PHASE.COMPATIBILITY);
 
   await showCompatibilityPreviewPage({
     paramReader,
@@ -803,24 +849,8 @@ export const runDeviceCompatibilityFlow = async ({
   // returned so the caller's existing flow keeps working unchanged.
   if (status.terminated) return rejectionResult();
   const reportResult = await runFinalCompatibilityReportStep({
-    paramReader,
-    rc,
-    psychoJS,
-    measureMeters,
+    ...reportDependencies,
     headphoneCheckResult,
-    keypad,
-    KeypadHandler,
-    _key_resp_event_handlers,
-    _key_resp_allKeys,
-    ConnectionManager,
-    ConnectionManagerDisplay,
-    getConnectionManagerDisplay,
-    handleLanguageChangeForConnectionManagerDisplay,
-    keypadRequiredInExperiment,
-    needPhoneSurveyRef,
-    needComputerSurveyBoolRef,
-    EasyEyesPeer,
-    quitPsychoJS,
   });
 
   // Block 0 (compat exit): route all sound — the calibration library's

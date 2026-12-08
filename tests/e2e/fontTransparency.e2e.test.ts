@@ -3,9 +3,15 @@
  *
  * Glossary: fontTransparency (default 1, range 0 to 1) scales the "A" of
  * fontColorRGBA. With color A and fontTransparency a, the effective
- * transparency is a*A, and a fully covered pixel shows
+ * transparency is t = a*A. The font and screen colors are mixed in LINEAR
+ * LIGHT, not on their RGB values: a fully covered pixel shows the RGB value
+ * whose light is
  *
- *   a*A * (R, G, B) + (1 - a*A) * background
+ *   t * light(R, G, B) + (1 - t) * light(screen)
+ *
+ * and the text is drawn opaque in that color (section 3). A stim's own
+ * opacity, which blends RGB values, is no longer what fontTransparency
+ * uses, but TextStim still offers it (sections 1 and 2).
  *
  * thresholdParameter=fontTransparency lets QUEST control it.
  *
@@ -73,7 +79,8 @@ test.describe("fontTransparency", () => {
   });
 
   // ------------------------------------------------------------------
-  // 1. The blend: opacity * color + (1 - opacity) * background.
+  // 1. A stim's own opacity: opacity * color + (1 - opacity) * background,
+  //    on RGB values.
   // ------------------------------------------------------------------
 
   // Chosen so each channel's covered pixel is an extreme of the box:
@@ -139,8 +146,9 @@ test.describe("fontTransparency", () => {
   });
 
   // ------------------------------------------------------------------
-  // 2. Precision: with color management on, opacity must not move in
-  //    steps of 1/255 (which is how PIXI carries a sprite's alpha).
+  // 2. Precision of a stim's own opacity: with color management on, it
+  //    must not move in steps of 1/255 (which is how PIXI carries a
+  //    sprite's alpha).
   // ------------------------------------------------------------------
 
   test("float16: a faint opacity is exact, not rounded to a 1/255 step", async ({
@@ -194,13 +202,38 @@ test.describe("fontTransparency", () => {
   //    Block 2: QUEST on fontTransparency.
   //    Block 3: fontTransparency 0.1 with a color whose A is 0.5, plus a
   //             targetContrast, which must have no effect on text.
+  //    Every word must be drawn opaque, in the linear-light mix of its
+  //    font color and the screen.
   // ------------------------------------------------------------------
 
   // Screen background (screenColorRGBA default) behind every word.
   const SCREEN = 0.92;
+  // The R, G, B of each block's fontColorRGBA in the table.
+  const FONT_RGB: Record<string, number[]> = {
+    "1_1": [1, 0, 0],
+    "2_1": [0, 0.5, 0],
+    "3_1": [0, 0, 1],
+  };
   // The results CSV keeps about ten significant digits; compare to six
   // decimal places.
   const CSV_DIGITS = 6;
+
+  // The sRGB transfer curve (RGB value <-> linear light), written out here
+  // so that the check does not lean on the app's own copy.
+  const toLight = (value: number) =>
+    value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+  const toRgbValue = (light: number) =>
+    light <= 0.0031308
+      ? 12.92 * light
+      : 1.055 * Math.pow(light, 1 / 2.4) - 0.055;
+
+  /** The color of a word: its font color mixed with the screen, in light. */
+  const mixedColor = (fontRgb: number[], transparency: number): number[] =>
+    fontRgb.map((c) =>
+      toRgbValue(
+        transparency * toLight(c) + (1 - transparency) * toLight(SCREEN),
+      ),
+    );
 
   type Sample = {
     opacity: number;
@@ -263,22 +296,23 @@ test.describe("fontTransparency", () => {
     return { errors, samples, trials, block };
   };
 
-  /** Covered-pixel error of one sampled word, against the blend formula. */
-  const blendError = (s: Sample): number => {
-    const fg = /\(([^)]+)\)/
+  /** The color a sampled word's stim was given, as R, G, B in 0…1. */
+  const stimColor = (s: Sample): number[] =>
+    /\(([^)]+)\)/
       .exec(s.color)![1]
       .split(",")
       .slice(0, 3)
       .map((v) => parseFloat(v) / 255);
-    return Math.max(
-      ...fg.map((c, i) => {
-        const expected = s.opacity * c + (1 - s.opacity) * SCREEN;
+
+  /** Covered-pixel error of one sampled word, against the color expected. */
+  const pixelError = (s: Sample, expected: number[]): number =>
+    Math.max(
+      ...expected.map((e, i) => {
         // The covered pixel is the extreme on the far side of the background.
-        const measured = expected >= SCREEN ? s.max[i] : s.min[i];
-        return Math.abs(measured - expected);
+        const measured = e >= SCREEN ? s.max[i] : s.min[i];
+        return Math.abs(measured - e);
       }),
     );
-  };
 
   const checkStudy = (
     { errors, samples, trials, block }: Awaited<ReturnType<typeof runStudy>>,
@@ -328,19 +362,28 @@ test.describe("fontTransparency", () => {
       );
     }
 
-    // Three words per trial, each drawn at its trial's effective
-    // transparency, and blended with the screen as the glossary says.
+    // Three words per trial. Each is drawn opaque, in the linear-light mix
+    // of its trial's font color and the screen at the trial's effective
+    // transparency, and its covered pixels show that color.
     expect(samples).toHaveLength(3 * trials.length);
     samples.forEach((s, i) => {
       const trial = trials[Math.floor(i / 3)];
-      expect(s.opacity).toBeCloseTo(
-        Number(trial.actualFontEffectiveTransparency),
-        CSV_DIGITS,
+      const transparency = Number(trial.actualFontEffectiveTransparency);
+      const expected = mixedColor(
+        FONT_RGB[trial.block_condition],
+        transparency,
       );
-      expect(
-        blendError(s),
-        `word ${i} (trial ${Math.floor(i / 3)}, opacity ${s.opacity})`,
-      ).toBeLessThan(pixelTolerance);
+      const word = `word ${i} (trial ${Math.floor(
+        i / 3,
+      )}, transparency ${transparency})`;
+      expect(s.opacity, word).toBe(1);
+      stimColor(s).forEach((c, channel) =>
+        expect(c, `${word}, channel ${channel}`).toBeCloseTo(
+          expected[channel],
+          CSV_DIGITS,
+        ),
+      );
+      expect(pixelError(s, expected), word).toBeLessThan(pixelTolerance);
     });
   };
 
@@ -365,7 +408,7 @@ test.describe("fontTransparency", () => {
       () => (window as any).__EEcolorPipeline,
     );
     expect(pipeline.applied).toBe(false);
-    // 8-bit alpha, then 8-bit output: up to two steps from the ideal blend.
+    // 8-bit color, then 8-bit output: up to two steps from the ideal mix.
     checkStudy(run, 2 * LSB);
   });
 });

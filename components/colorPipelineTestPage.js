@@ -19,9 +19,11 @@
  *      explained parameters. Tests are defined in the TESTS registry below;
  *      to add one, append a definition (fields + run) and nothing else.
  *      Currently: protocol Test 3 (effective bit depth), Test 6
- *      (chromaticity / color-space tagging), and Test 9 (transfer function
+ *      (chromaticity / color-space tagging), Test 9 (transfer function
  *      & the visual display-precision test's step series on black vs. the
- *      gray pedestal, with EasyEyes' dither suspended for the run).
+ *      gray pedestal, with EasyEyes' dither suspended for the run), and
+ *      Test 10 (fontTransparency: is the light of the text a straight
+ *      line in transparency?).
  *   5. after each test, downloads a zip holding the raw CSV plus a
  *      self-contained report.html: the pipeline configuration, the
  *      parameters used, a titled/labeled SVG plot, and a glossary of every
@@ -52,6 +54,17 @@ import {
   DISPLAY_PRECISION_LEVELS,
   PEDESTAL_CODE,
 } from "./displayPrecisionScoring.js";
+import {
+  getDrawnFont,
+  rgbOfColorRGBA,
+  srgbToLinear,
+} from "./fontTransparency.ts";
+import {
+  STEP_MIN_FRACTION,
+  analyzeTransparencyLinearity,
+  buildTransparencyPlan,
+  parseTransparencies,
+} from "./transparencyLinearity.js";
 
 // ------------------------------ reference data -------------------------
 
@@ -130,6 +143,15 @@ const perStepStats = (records) => {
 
 const PLOT_COLORS = ["#2563eb", "#16a34a", "#dc2626", "#9333ea", "#ca8a04"];
 
+// Closest two x-axis labels may sit when categories are placed at their
+// values (svgLineChart's xValues).
+const MIN_X_LABEL_GAP_PX = 34;
+
+// A reference line (a series with `reference: true`, e.g. an ideal) is not
+// data: it is drawn dashed in a neutral color, without points.
+const REFERENCE_COLOR = "#444";
+const REFERENCE_DASH = ` stroke-dasharray="6 4"`;
+
 const niceTicks = (min, max, n = 6) => {
   if (!(max > min)) return [min];
   const span = max - min;
@@ -163,12 +185,18 @@ const logTicks = (min, max) => {
 
 /**
  * Categorical-x line chart: one polyline+points per series.
- * series: [{name, values}] with values.length === categories.length.
+ * series: [{name, values, reference?}] with values.length ===
+ * categories.length. A series with `reference: true` is a reference line
+ * (e.g. an ideal): dashed, neutral, without points. The other series take
+ * the plot colors in order.
  * yScale: "linear" (default) or "log" — a log axis shows a display's
  * transfer function as the near-straight line it is, and keeps the
  * near-black levels (a few tenths of a nit) legible next to white
  * (hundreds of nits). Values that cannot be placed on the axis (non-finite,
  * or ≤ 0 on a log axis) are skipped.
+ * xValues (optional): the number each category stands for. The categories
+ * are then placed at those values instead of evenly, so that a straight
+ * line in x plots straight even when the values are unevenly spaced.
  */
 const svgLineChart = ({
   title,
@@ -176,6 +204,7 @@ const svgLineChart = ({
   yLabel,
   categories,
   series,
+  xValues,
   width = 800,
   height = 460,
   yScale = "linear",
@@ -199,10 +228,14 @@ const svgLineChart = ({
     yMin -= pad;
     yMax += pad;
   }
+  const xMin = xValues ? Math.min(...xValues) : 0;
+  const xSpan = xValues ? Math.max(...xValues) - xMin : 0;
   const x = (i) =>
     m.left +
     (categories.length === 1
       ? plotW / 2
+      : xValues
+      ? ((xValues[i] - xMin) / xSpan) * plotW
       : (i / (categories.length - 1)) * plotW);
   const frac = (v) =>
     log
@@ -224,17 +257,28 @@ const svgLineChart = ({
       title,
     )}</text>`,
   );
+  // Data series take the plot colors in order; reference lines do not use
+  // one up.
+  let dataSeriesCount = 0;
+  const colors = series.map((s) =>
+    s.reference
+      ? REFERENCE_COLOR
+      : PLOT_COLORS[dataSeriesCount++ % PLOT_COLORS.length],
+  );
   // legend (top, under the title)
   let lx = m.left;
   series.forEach((s, si) => {
-    const c = PLOT_COLORS[si % PLOT_COLORS.length];
+    const c = colors[si];
     parts.push(
       `<line x1="${lx}" y1="42" x2="${
         lx + 22
-      }" y2="42" stroke="${c}" stroke-width="2"/>`,
-      `<circle cx="${lx + 11}" cy="42" r="3" fill="${c}"/>`,
-      `<text x="${lx + 28}" y="46">${escapeHtml(s.name)}</text>`,
+      }" y2="42" stroke="${c}" stroke-width="2"${
+        s.reference ? REFERENCE_DASH : ""
+      }/>`,
     );
+    if (!s.reference)
+      parts.push(`<circle cx="${lx + 11}" cy="42" r="3" fill="${c}"/>`);
+    parts.push(`<text x="${lx + 28}" y="46">${escapeHtml(s.name)}</text>`);
     lx += 40 + s.name.length * 6.5;
   });
   // axes
@@ -255,8 +299,13 @@ const svgLineChart = ({
       `<text x="${m.left - 8}" y="${ty + 4}" text-anchor="end">${t}</text>`,
     );
   }
+  // Evenly spaced categories: label every xEvery-th. Categories placed at
+  // their values can crowd, so there a label is skipped when it would run
+  // into the one before it.
+  let lastLabelX = -Infinity;
   categories.forEach((c, i) => {
-    if (i % xEvery) return;
+    if (xValues ? x(i) - lastLabelX < MIN_X_LABEL_GAP_PX : i % xEvery) return;
+    lastLabelX = x(i);
     parts.push(
       `<text x="${x(i)}" y="${
         m.top + plotH + 18
@@ -276,14 +325,17 @@ const svgLineChart = ({
   );
   // series
   series.forEach((s, si) => {
-    const c = PLOT_COLORS[si % PLOT_COLORS.length];
+    const c = colors[si];
     const pts = s.values
       .map((v, i) => (plottable(v) ? `${x(i)},${y(v)}` : null))
       .filter(Boolean)
       .join(" ");
     parts.push(
-      `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2"/>`,
+      `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2"${
+        s.reference ? REFERENCE_DASH : ""
+      }/>`,
     );
+    if (s.reference) return;
     s.values.forEach((v, i) => {
       if (plottable(v))
         parts.push(`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${c}"/>`);
@@ -448,6 +500,14 @@ const CSV_COLUMN_GLOSSARY = [
   [
     "stepLabel (Test 9 only)",
     "Human-readable step: 'transfer', 'base', or '1/4095' … '1/127'.",
+  ],
+  [
+    "mix (Test 10 only)",
+    "How the font and screen colors were mixed for this level. 'linearLight' = on light, as fontTransparency does: fg is the color EasyEyes draws the text in. 'rgbValues' = on RGB values, the control: fg = transparency × font + (1 − transparency) × screen. The two mixes are the same color at transparency 0 and 1, which are measured once, as 'linearLight'.",
+  ],
+  [
+    "transparency (Test 10 only)",
+    "The fontTransparency of this level (0–1): 0 = the screen alone, 1 = the font color at full strength.",
   ],
 ];
 
@@ -631,6 +691,58 @@ const baseLabelOf = (base) =>
 const fmtCode = (v) => `${v.toFixed(7)} (×255 = ${(v * 255).toFixed(2)})`;
 
 const fmtOrDash = (v, digits) => (Number.isFinite(v) ? v.toFixed(digits) : "—");
+
+// --- Test 10 helpers --------------------------------------------------
+
+const parseOneTriplet = (label) => (s) => {
+  const triplets = parseTriplets(s);
+  if (triplets.length !== 1)
+    throw new Error(`${label} must be a single R,G,B triplet`);
+  return triplets[0];
+};
+
+const parseControl = (s) => {
+  const v = s.trim().toLowerCase();
+  if (v !== "on" && v !== "off")
+    throw new Error('The control must be "off" or "on"');
+  return v;
+};
+
+/**
+ * The color EasyEyes draws text in for a font color at fontTransparency t
+ * on a screen color, asked of the app's own getDrawnFont so that the test
+ * measures the shipped mix. At 0 the app draws nothing, so the screen
+ * shows.
+ */
+const drawnTextRGB = (fontRGB, screenRGB, t) => {
+  const drawn = getDrawnFont(
+    `${fontRGB.join(", ")}, 1`,
+    `${screenRGB.join(", ")}, 1`,
+    t,
+  );
+  if (drawn.opacity === 0) return screenRGB;
+  // The sweep draws its text block opaque, which is how fontTransparency
+  // draws. If that ever changes, this test must change with it rather than
+  // measure something the app no longer shows.
+  if (drawn.opacity !== 1)
+    throw new Error(
+      "fontTransparency no longer draws its text opaque; this test must be updated to match",
+    );
+  return rgbOfColorRGBA(drawn.colorRGBA);
+};
+
+/** "+1.23" / "-0.40"; "—" when not a number. */
+const fmtSigned = (v, digits) =>
+  Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(digits)}` : "—";
+
+const fmtRGB = (rgb) => rgb.map((c) => c.toFixed(4)).join(", ");
+
+const isGray = (rgb) => rgb[0] === rgb[1] && rgb[1] === rgb[2];
+
+// Lowest drawn gray (0–1) that enters the fit of the display's exponent,
+// black aside. Below about this the sRGB curve bends toward its straight
+// segment near black and is no longer close to a power law.
+const EXPONENT_MIN_CODE = 0.2;
 
 /**
  * Fit nits = a + b·code^γ to the transfer-function ramp (protocol Test 1):
@@ -1380,6 +1492,367 @@ const TESTS = [
               ? "ON (control)"
               : "off (not active in this pipeline)"
           }. Configuration during the run: ${config}.` +
+          (runLabel ? ` Run label: ${runLabel}.` : ""),
+      };
+    },
+  },
+  {
+    id: "transparencyLinearity",
+    title: "fontTransparency linearity — light vs. transparency",
+    blurb:
+      "fontTransparency mixes the font color with the screen color on light, " +
+      "so the light of the text should be a straight line in transparency: " +
+      "from the screen alone (0) to the font color at full strength (1). " +
+      "This test draws the text block in the color EasyEyes computes for " +
+      "each transparency and reads the ColorCAL. The report plots luminance " +
+      "against transparency with the straight line between the two ends, " +
+      "plots the residual (measured − that line), and lists how far each " +
+      "level departs from the line. The line is exact only " +
+      "if the display follows the sRGB curve that the mix assumes, so the " +
+      "departures show how far this display is from that curve. As a " +
+      "control, the same transparencies can be measured again mixed on RGB " +
+      "values, as a stimulus's own opacity does. About 3 min at the " +
+      "defaults, 5 with the control.",
+    fields: [
+      {
+        key: "runLabel",
+        label: "Run label (free text, e.g. the display)",
+        explain:
+          "Goes into the zip's filename and the report, so runs on different displays, display profiles, or color pairs can be told apart.",
+        default: "",
+        parse: parseLabel,
+      },
+      {
+        key: "fontColor",
+        label: "Font color (R,G,B)",
+        explain:
+          "The color of the text at transparency 1, as in fontColorRGBA: three numbers, each 0–1.",
+        default: "1, 1, 1",
+        parse: parseOneTriplet("Font color"),
+      },
+      {
+        key: "screenColor",
+        label: "Screen color (R,G,B)",
+        explain:
+          "The background, as in screenColorRGBA: what transparency 0 shows. Black under white text gives the largest range of luminance. To check a study's colors, enter them: for a font color with the screen's luminance the straight line is flat.",
+        default: "0, 0, 0",
+        parse: parseOneTriplet("Screen color"),
+      },
+      {
+        key: "transparencies",
+        label: "Transparencies (0–1; semicolon-separated)",
+        explain:
+          "The fontTransparency values to measure, shown in ascending order. The list must include 0 and 1, the two ends of the straight line.",
+        default:
+          "0; 0.0005; 0.001; 0.002; 0.003; 0.0031308; 0.004; 0.005; 0.01; 0.02; 0.05; 0.1; 0.2; 0.3; 0.4; 0.5; 0.6; 0.7; 0.8; 0.9; 1",
+        parse: parseTransparencies,
+      },
+      {
+        key: "control",
+        label: "Control: also mix on RGB values (off | on)",
+        explain:
+          "on = measure each transparency between 0 and 1 a second time, mixed on RGB values instead of on light: what a stimulus's own opacity (and CSS opacity) gives, and what fontTransparency did before it mixed on light. Nearly doubles the run time.",
+        default: "off",
+        parse: parseControl,
+      },
+      {
+        key: "samplesPerLevel",
+        label: "Readings per level",
+        explain:
+          "ColorCAL readings at each level; 3 or more lets the report tell real departures from reading noise.",
+        default: "3",
+        parse: num("Readings per level", { min: 1, max: 20, integer: true }),
+      },
+      {
+        key: "settleSec",
+        label: "Settle (s)",
+        explain:
+          "Wait after each level change before the first reading; the ColorCAL needs ~5 s to settle for full precision.",
+        default: "5",
+        parse: num("Settle", { min: 0, max: 60 }),
+      },
+    ],
+    run: async ({ probe, values, onProgress }) => {
+      const {
+        runLabel,
+        fontColor,
+        screenColor,
+        transparencies,
+        control,
+        samplesPerLevel,
+        settleSec,
+      } = values;
+
+      const plan = buildTransparencyPlan({
+        transparencies,
+        fontRGB: fontColor,
+        screenRGB: screenColor,
+        drawnRGB: (t) => drawnTextRGB(fontColor, screenColor, t),
+        control: control === "on",
+      });
+      const records = await probe.measureTextWithColorCAL({
+        pairs: plan.map((p) => ({ fg: p.fg, bg: p.bg })),
+        samplesPerLevel,
+        settleSec,
+        download: false,
+        onProgress,
+      });
+      // Tie every reading to its place in the plan (step is 1-based).
+      for (const r of records) {
+        const p = plan[r.step - 1];
+        r.mix = p.mix;
+        r.transparency = p.transparency;
+      }
+      const config = configLabel(probe.report());
+      const { linearLight, rgbValues } = analyzeTransparencyLinearity({
+        plan,
+        records,
+      });
+      const { levels, screen, font } = linearLight;
+
+      // --- plots ---
+      // Categories sit at their transparencies, so the ideal plots as a
+      // straight line whatever the spacing of the list.
+      const xValues = levels.map((l) => l.transparency);
+      const categories = xValues.map(String);
+      // R² of the least-squares line; absent when the line is nearly flat.
+      const rSquaredText = (series) => series.rSquared.toFixed(6);
+      const zeroLine = (name) => ({
+        name,
+        values: levels.map(() => 0),
+        reference: true,
+      });
+      const luminanceSeries = [
+        {
+          name:
+            "Linear-light mixing" +
+            (Number.isFinite(linearLight.rSquared)
+              ? ` (R² = ${rSquaredText(linearLight)})`
+              : ""),
+          values: levels.map((l) => l.Y),
+        },
+      ];
+      if (rgbValues)
+        luminanceSeries.push({
+          name: "RGB-value mixing (control)",
+          values: rgbValues.levels.map((l) => l.Y),
+        });
+      // The ideal: the straight line between the two measured ends.
+      luminanceSeries.push({
+        name: "Ideal linear response",
+        values: levels.map((l) => l.ideal.Y),
+        reference: true,
+      });
+      const plots = [
+        svgLineChart({
+          title: `Text luminance vs fontTransparency (${config})`,
+          xLabel:
+            "fontTransparency (0 = the screen alone; 1 = the font color at full strength)",
+          yLabel: "Measured luminance (cd/m², i.e. nits; mean per level)",
+          categories,
+          xValues,
+          series: luminanceSeries,
+        }),
+        // The residual: how far each luminance is from the ideal, in the
+        // units it was measured in.
+        svgLineChart({
+          title: "Residual analysis of linear-light mixing",
+          xLabel: "fontTransparency",
+          yLabel: "Luminance residual (cd/m², i.e. nits)",
+          categories,
+          xValues,
+          series: [
+            {
+              name: "Measured − ideal luminance",
+              values: levels.map((l) => l.departure.Y),
+            },
+            zeroLine("Ideal response (zero residual)"),
+          ],
+        }),
+        svgLineChart({
+          title:
+            "Departure from the straight line of X, Y, and Z, linear-light mixing",
+          xLabel: "fontTransparency",
+          yLabel: "Measured − straight line (% of the larger end reading)",
+          categories,
+          xValues,
+          series: [
+            {
+              name: "Y (luminance)",
+              values: levels.map((l) => l.departurePct.Y),
+            },
+            { name: "X", values: levels.map((l) => l.departurePct.X) },
+            { name: "Z", values: levels.map((l) => l.departurePct.Z) },
+            zeroLine("Ideal (zero)"),
+          ],
+        }),
+      ];
+
+      // --- summary ---
+      const levelTable = (series) =>
+        `<table><tr><th>Transparency</th><th>Drawn R, G, B</th><th>Luminance (nits)</th><th>SD</th><th>Straight line (nits)</th><th>Departure (nits)</th><th>Departure (% of brighter end)</th><th>Step from the screen: measured ÷ ideal</th><th>X departure (%)</th><th>Z departure (%)</th></tr>` +
+        series.levels
+          .map(
+            (l) =>
+              `<tr><td>${l.transparency}</td><td>${fmtRGB(
+                l.fg,
+              )}</td><td>${l.Y.toFixed(4)}</td><td>${fmtOrDash(
+                l.sdY,
+                4,
+              )}</td><td>${l.ideal.Y.toFixed(4)}</td><td>${fmtSigned(
+                l.departure.Y,
+                4,
+              )}</td><td>${fmtSigned(l.departurePct.Y, 2)}</td><td>${fmtOrDash(
+                l.stepRatio,
+                3,
+              )}</td><td>${fmtSigned(l.departurePct.X, 2)}</td><td>${fmtSigned(
+                l.departurePct.Z,
+                2,
+              )}</td></tr>`,
+          )
+          .join("") +
+        `</table>`;
+
+      // Each mix's headline numbers, in the data's own values.
+      const largestDeparture = (series) =>
+        `${fmtSigned(
+          series.worst.Y.departurePct.Y,
+          2,
+        )}% of the brighter end's luminance (${fmtSigned(
+          series.worst.Y.departure.Y,
+          2,
+        )} nits, at transparency ${
+          series.worst.Y.transparency
+        }); in X it is ${fmtSigned(series.worst.X.departurePct.X, 2)}% (at ${
+          series.worst.X.transparency
+        }) and in Z ${fmtSigned(series.worst.Z.departurePct.Z, 2)}% (at ${
+          series.worst.Z.transparency
+        })`;
+      const stepSentence = (series) => {
+        if (!series.stepDefined)
+          return ` The two ends differ in luminance by less than ${
+            STEP_MIN_FRACTION * 100
+          }% of the brighter one, so the step from the screen is not compared with its ideal.`;
+        const least = series.stepRatioMin.toFixed(3);
+        const most = series.stepRatioMax.toFixed(3);
+        return ` Luminance steps from the screen are ${
+          least === most ? least : `${least} to ${most}`
+        } times the ideal step.`;
+      };
+      const fitSentence = (series) =>
+        Number.isFinite(series.rSquared)
+          ? ` A least-squares straight line fits the luminances with R² = ${rSquaredText(
+              series,
+            )}.`
+          : "";
+
+      let noiseSentence;
+      if (!linearLight.noiseKnown)
+        noiseSentence =
+          "With one reading per level the reading noise is unknown; take 3 or more to tell real departures from noise.";
+      else if (linearLight.beyondNoise === 0)
+        noiseSentence =
+          "No level departs from the line by more than twice its standard error: within the reading noise, light is proportional to transparency.";
+      else
+        noiseSentence = `${linearLight.beyondNoise} of ${linearLight.levelsBetween} levels depart from the line by more than twice their standard error, so the departures are real and not reading noise.`;
+
+      // The display's exponent, when the levels are grays that reach black:
+      // luminance = black + b·RGB^γ fitted to black and to the drawn values
+      // of EXPONENT_MIN_CODE or more. The same fit to an exact sRGB display
+      // is the reference. Nearer black the sRGB curve turns into a straight
+      // segment, so no single exponent describes both ends: fitted there
+      // too, γ would follow the choice of transparencies, not the display.
+      let exponentSentence = "";
+      if (
+        isGray(fontColor) &&
+        isGray(screenColor) &&
+        Math.min(fontColor[0], screenColor[0]) === 0
+      ) {
+        const fitted = levels.filter(
+          (l) => l.fg[0] === 0 || l.fg[0] >= EXPONENT_MIN_CODE,
+        );
+        const measuredFit = fitTransferFunction(
+          fitted.map((l) => ({ code: l.fg[0], nits: l.Y })),
+        );
+        const srgbFit = fitTransferFunction(
+          fitted.map((l) => ({ code: l.fg[0], nits: srgbToLinear(l.fg[0]) })),
+        );
+        if (
+          measuredFit &&
+          Number.isFinite(measuredFit.gamma) &&
+          Number.isFinite(srgbFit.gamma)
+        )
+          exponentSentence =
+            ` For the drawn grays of ${EXPONENT_MIN_CODE} or more, luminance = black + b·RGB<sup>γ</sup> fits with γ = ${measuredFit.gamma.toFixed(
+              2,
+            )}; an exact sRGB display gives γ = ${srgbFit.gamma.toFixed(
+              2,
+            )} on the same values. An exponent below sRGB's makes the middle transparencies brighter than the line, and one above it darker.` +
+            (fitted.length < levels.length
+              ? ` Nearer black the sRGB curve is a straight segment and not a power law; whether the display follows it there shows in the step from the screen at the lowest transparencies.`
+              : "");
+      }
+
+      const reading = [
+        `<li><strong>Linear-light mixing.</strong> The largest departure from the straight line is ${largestDeparture(
+          linearLight,
+        )}.${stepSentence(linearLight)}${fitSentence(
+          linearLight,
+        )} ${noiseSentence}</li>`,
+        `<li><strong>What a departure means.</strong> The line is exact only if this display, driven through the browser's color management and its display profile, follows the sRGB curve that the mix assumes. Departures of one sign at every level mean that the display's curve differs from it.${exponentSentence}</li>`,
+      ];
+      if (rgbValues)
+        reading.push(
+          `<li><strong>Control: RGB-value mixing.</strong> The largest departure is ${largestDeparture(
+            rgbValues,
+          )}.${stepSentence(rgbValues)}${fitSentence(
+            rgbValues,
+          )} This is what a stimulus's own opacity gives, and what fontTransparency gave before it mixed on light.</li>`,
+        );
+
+      const readings = `${samplesPerLevel} reading${
+        samplesPerLevel === 1 ? "" : "s"
+      } per level`;
+      const summaryHtml =
+        `<p><strong>The two ends.</strong> Screen alone (transparency 0): ${screen.Y.toFixed(
+          4,
+        )} nits. Font color at full strength (transparency 1): ${font.Y.toFixed(
+          4,
+        )} nits, ${fmtOrDash(
+          font.Y / screen.Y,
+          font.Y >= 100 * screen.Y ? 0 : 3,
+        )} times the screen's.</p>` +
+        `<h2>Linear-light mixing (fontTransparency)</h2>` +
+        levelTable(linearLight) +
+        (rgbValues
+          ? `<h2>Control: RGB-value mixing</h2>` + levelTable(rgbValues)
+          : "") +
+        `<h2>Reading</h2><ul>${reading.join("")}</ul>` +
+        `<p class="muted">Straight line (the ideal linear response) = (1 − transparency) × the reading at 0 + transparency × the reading at 1, for each of X, Y, and Z. A departure is measured − straight line; for luminance it is the residual of the second plot. In % it is of the larger of the two end readings. R² is that of the least-squares straight line through luminance against transparency, which is fitted and so is not the line between the two ends. The step from the screen and R² are given only when the two ends differ in luminance by at least ${
+          STEP_MIN_FRACTION * 100
+        }% of the brighter one.${
+          linearLight.noiseKnown
+            ? ` Standard errors come from the ${readings}.`
+            : ""
+        }</p>`;
+
+      const labelPart = runLabel ? `-${safeFilenamePart(runLabel)}` : "";
+      return {
+        baseName: `colorcal-test10-transparencyLinearity${labelPart}-${timestampForFilename()}`,
+        records,
+        plotSvg: plots.join("\n"),
+        summaryHtml,
+        description:
+          `fontTransparency linearity: font color (${fontColor.join(
+            ", ",
+          )}) on screen color (${screenColor.join(", ")}) at ${
+            transparencies.length
+          } transparencies (${transparencies.join(", ")})${
+            rgbValues
+              ? ", those between 0 and 1 also mixed on RGB values as a control"
+              : ""
+          }; ${readings}, ${settleSec} s settling. ` +
+          `Configuration: ${config}.` +
           (runLabel ? ` Run label: ${runLabel}.` : ""),
       };
     },

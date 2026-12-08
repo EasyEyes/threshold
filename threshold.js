@@ -297,6 +297,7 @@ import {
   movePastFixation,
   removeBeepButton,
   removeProceedButton,
+  returnOrClickProceed,
   updateInstructionFont,
   checkIfCursorIsTrackingFixation,
   resetTrackingStats,
@@ -452,6 +453,7 @@ import {
 } from "./components/lifetime.js";
 import { registerVisibilityBreadcrumb } from "./components/visibilityBreadcrumb";
 import { hideStaleCalibrationUi } from "./components/rcUiHygiene";
+import { setNudgerColors } from "./components/nudgerColors.ts";
 import { startPartialSaveScheduler } from "./components/partialSaveScheduler.ts";
 import { registerCameraAttemptSavePreparation } from "./components/cameraAttemptTelemetry.ts";
 import { registerDistanceCalibrationAttemptSavePreparation } from "./components/distanceCalibrationAttemptTelemetry.ts";
@@ -485,6 +487,7 @@ import {
   showExperimentEnding as showCompatibilityEnding,
 } from "./components/compatibilityCheck.js";
 import { runDeviceCompatibilityFlow } from "./components/compatibilityFlow.js";
+import { effectiveProcessorCores } from "./components/processorCores.ts";
 import {
   beginRendererLossWindow,
   endRendererLossWindow,
@@ -543,6 +546,14 @@ import {
   isFontTransparencyThreshold,
   readFontTransparency,
 } from "./components/fontTransparency.ts";
+import { fontColorOf } from "./components/colorVariables.ts";
+import { ADJUST_TO_EQUILUMINANCE } from "./components/adjustToEquiluminance.ts";
+import { ADJUST_TO_UNIQUE_HUE } from "./components/adjustToUniqueHue.ts";
+import { targetKindOfBlock } from "./components/adjustmentKinds.ts";
+import {
+  adjustmentOfKind,
+  endAdjustmentTrial,
+} from "./components/adjustmentTasks.js";
 import {
   isRsvpReadingAutomaticSpeechResponseMode,
   resolveRsvpReadingBlockResponseModes,
@@ -553,8 +564,15 @@ import {
   closeActiveRsvpSpeechTrial,
   prepareRsvpSpeechTrial,
   prepareSimulatedRsvpSpeechTrial,
+  readRsvpSpeechDiagnosticsSetting,
   readRsvpSpeechFinishSettings,
 } from "./components/rsvpSpeech/rsvpSpeechRuntime.ts";
+import { getActiveRsvpSpeechDiagnosticTrial } from "./components/rsvpSpeech/rsvpSpeechDiagnostics.ts";
+import { readRsvpSpeechPhrase } from "./components/rsvpSpeech/rsvpSpeechPhrases.ts";
+import {
+  hideRsvpSpeechTrialUi,
+  mountRsvpSpeechTrialUi,
+} from "./components/rsvpSpeech/rsvpSpeechUi.ts";
 import {
   createExperimentProgressBar,
   updateExperimentProgressBar,
@@ -668,7 +686,6 @@ import {
   handleLanguageChangeForConnectionManagerDisplay,
   initializeAndRegisterSubmodules,
 } from "./components/connectAPeer.js";
-import { showTitlePage } from "./components/titlePage.js";
 import { getStimulus } from "./components/stimulusGeneration.ts";
 import {
   onStimulusGeneratedVernier,
@@ -1490,12 +1507,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       rc.onCameraReconnected(() => warning("rcCameraReconnected"));
     }
 
-    // _showTitlePage: show the study's title (and optionally its description)
-    // with a Proceed button before any other UI. "none" skips entirely.
-    setCurrentFn("titlePage");
-    await showTitlePage(paramReader, rc);
-    if (status.terminated) return Scheduler.Event.QUIT;
-
     needPhoneSurvey.current = paramReader.read("_needSmartphoneSurveyBool")[0];
     needComputerSurveyBool.current = paramReader.read(
       "_needComputerSurveyBool",
@@ -1505,24 +1516,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
     // ! Device Compatibility flow.
     //
-    // The flow is composed of (1) a preview page that lists the upcoming
-    // tests and the issues EasyEyes already knows about, (2) the camera
-    // selection sub-flow (Choose Camera → Choose Screen → Camera
-    // Resolution) when calibrateDistanceBool is on, (3) the headphone
-    // screening test (Milne et al. 2020) when the study requires
-    // headphones xor the built-in loudspeaker, and (4) the consolidated
-    // compatibility report. All sub-pages share a single visual chrome
-    // ("Device Compatibility" eyebrow + step title + optional language
-    // selector) so the participant perceives one section, not four.
+    // The flow first records the pre-interaction compatibility verdict and
+    // sends decisive failures straight to the explanatory report. Otherwise
+    // it continues through (1) the title page, (2) a preview of upcoming
+    // tests, (3) camera selection when required, (4) the headphone screening
+    // test when required, and (5) the consolidated compatibility report.
+    // All sub-pages share a single visual chrome ("Device Compatibility"
+    // eyebrow + step title + optional language selector).
     //
     // The orchestrator returns the `{ proceedButtonClicked, proceedBool,
-    // mic, loudspeaker, gotLoudspeakerMatchBool }` shape that
-    // `displayCompatibilityMessage` always returned, plus the outcome of
-    // the compatibility evaluation — `terminationLabel` (specific failure,
-    // if any) and `unmetNeeds` (current failed glossary requirements) —
-    // which the incompatible exit below composes into ONE termination row.
-    setCurrentFn("compatibilityFlow");
-    if (simulateActive) publishPhaseEntered(SIM_PHASE.COMPATIBILITY);
+    // mic, loudspeaker, gotLoudspeakerMatchBool }` shape, plus the outcome
+    // of the latest compatibility evaluation — `terminationLabel` and
+    // `unmetNeeds` — used by the incompatible exit below. It also stamps the
+    // routine itself (compatibilityFlow → titlePage → compatibilityFlow) so
+    // the compatibility phase is published once, in the order the participant
+    // experiences it.
     const {
       proceedButtonClicked,
       proceedBool,
@@ -1549,6 +1557,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       needComputerSurveyBoolRef: needComputerSurveyBool,
       EasyEyesPeer,
       quitPsychoJS,
+      setCurrentFn,
     });
 
     if (status.terminated) return Scheduler.Event.QUIT;
@@ -2521,8 +2530,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       "psychopyVersion"
     ] = `${psychoJSPackage.version}-threshold-prod`;
 
-    thisExperimentInfo["hardwareConcurrency"] = rc.concurrency.value;
-
     thisExperimentInfo["deviceType"] = rc.deviceType.value;
     thisExperimentInfo["deviceSystem"] = rc.system.value;
     thisExperimentInfo["deviceSystemFamily"] = rc.systemFamily.value;
@@ -2570,6 +2577,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           );
         });
     }
+
+    // Use the same effective count as compatibility and the preview. A missing
+    // API count falls back to computeRandomMHz; unknown remains blank.
+    thisExperimentInfo["hardwareConcurrency"] =
+      effectiveProcessorCores(rc).cores ?? "";
 
     // ! add info from the URL:
     // ! disabled as we add Prolific fields in our own ways and we don't want to overwrite
@@ -3290,7 +3302,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       return Scheduler.Event.NEXT;
     }
 
-    if (!continueRoutine || clickedContinue.current) {
+    if (
+      (!continueRoutine || clickedContinue.current) &&
+      !isRsvpSpeechPreflightBlocking()
+    ) {
       if (await requireFullscreenForTrialInitiation(rc)) {
         continueRoutine = true;
         clickedContinue.current = false;
@@ -3378,6 +3393,18 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           removeProceedButton();
         }
       },
+      // The kinds of adjustment (components/adjustmentTasks.js) all run the
+      // same way, here and below.
+      [ADJUST_TO_EQUILUMINANCE]: () => {
+        if (
+          psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
+          frameN > 2
+        ) {
+          continueRoutine = false;
+          removeProceedButton();
+        }
+      },
+      [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       vocoderPhrase: () => {
         if (
           psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
@@ -3514,7 +3541,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // conserved block number rather than assuming block 1.
       const firstBlock = blockOrder.current[0];
       // ! Set current targetKind for the block
-      targetKind.current = paramReader.read("targetKind", firstBlock)[0];
+      targetKind.current = targetKindOfBlock(paramReader, firstBlock);
 
       // ! Set current task for the block
       // TODO support multiple target tasks in one block
@@ -3700,6 +3727,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             add(initInstructionRoutineEachFrame());
             add(initInstructionRoutineEnd());
           },
+          [ADJUST_TO_EQUILUMINANCE]: () => {
+            add(initInstructionRoutineBegin(snapshot));
+            add(initInstructionRoutineEachFrame());
+            add(initInstructionRoutineEnd());
+          },
+          [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         });
 
         trialsLoopScheduler = new Scheduler(psychoJS);
@@ -4031,6 +4064,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             seed: handlerSeed(`trials-b${status.block}`),
           });
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          // Each setting is a trial. No Quest, so the block's trials are
+          // listed, conditionTrials of each condition, and randomly
+          // interleaved.
+          trials = new data.TrialHandler({
+            psychoJS: psychoJS,
+            name: "trials",
+            nReps: 1,
+            trialList: getImageAdjustTrialList(trialsConditions, paramReader),
+            method: TrialHandler.Method.RANDOM,
+            seed: handlerSeed(`trials-b${status.block}`),
+          });
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       });
 
       trialCounter.setText("");
@@ -4167,6 +4214,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     status.trialCompleted_thisBlock = 0;
     status.nthTrialCorrectThisBlockByCondition.clear();
     status.nthTrialCompletedThisBlockByCondition.clear();
+    // A block of adjustments: each condition's result, e.g. its equiluminant
+    // color or its unique hue. A block abandoned for recalibration has none;
+    // it runs again from the start.
+    if (
+      !(
+        skipTrialOrBlock.restartBlock &&
+        skipTrialOrBlock.blockId === status.block
+      )
+    )
+      adjustmentOfKind(targetKind.current)?.saveBlock(
+        status.block,
+        paramReader,
+        psychoJS.experiment,
+      );
     addBlockStaircaseSummariesToData(currentLoop, psychoJS, Screens[0]);
 
     // terminate loop
@@ -4655,7 +4716,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       ]);
 
       // PRESETS
-      targetKind.current = paramReader.read("targetKind", status.block)[0];
+      targetKind.current = targetKindOfBlock(paramReader, status.block);
       // TODO support more
       targetTask.current = readTargetTask(`${status.block}_1`);
       // TODO move to per-trial location when (if?) move to supporting fixation pos by condition rather than just per block
@@ -4805,6 +4866,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         adjust: () => {
           totalTrialsThisBlock.current = getTotalTrialsThisBlock();
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          totalTrialsThisBlock.current = getTotalTrialsThisBlock();
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
       });
 
       // keep track of which components have finished
@@ -4999,6 +5064,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // Redundant since Window's color attribute gained an onChange that
       // sets _needUpdate (psychojs/src/core/Window.js);
       psychoJS.window._needUpdate = true;
+      // A block of adjustments or of questions leaves the nudger on. Until
+      // the first trial of this block, it has the colors of this block.
+      setNudgerColors(rc, paramReader, status.block);
 
       thresholdParameter = paramReader.read(
         "thresholdParameter",
@@ -5010,6 +5078,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         !simulateActive &&
         !rsvpSpeechPreflight.completed &&
         isAutomaticSpeechResponseEnabledForBlock(paramReader, status.block);
+      let rsvpSpeechIntro;
 
       // Block #1 prepends the initial sound-check instructions. snapshot.block is
       // 1-based (getBlocksTrialList), so block #1 is `=== 1`.
@@ -5036,6 +5105,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           );
           _instructionSetup(instr, status.block, true, 1.0);
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          adjustmentOfKind(targetKind.current).beginBlock(status.block);
+          // What to do is said during each trial, beside the patch.
+          _instructionSetup(
+            returnOrClickProceed(L, responseType.current),
+            status.block,
+            true,
+            1.0,
+          );
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         sound: () => {
           const instr =
             targetTask.current == "identify"
@@ -5119,7 +5199,24 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                 ));
           if (automaticSpeechModes.length > 0 && !automaticSpeechOnly) {
             rsvpReadingBlockInstructs +=
-              instructionsText.rsvpReadingAutomaticSpeechResponse(L);
+              "\n" + instructionsText.rsvpReadingAutomaticSpeechResponse(L);
+          }
+          if (automaticSpeechOnly && !simulateActive) {
+            const count = readi18nPhrases(
+              "T_thresholdRsvpReadingBeginBlock",
+              L,
+            ).split(/\r?\n/, 1)[0];
+            rsvpSpeechIntro = {
+              title:
+                readRsvpSpeechPhrase("T_rsvpSpeechReadingTitle", L) ||
+                (/^en(?:-|$)/i.test(L) ? "Read the words aloud" : ""),
+              count: /\[\[(xxx|n11)\]\]/i.test(count)
+                ? plainTextOfInstruction(
+                    replacePlaceholders(count, totalTrials),
+                  )
+                : "",
+              text: instructionsText.rsvpReadingAutomaticSpeechResponse(L),
+            };
           }
           _instructionSetup(rsvpReadingBlockInstructs, status.block, true, 1.0);
           rsvpReadingWordsForThisBlock.current = getThisBlockRSVPReadingWords(
@@ -5298,12 +5395,18 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
       });
 
+      const useRsvpSpeechIntro =
+        rsvpSpeechIntro !== undefined &&
+        !getCustomInstructionText("block", paramReader, status.block) &&
+        !paramReader.read("showViewingDistanceBool", status.block)[0] &&
+        (shouldRunRsvpSpeechPreflight || canClick(responseType.current));
       clickedContinue.current = false;
       if (
         !document.getElementById("threshold-proceed-button") &&
         canClick(responseType.current) &&
         targetKind.current !== "reading" &&
-        !shouldRunRsvpSpeechPreflight
+        !shouldRunRsvpSpeechPreflight &&
+        !useRsvpSpeechIntro
       )
         addProceedButton(rc.language.value, paramReader);
 
@@ -5315,7 +5418,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         await keypad.handler.update([], "sans-serif", undefined, true);
       }
 
-      if (targetKind.current !== "image") {
+      if (
+        targetKind.current !== "image" &&
+        !adjustmentOfKind(targetKind.current)
+      ) {
         addBeepButton(L, correctSynth);
       }
 
@@ -5363,10 +5469,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           1.0,
         );
 
-      if (shouldRunRsvpSpeechPreflight) {
+      if (shouldRunRsvpSpeechPreflight || useRsvpSpeechIntro) {
         mountRsvpSpeechPreflight({
           block: status.block,
           language: L,
+          needsCheck: shouldRunRsvpSpeechPreflight,
+          intro: useRsvpSpeechIntro
+            ? {
+                ...rsvpSpeechIntro,
+                counter: showCounterBool ? trialCounterStr : undefined,
+              }
+            : undefined,
           onPassed: () => {
             clickedContinue.current = true;
           },
@@ -5838,6 +5951,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
         updateNearestPointFromRc(0, rc);
 
+        // The nudger covers the screen: give it this condition's colors.
+        setNudgerColors(rc, paramReader, status.block_condition);
         rc.resumeDistance(paramReader.read("_showIrisesBool")[0] || false);
         rc.resumeNudger();
         // A pause/restore (Escape, laptop sleep) can leave RC's tracking
@@ -5936,6 +6051,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           }
           letterSetResponseType();
         },
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          status.condition = snapshot.getCurrentTrial();
+          status.block_condition = trials.thisTrial.block_condition;
+          letterSetResponseType();
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         sound: () => {
           adoptStaircaseCondition();
         },
@@ -6295,6 +6416,23 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           if (targetTask.current === "adjust")
             trialComponents.push(imageAdjustInstructions);
         },
+
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          const adjustment = adjustmentOfKind(targetKind.current);
+          _instructionSetup(
+            adjustment.instruction(paramReader, BC, rc.language.value),
+            status.block_condition,
+            false,
+            0.25,
+          );
+          // Nothing is scored in this kind of trial: it has no QUEST level
+          // and no right answer.
+          level = undefined;
+          key_resp.corr = undefined;
+          correctAns.current = [];
+          updateTargetSpecs(adjustment.specs(paramReader, BC));
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
 
         reading: () => {
           loggerText("READING TASK INSTRUCTIONS BEGIN");
@@ -6840,6 +6978,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                   status.block_condition,
                 ),
                 blockCondition: status.block_condition,
+                diagnosticsEnabled: readRsvpSpeechDiagnosticsSetting(
+                  paramReader,
+                  status.block_condition,
+                  psychoJS.config?.experiment?.status,
+                  window.location.search,
+                ),
                 trialNumber: Number(status.trial),
                 provider: paramReader.read(
                   RSVP_SPEECH_PARAMETER_NAMES.provider,
@@ -7246,14 +7390,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         doubleCheckSizeToSpacing(target, flanker1, stimulusParameters);
       if (rsvpSpeechPreparationPromise) {
         const closePreparation = !showedFirstSpeechPreparation
-          ? showRsvpSpeechPreparation(rc.language.value)
+          ? showRsvpSpeechPreparation(
+              rc.language.value,
+              showCounterBool ? trialCounterStr : undefined,
+            )
           : undefined;
         showedFirstSpeechPreparation = true;
         try {
           if (!(await rsvpSpeechPreparationPromise)) {
             removeSkipTrialButton();
             skipTrial();
-          }
+          } else mountRsvpSpeechTrialUi();
         } finally {
           closePreparation?.();
         }
@@ -7557,6 +7704,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             continueRoutine = false;
           }
         },
+        // The adjustment begins at once; there is no step to request it.
+        [ADJUST_TO_EQUILUMINANCE]: () => {
+          continueRoutine = false;
+        },
+        [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         reading: () => {
           continueRoutine = false;
         },
@@ -7838,6 +7990,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           }
         },
         rsvpReading: () => {
+          if (
+            isRsvpReadingAutomaticSpeechResponseMode(
+              rsvpReadingResponse.responseType,
+            )
+          )
+            getActiveRsvpSpeechDiagnosticTrial()?.mark("fixationAccepted");
           _identify_trialInstructionRoutineEnd(instructions, fixation);
           if (offsetRequiredFromFixationMotion) {
             const stimsToOffset = [
@@ -7928,8 +8086,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       );
       // For targetTask=adjust, keep the distance nudger active during the
       // trial so the participant maintains correct viewing distance while
-      // adjusting the image.
-      if (targetTask.current !== "adjust") {
+      // adjusting the image. Likewise in a block of adjustments
+      // (components/adjustmentTasks.js).
+      if (
+        targetTask.current !== "adjust" &&
+        !adjustmentOfKind(targetKind.current)
+      ) {
         rc.pauseNudger();
       }
       if (toShowCursor()) {
@@ -8457,6 +8619,13 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // set up in trialInstructionRoutineBegin) and persist through the trial;
       // the DOM instructions overlay is always hidden here.
       instructions.setAutoDraw(false);
+      // An adjustment: the patch and the slider appear now, and the
+      // instructions stay up while the participant adjusts.
+      const adjustment = adjustmentOfKind(targetKind.current);
+      if (adjustment) {
+        adjustment.beginTrial(paramReader, status.block_condition);
+        instructions.setAutoDraw(true);
+      }
 
       // // ! set background color
       // psychoJS.window.color = new util.Color(
@@ -8632,8 +8801,39 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             isRsvpReadingAutomaticSpeechResponseMode(
               rsvpReadingResponse.responseType,
             )
-          )
+          ) {
+            instructions.setAutoDraw(false);
             void closeActiveRsvpSpeechTrial();
+          }
+        }
+        return Scheduler.Event.NEXT;
+      }
+
+      // An adjustment is the whole trial: the patch stays, or flickers,
+      // until the participant presses Space.
+      const adjustment = adjustmentOfKind(targetKind.current);
+      if (adjustment) {
+        if (psychoJS.experiment.experimentEnded) {
+          return quitPsychoJS(
+            "",
+            false,
+            paramReader,
+            undefined,
+            undefined,
+            "escapeKey",
+          );
+        }
+        // Escape leaves full screen, which the pause overlay handles.
+        psychoJS.eventManager.getKeys({ keyList: ["escape"] });
+        positionInstructionStims();
+        if (stats.on) stats.current.end();
+        if (!adjustment.eachFrame()) return Scheduler.Event.FLIP_REPEAT;
+        // The keys of this trial are not for whatever comes next.
+        psychoJS.eventManager.clearKeys();
+        // Like any response, Space counts only in full screen.
+        if (await requireFullscreenForTrialInitiation(rc)) {
+          adjustment.resume();
+          return Scheduler.Event.FLIP_REPEAT;
         }
         return Scheduler.Event.NEXT;
       }
@@ -9358,6 +9558,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             t,
             frameN,
             instructions,
+            rc.language.value,
           );
           break;
         case "movie":
@@ -10180,7 +10381,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   function trialRoutineEnd(snapshot) {
     return async function () {
       setCurrentFn("trialRoutineEnd");
+      if (
+        targetKind.current === "rsvpReading" &&
+        isRsvpReadingAutomaticSpeechResponseMode(
+          rsvpReadingResponse.responseType,
+        )
+      ) {
+        instructions.setAutoDraw(false);
+        hideRsvpSpeechTrialUi();
+      }
       endSoundBackground();
+      // An adjustment: take down the patch, the slider and the instructions,
+      // however the trial ended.
+      endAdjustmentTrial();
+      if (adjustmentOfKind(targetKind.current)) instructions.setAutoDraw(false);
       // Memory telemetry for EVERY targetKind: heap-column validity plus the
       // renderer's texture cache (invisible to the heap columns). Sampled at
       // trial end so non-letter kinds (reading, rsvp, image, movie, vernier)
@@ -10371,6 +10585,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           Screens[0].viewingDistanceCm = viewingDistanceCm.current;
           updateNearestPointFromRc(0, rc);
 
+          // The nudger covers the screen: give it this condition's colors.
+          setNudgerColors(rc, paramReader, status.block_condition);
           rc.resumeDistance(paramReader.read("_showIrisesBool")[0] || false);
           rc.resumeNudger();
           // Same pause/restore leak guard as the reading site above.
@@ -10940,6 +11156,18 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               );
             }
           },
+          [ADJUST_TO_EQUILUMINANCE]: () => {
+            // An adjustment is neither right nor wrong, so practicing until
+            // correct (thresholdPracticeUntilCorrectBool) does not apply.
+            status.retryThisTrialBool = false;
+            adjustmentOfKind(targetKind.current).saveTrial(psychoJS.experiment);
+            // How long the participant took to adjust.
+            psychoJS.experiment.addData(
+              "trialRoutineDurationFromBeginSec",
+              trialClock.getTime(),
+            );
+          },
+          [ADJUST_TO_UNIQUE_HUE]: ADJUST_TO_EQUILUMINANCE,
         });
 
         psychoJS.experiment.addData(
@@ -11197,6 +11425,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         // Update sampling rate for cursor tracking, as it can vary by condition
         updateTrackCursorHz(paramReader);
         setFontGlobalState(status.block_condition, paramReader);
+        // fontColorRGBA can be the name of a color (colorVariables.ts).
+        // Report the color it stands for in this trial. A name with no
+        // color yet has nothing to show, so the trial is skipped.
+        const fontColor = fontColorOf(paramReader, status.block_condition);
+        if (fontColor.byName && fontColor.colorRGBA === undefined) {
+          warning(
+            `fontColorRGBA: skipped the trial because no color has been saved under the name "${fontColor.name}".`,
+          );
+          skipTrial();
+        } else if (fontColor.byName) {
+          psychoJS.experiment.addData(
+            "actualFontColorRGBA",
+            fontColor.colorRGBA,
+          );
+        }
         psychoJS.fontRenderMaxPx = paramReader.read(
           "fontRenderMaxPx",
           status.block_condition,

@@ -16,6 +16,13 @@ import {
   RSVP_SPEECH_SILENCE_MS,
   RSVP_SPEECH_FINISH_PHRASE,
 } from "./rsvpSpeechFinish";
+import {
+  createRsvpSpeechDiagnosticTrial,
+  RSVP_SPEECH_DIAGNOSTICS_PARAM,
+  rsvpSpeechDiagnosticsEnabled,
+  setActiveRsvpSpeechDiagnosticTrial,
+} from "./rsvpSpeechDiagnostics";
+import { hideRsvpSpeechTrialUi } from "./rsvpSpeechUi";
 
 export const RSVP_SPEECH_PARAMETER_NAMES = Object.freeze({
   provider: "rsvpReadingSTTProvider",
@@ -45,6 +52,23 @@ export const readRsvpSpeechFinishSettings = (
     condition,
   ),
 });
+
+export const readRsvpSpeechDiagnosticsSetting = (
+  reader: ParamReader,
+  condition: string,
+  status: unknown,
+  search: string,
+): boolean => {
+  if (status !== "PILOTING") return false;
+  return rsvpSpeechDiagnosticsEnabled({
+    status,
+    search,
+    spreadsheetValue:
+      RSVP_SPEECH_DIAGNOSTICS_PARAM in getGlossary()
+        ? reader.read(RSVP_SPEECH_DIAGNOSTICS_PARAM, condition)
+        : undefined,
+  });
+};
 
 export type RsvpSpeechRuntimeStatus =
   | "idle"
@@ -86,6 +110,7 @@ export interface RsvpSpeechTrialSetup {
   readonly responseSilenceSec?: unknown;
   readonly finishPhrase?: unknown;
   readonly ignoreWordOrder?: unknown;
+  readonly diagnosticsEnabled?: boolean;
   readonly requestTokenContext: () => SpeechTokenRequestContext;
 }
 
@@ -104,21 +129,17 @@ let activeClosePromise: Promise<void> | undefined;
 const defaultNow = (): number => performance.now();
 
 const normalizeProvider = (value: unknown): SpeechProvider => {
-  if (typeof value !== "string") {
-    throw new RsvpSpeechControllerError(
-      "invalidConfiguration",
-      `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
-    );
-  }
-  const normalized = value.trim().toLowerCase();
+  const normalized =
+    typeof value === "string" ? value.trim().toLowerCase() : "";
   if (normalized === "elevenlabs") return "elevenlabs";
+  if (normalized === "geminilive") return "gemini-live";
   if (isGoogleRelayProvider(normalized)) return normalized;
 
   if (normalized === "deepgram" || normalized === "deepgram.")
     return "deepgram";
   throw new RsvpSpeechControllerError(
     "invalidConfiguration",
-    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenlabs, deepgram, chirp3, or gemini-live.`,
+    `${RSVP_SPEECH_PARAMETER_NAMES.provider} must select elevenLabs, deepgram, chirp3, or geminiLive.`,
   );
 };
 
@@ -282,6 +303,10 @@ export const prepareRsvpSpeechTrial = async (
   dependencies: RsvpSpeechRuntimeDependencies = {},
 ): Promise<boolean> => {
   await closeActiveRsvpSpeechTrial();
+  const trace = setup.diagnosticsEnabled
+    ? createRsvpSpeechDiagnosticTrial(setup)
+    : undefined;
+  setActiveRsvpSpeechDiagnosticTrial(trace);
   runtime.status = "preparing";
   runtime.simulated = false;
   runtime.blockCondition = setup.blockCondition;
@@ -299,7 +324,19 @@ export const prepareRsvpSpeechTrial = async (
   let configuration: RsvpSpeechTrialConfiguration;
   try {
     configuration = buildRsvpSpeechTrialConfiguration(setup);
+    if (trace) {
+      configuration = { ...configuration, diagnostics: trace };
+      trace.record.settings = {
+        silenceMs: configuration.responseSilenceMs,
+        responseCapMs: configuration.maximumResponseDurationMs,
+        finalizationMs: configuration.finalizationTimeoutMs,
+        finishPhrase: configuration.finishPhrase,
+        keyterms: configuration.targetKeytermBiasEnabled,
+        ignoreOrder: configuration.ignoreWordOrder,
+      };
+    }
   } catch (error) {
+    trace?.fail("configuration", error);
     runtime.status = "failed";
     runtime.error = error;
     return false;
@@ -325,6 +362,7 @@ export const prepareRsvpSpeechTrial = async (
     runtime.readyAtMs = now();
     return true;
   } catch (error) {
+    trace?.fail("preparation", error);
     if (runtime.controller === controller) runtime.controller = undefined;
     removePageHideListener();
     if (controller) {
@@ -342,6 +380,7 @@ export const prepareRsvpSpeechTrial = async (
 export const prepareSimulatedRsvpSpeechTrial = (
   setup: Pick<RsvpSpeechTrialSetup, "blockCondition" | "trialNumber">,
 ): void => {
+  setActiveRsvpSpeechDiagnosticTrial();
   const utteranceId = createRsvpSpeechUtteranceId(
     setup.blockCondition,
     setup.trialNumber,
@@ -465,6 +504,7 @@ export const hasActiveRsvpSpeechResources = (): boolean =>
   runtime.controller !== undefined || activeClosePromise !== undefined;
 
 export const closeActiveRsvpSpeechTrial = async (): Promise<void> => {
+  hideRsvpSpeechTrialUi();
   if (activeClosePromise && runtime.controller === undefined) {
     await activeClosePromise;
     return;

@@ -182,6 +182,18 @@ export const terminationProgressSuffix = () => {
 };
 
 /**
+ * Preserve the descriptive incompatible classification on an unload audit.
+ * No random code or redirect is possible during unload; ordinary need-free
+ * closes retain their existing fields. Never override an existing verdict.
+ */
+const stampUnloadCompatibilityClassification = (experiment, unmetNeeds) => {
+  if (!unmetNeeds) return;
+  const audit = experiment._currentTrialData;
+  if (audit && "completionCodeEnglish" in audit) return;
+  experiment.addData("completionCodeEnglish", "deviceIncompatible");
+};
+
+/**
  * Stamp the pending row when the page unloads mid-experiment (tab close,
  * reload, navigate away). Without this, every such exit uploads an
  * unexplained incomplete row — field data: 27 of 73 sessions in one study
@@ -217,6 +229,10 @@ export const stampUnloadExit = () => {
       // not yet run so terminated is still false) must not let the second
       // event append a participant:tabClosed row after the committed audit.
       experiment.__unloadStamped = true;
+      stampUnloadCompatibilityClassification(
+        experiment,
+        experiment._currentTrialData.unmetNeeds,
+      );
       experiment.nextEntry?.();
       return;
     }
@@ -236,6 +252,7 @@ export const stampUnloadExit = () => {
     if (unmetNeeds) experiment.addData("unmetNeeds", unmetNeeds);
     experiment.addData("error", error);
     experiment.addData("currentFunction", status.currentFunction ?? "");
+    stampUnloadCompatibilityClassification(experiment, unmetNeeds);
     // ExperimentHandler.save() uploads only COMPLETED entries — commit, or
     // the label dies with the page.
     experiment.nextEntry?.();
@@ -384,8 +401,26 @@ export async function quitPsychoJS(
   // yield. Pending page continuations see this terminal state immediately.
   if (!isCompleted) {
     const primaryReason = reasonPreservingCompatibilityRejection(unmetNeeds);
-    if (primaryReason !== unmetNeeds) deviceIncompatible = true;
-    unmetNeeds = primaryReason;
+    const currentNeeds = status.compatibilityUnmetNeeds ?? [];
+    if (currentNeeds.length) {
+      // A camera/crash/other specific label may follow the initial verdict;
+      // it must not discard needs that were already known.
+      let terminationLabel = primaryReason;
+      let reasonNeeds = [];
+      if (!GENERIC_INCOMPATIBLE_LABELS.has(primaryReason)) {
+        const columns = splitTerminationColumns(primaryReason);
+        terminationLabel = columns.error;
+        reasonNeeds = columns.unmetNeeds
+          ? columns.unmetNeeds.split(",").filter(Boolean)
+          : [];
+      }
+      unmetNeeds = incompatibleExitReason(terminationLabel, [
+        ...new Set([...currentNeeds, ...reasonNeeds]),
+      ]);
+      deviceIncompatible = true;
+    } else {
+      unmetNeeds = primaryReason;
+    }
   }
   status.terminated = true;
   psychoJS.scheduler?.stop();

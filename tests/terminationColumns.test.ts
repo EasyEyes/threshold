@@ -613,4 +613,21 @@ describe("current incompatibility remains the primary outcome", () => {
     expect(cells("error")).toEqual(["incompatible"]);
     expect(cells("completionCodeEnglish")).toEqual(["deviceIncompatible"]);
   });
+
+  test("early browser rejection survives a later camera-specific failure", async () => {
+    status.compatibilityUnmetNeeds = ["_needBrowser"];
+
+    await quitPsychoJS(
+      "",
+      false,
+      mockParamReader,
+      true,
+      false,
+      "rc:noCameraDetected",
+    );
+
+    expect(cells("unmetNeeds")).toEqual(["_needBrowser"]);
+    expect(cells("error")).toEqual(["rc:noCameraDetected"]);
+    expect(cells("completionCodeEnglish")).toEqual(["deviceIncompatible"]);
+  });
 });

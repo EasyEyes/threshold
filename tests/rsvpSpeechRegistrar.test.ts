@@ -51,6 +51,38 @@ beforeEach(() => {
 });
 
 describe("RSVP speech response registrar", () => {
+  it("does not register earlier text for a failed trial", () => {
+    rsvpSpeechRuntime.status = "failed";
+    rsvpSpeechRuntime.result = result("cat dog");
+    expect(
+      registerRsvpSpeechResult({
+        targetWords: ["cat", "dog", "fish"],
+        languageCode: "en",
+        ignoreWordOrder: true,
+      }),
+    ).toEqual({ status: "invalid", errorCode: "postExposureTechnicalFailure" });
+    expect(phraseIdentificationResponse.correct).toEqual([]);
+  });
+
+  it.each([
+    ["cat dog", [1, 1, 0]],
+    ["cat don't know", [1, 0, 0]],
+    ["don't know", [0, 0, 0]],
+    ["", [0, 0, 0]],
+  ])(
+    "registers %s as a valid response in the existing QUEST input",
+    (text, expected) => {
+      rsvpSpeechRuntime.result = result(text);
+      expect(
+        registerRsvpSpeechResult({
+          targetWords: ["cat", "dog", "fish"],
+          languageCode: "en",
+          ignoreWordOrder: true,
+        }).status,
+      ).toBe("registered");
+      expect(phraseIdentificationResponse.correct).toEqual(expected);
+    },
+  );
   it("populates the existing response registers once", () => {
     rsvpSpeechRuntime.result = result("cat dog fish");
 
@@ -111,6 +143,19 @@ describe("RSVP speech response registrar", () => {
       "dog",
       "fish",
     ]);
+  });
+
+  it("preserves a preceding answer and does not score a word in the finish command", () => {
+    rsvpSpeechRuntime.result = result("cat I. End trial.");
+    const registered = registerRsvpSpeechResult({
+      targetWords: ["cat", "I", "trial"],
+      languageCode: "en",
+      ignoreWordOrder: false,
+      finishPhrase: "End trial",
+    });
+
+    expect(registered.status).toBe("registered");
+    expect(phraseIdentificationResponse.correct).toEqual([1, 1, 0]);
   });
 
   it("waits while the provider result is still pending", () => {

@@ -193,6 +193,51 @@ beforeEach(() => {
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
+describe("quitPsychoJS — the termination row keeps every known reason", () => {
+  test("needs carried by the quit reason survive beside the known verdict", async () => {
+    const { status } = require("../components/global");
+    status.compatibilityUnmetNeeds = ["_needBrowser"];
+    const addData = (psychoJS as any).experiment.addData as jest.Mock;
+
+    await quitPsychoJS(
+      "",
+      false,
+      mockParamReader,
+      false,
+      false,
+      "_needWebGL,incompatible",
+    );
+
+    const needsCell = addData.mock.calls
+      .filter((call) => call[0] === "unmetNeeds")
+      .at(-1)?.[1];
+    // The verdict and the reason's own needs are different failures; merging
+    // must not let either column lose one of them.
+    expect(needsCell).toContain("_needBrowser");
+    expect(needsCell).toContain("_needWebGL");
+  });
+
+  test("a reason with no needs does not invent any", async () => {
+    const { status } = require("../components/global");
+    status.compatibilityUnmetNeeds = [];
+    const addData = (psychoJS as any).experiment.addData as jest.Mock;
+
+    await quitPsychoJS(
+      "",
+      false,
+      mockParamReader,
+      false,
+      false,
+      "rc:noCameraDetected",
+    );
+
+    const needsCell = addData.mock.calls
+      .filter((call) => call[0] === "unmetNeeds")
+      .at(-1)?.[1];
+    expect(needsCell).toBeUndefined();
+  });
+});
+
 describe("quitPsychoJS — save-then-quit orchestration", () => {
   // ── tracer bullet ──────────────────────────────────────────────────────────
   test("calls psychoJS.quit() with skipSave: false (quit owns the awaited save)", async () => {

@@ -1,6 +1,12 @@
 import { rsvpSpeechPreflight } from "../global";
 import { readi18nPhrases } from "../readPhrases";
-import { getPhrases } from "../../parameters/phrasesRegistry";
+import { renderInstructionMarkdown } from "../markdownInline.js";
+import { readRsvpSpeechPhrase } from "../rsvpSpeech/rsvpSpeechPhrases";
+import {
+  createSpeechLevelMeter,
+  createSpeechMicIcon,
+  prepareRsvpSpeechTrialUi,
+} from "../rsvpSpeech/rsvpSpeechUi";
 import { calculateAudioSignalMetrics } from "./audioSignal";
 import {
   MicrophoneError,
@@ -61,6 +67,11 @@ interface SpeechPreflightRuntimeOptions {
 export interface RunSpeechPreflightOptions {
   signal?: AbortSignal;
   onPhaseChange?: (phase: SpeechPreflightPhase) => void;
+  onInputLevel?: (
+    deviceLabel: string,
+    rms: number,
+    ambientProgress?: number,
+  ) => void;
   runtime?: Partial<SpeechPreflightRuntimeOptions>;
   openMicrophone?: (
     options?: OpenMicrophoneOptions,
@@ -73,6 +84,8 @@ export interface MountRsvpSpeechPreflightOptions {
   block: number;
   language: string;
   onPassed: () => void;
+  needsCheck?: boolean;
+  intro?: { title?: string; text?: string; count?: string; counter?: string };
   copy?: SpeechPreflightCopy;
   runPreflight?: (
     options: RunSpeechPreflightOptions,
@@ -273,6 +286,7 @@ export const readRsvpSpeechPreflightCopy = (
 export const runSpeechPreflight = async ({
   signal,
   onPhaseChange,
+  onInputLevel,
   runtime,
   openMicrophone: acquireMicrophone = openMicrophone,
   now = () => performance.now(),
@@ -291,6 +305,7 @@ export const runSpeechPreflight = async ({
     session = await waitForMicrophone(request, signal);
     await waitForUsableTrack(session, config, now, wait, signal);
 
+    const deviceLabel = session.track.label || "";
     const frame = new Float32Array(session.frameSize);
     const ambientLevels: number[] = [];
     let ambientZeroRatioTotal = 0;
@@ -309,6 +324,13 @@ export const runSpeechPreflight = async ({
       );
       session.readFrame(frame);
       const metrics = calculateAudioSignalMetrics(frame);
+      onInputLevel?.(
+        deviceLabel,
+        metrics.acRms,
+        1 -
+          Math.max(0, ambientDeadline - now()) /
+            Math.max(1, config.ambientDurationMs),
+      );
       ambientLevels.push(metrics.acRms);
       ambientZeroRatioTotal += metrics.zeroSampleRatio;
       ambientFrameCount += 1;
@@ -346,6 +368,7 @@ export const runSpeechPreflight = async ({
       session.readFrame(frame);
       const timestampMs = now() - voiceStartedAt - voicePausedMs;
       const decision = vad.process(frame, timestampMs);
+      onInputLevel?.(deviceLabel, decision.signal.acRms);
       maximumVoiceAcRms = Math.max(maximumVoiceAcRms, decision.signal.acRms);
       maximumClippedSampleRatio = Math.max(
         maximumClippedSampleRatio,
@@ -389,21 +412,75 @@ interface ActivePreflightController {
 }
 
 let activeController: ActivePreflightController | undefined;
+let checkedDeviceLabel = "";
 
-const CONFIRMATION_MS = 1200;
+const createSetupScreen = (language: string, counterText?: string) => {
+  const root = document.createElement("section");
+  root.className = "rsvp-speech-setup";
+  root.lang = language;
+  root.dir = "auto";
+  root.tabIndex = -1;
 
-export const showRsvpSpeechPreparation = (language: string): (() => void) => {
-  const panel = document.createElement("section");
-  panel.className = "rsvp-speech-preflight rsvp-speech-preflight--preparing";
-  panel.setAttribute("role", "status");
-  panel.textContent =
-    getPhrases().T_rsvpSpeechPreparingTrial?.[language] ??
-    "Preparing the first trial…";
-  // Don't flash the panel when preparation is fast.
-  const timer = window.setTimeout(() => document.body.append(panel), 350);
+  const panel = document.createElement("div");
+  panel.className = "rsvp-speech-setup__body";
+  const counter = document.createElement("span");
+  counter.className = "rsvp-speech-setup__counter";
+  counter.textContent = counterText ?? "";
+  counter.hidden = !counterText;
+  root.append(panel, counter);
+  return { root, panel };
+};
+
+const createSetupBadge = () => {
+  const input = document.createElement("aside");
+  input.className = "rsvp-speech-setup__input";
+  const icon = document.createElement("span");
+  icon.className = "rsvp-speech-mic-icon";
+  icon.append(createSpeechMicIcon());
+  const device = document.createElement("bdi");
+  const meter = createSpeechLevelMeter(10);
+  const meterLabel = document.createElement("span");
+  meterLabel.className = "rsvp-speech-setup__meter-label";
+  input.append(icon, device, meter.element, meterLabel);
+  return { input, device, meter, meterLabel };
+};
+
+const createCheckmark = () => {
+  const icon = document.createElement("span");
+  icon.className = "rsvp-speech-setup__check";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "✓";
+  return icon;
+};
+
+export const showRsvpSpeechPreparation = (
+  language: string,
+  counter?: string,
+): (() => void) => {
+  const message = readRsvpSpeechPhrase("T_rsvpSpeechPreparingTrial", language);
+  if (!message) return () => {};
+  const { root, panel } = createSetupScreen(language, counter);
+  root.dataset.phase = "preparing";
+  root.classList.add("rsvp-speech-preflight--preparing");
+  const heading = document.createElement("h1");
+  heading.className = "rsvp-speech-setup__title";
+  heading.textContent = readRsvpSpeechPhrase(
+    "T_rsvpSpeechPreflightSuccess",
+    language,
+  );
+  const wait = document.createElement("div");
+  wait.className = "rsvp-speech-setup__wait";
+  wait.setAttribute("role", "status");
+  wait.textContent = message;
+  panel.append(createCheckmark(), heading, wait);
+  const { input, device, meter, meterLabel } = createSetupBadge();
+  device.textContent = checkedDeviceLabel;
+  meter.element.hidden = meterLabel.hidden = true;
+  root.append(input);
+  const timer = window.setTimeout(() => document.body.append(root), 350);
   const close = (): void => {
     window.clearTimeout(timer);
-    panel.remove();
+    root.remove();
     window.removeEventListener("pagehide", close);
   };
   window.addEventListener("pagehide", close, { once: true });
@@ -416,7 +493,6 @@ const setMessage = (
   isError = false,
 ): void => {
   element.textContent = message;
-  element.setAttribute("role", isError ? "alert" : "status");
   element.setAttribute("aria-live", isError ? "assertive" : "polite");
 };
 
@@ -424,37 +500,93 @@ export const mountRsvpSpeechPreflight = ({
   block,
   language,
   onPassed,
+  needsCheck = true,
+  intro,
   copy = readRsvpSpeechPreflightCopy(language),
   runPreflight = runSpeechPreflight,
 }: MountRsvpSpeechPreflightOptions): HTMLElement => {
   activeController?.cancel();
   document.getElementById(PREFLIGHT_ELEMENT_ID)?.remove();
 
-  const container = document.createElement("section");
+  const { root: container, panel } = createSetupScreen(
+    language,
+    intro?.counter,
+  );
   container.id = PREFLIGHT_ELEMENT_ID;
-  container.className = "rsvp-speech-preflight";
+  container.dataset.phase = "intro";
+  container.classList.toggle("rsvp-speech-setup--inline", !intro && needsCheck);
 
-  const message = document.createElement("p");
+  const message = document.createElement("h1");
   message.id = "rsvp-speech-preflight-message";
-  message.className = "rsvp-speech-preflight__message";
-  setMessage(message, copy.introduction);
-  container.setAttribute("aria-labelledby", message.id);
+  message.className = "rsvp-speech-setup__title";
+  message.textContent = intro?.title ?? "";
+  message.hidden = !intro?.title;
+  const count = document.createElement("div");
+  count.className = "rsvp-speech-setup__kicker";
+  count.textContent = intro?.count ?? "";
+  count.hidden = !intro?.count;
+  const description = document.createElement("div");
+  description.className = "rsvp-speech-setup__copy";
+  description.innerHTML = renderInstructionMarkdown(intro?.text ?? "");
+  description.hidden = !intro?.text;
+  const introduction = document.createElement("p");
+  introduction.className = "rsvp-speech-setup__copy";
+  introduction.textContent = copy.introduction;
+  introduction.hidden = !needsCheck;
 
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "rsvp-speech-preflight__button";
-  button.textContent = copy.startButton;
+  button.className = "rsvp-speech-setup__action";
+  const proceedLabel = () => readi18nPhrases("T_proceed", language);
+  button.textContent = needsCheck ? copy.startButton : proceedLabel();
+  container.setAttribute("aria-label", button.textContent);
 
-  container.append(message, button);
+  const step = document.createElement("span");
+  step.className = "rsvp-speech-setup__kicker";
+  step.hidden = true;
+  const progress = document.createElement("progress");
+  progress.className = "rsvp-speech-setup__progress";
+  progress.setAttribute("aria-labelledby", message.id);
+  progress.max = 1;
+  progress.value = 0;
+  progress.hidden = true;
+
+  const checkmark = createCheckmark();
+  checkmark.hidden = true;
+  const { input, device, meter, meterLabel } = createSetupBadge();
+  meterLabel.textContent =
+    readRsvpSpeechPhrase("T_rsvpSpeechPreflightInputLevel", language) ||
+    (/^en(?:-|$)/i.test(language) ? "Input level" : "");
+  meterLabel.hidden = !meterLabel.textContent;
+  input.hidden = true;
+
+  container.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab" || container.getAttribute("aria-modal") !== "true")
+      return;
+    event.preventDefault();
+    (button.disabled || button.hidden ? container : button).focus();
+  });
+  panel.append(
+    count,
+    step,
+    checkmark,
+    message,
+    description,
+    introduction,
+    progress,
+    button,
+  );
+  container.append(input);
   document.body.appendChild(container);
 
-  rsvpSpeechPreflight.required = true;
-  rsvpSpeechPreflight.status = "ready";
-  rsvpSpeechPreflight.block = block;
-  rsvpSpeechPreflight.lastFailureCode = undefined;
+  if (needsCheck) {
+    rsvpSpeechPreflight.required = true;
+    rsvpSpeechPreflight.status = "ready";
+    rsvpSpeechPreflight.block = block;
+    rsvpSpeechPreflight.lastFailureCode = undefined;
+  }
 
   let runAbortController: AbortController | undefined;
-  let confirmationTimer: number | undefined;
   let cancelled = false;
   const handlePageHide = (): void => controller.cancel();
 
@@ -463,10 +595,9 @@ export const mountRsvpSpeechPreflight = ({
       if (cancelled) return;
       cancelled = true;
       runAbortController?.abort();
-      window.clearTimeout(confirmationTimer);
       window.removeEventListener("pagehide", handlePageHide);
       container.remove();
-      if (!rsvpSpeechPreflight.completed) {
+      if (needsCheck && !rsvpSpeechPreflight.completed) {
         rsvpSpeechPreflight.required = false;
         rsvpSpeechPreflight.status = "cancelled";
       }
@@ -482,10 +613,46 @@ export const mountRsvpSpeechPreflight = ({
     event.stopPropagation();
     if (cancelled || button.disabled) return;
 
+    if (!needsCheck || rsvpSpeechPreflight.status === "checked") {
+      if (needsCheck) {
+        rsvpSpeechPreflight.completed = true;
+        rsvpSpeechPreflight.required = false;
+        rsvpSpeechPreflight.status = "passed";
+        checkedDeviceLabel = device.textContent ?? "";
+      }
+      controller.cancel();
+      onPassed();
+      return;
+    }
+
+    container.classList.remove("rsvp-speech-setup--inline");
+    container.dataset.phase = "permission";
+    container.setAttribute("role", "dialog");
+    container.setAttribute("aria-modal", "true");
+    container.removeAttribute("aria-label");
+    container.setAttribute("aria-labelledby", message.id);
+    count.hidden = description.hidden = introduction.hidden = true;
+    message.hidden = false;
     runAbortController = new AbortController();
     rsvpSpeechPreflight.status = "running";
     rsvpSpeechPreflight.lastFailureCode = undefined;
+    device.textContent = "";
+    meter.element.hidden = false;
+    meterLabel.hidden = !meterLabel.textContent;
+    button.hidden = true;
     button.disabled = true;
+    container.focus();
+
+    const offerRetry = (code: SpeechPreflightFailureCode): void => {
+      container.dataset.phase = "error";
+      rsvpSpeechPreflight.status = "failed";
+      rsvpSpeechPreflight.lastFailureCode = code;
+      setMessage(message, copy.failures[code], true);
+      step.hidden = progress.hidden = input.hidden = checkmark.hidden = true;
+      button.textContent = copy.retryButton;
+      button.hidden = button.disabled = false;
+      button.focus();
+    };
 
     try {
       const result = await runPreflight({
@@ -498,41 +665,52 @@ export const mountRsvpSpeechPreflight = ({
             waitingForVoice: copy.waitingForVoice,
           };
           setMessage(message, phaseMessage[phase]);
+          container.dataset.phase =
+            phase === "measuringAmbient"
+              ? "quiet"
+              : phase === "waitingForVoice"
+              ? "speak"
+              : "permission";
+          step.hidden = phase === "requestingPermission";
+          step.textContent = `${copy.startButton} · ${
+            phase === "measuringAmbient" ? "1 / 2" : "2 / 2"
+          }`;
+          progress.value = 0;
+          progress.hidden = phase !== "measuringAmbient";
+          input.hidden = phase === "requestingPermission";
+          meter.update(0);
+        },
+        onInputLevel: (deviceLabel, rms, ambientProgress) => {
+          if (cancelled) return;
+          if (device.textContent !== deviceLabel)
+            device.textContent = deviceLabel;
+          meter.update(rms);
+          if (ambientProgress !== undefined) progress.value = ambientProgress;
         },
       });
       if (cancelled) return;
 
       if (!result.ok) {
-        rsvpSpeechPreflight.status = "failed";
-        rsvpSpeechPreflight.lastFailureCode = result.code;
-        setMessage(message, copy.failures[result.code], true);
-        button.textContent = copy.retryButton;
-        button.disabled = false;
-        button.focus();
+        offerRetry(result.code);
         return;
       }
 
+      prepareRsvpSpeechTrialUi();
+      rsvpSpeechPreflight.status = "checked";
       setMessage(message, copy.success);
-      container.classList.add("rsvp-speech-preflight--success");
-      button.hidden = true;
-      confirmationTimer = window.setTimeout(() => {
-        if (cancelled) return;
-        rsvpSpeechPreflight.completed = true;
-        rsvpSpeechPreflight.required = false;
-        rsvpSpeechPreflight.status = "passed";
-        window.removeEventListener("pagehide", handlePageHide);
-        container.remove();
-        activeController = undefined;
-        onPassed();
-      }, CONFIRMATION_MS);
+      container.dataset.phase = "ready";
+      checkmark.hidden = false;
+      step.hidden =
+        progress.hidden =
+        meter.element.hidden =
+        meterLabel.hidden =
+          true;
+      button.textContent = proceedLabel();
+      button.hidden = button.disabled = false;
+      button.focus();
     } catch (error) {
       if (error instanceof SpeechPreflightCancelledError || cancelled) return;
-      rsvpSpeechPreflight.status = "failed";
-      rsvpSpeechPreflight.lastFailureCode = "unexpected";
-      setMessage(message, copy.failures.unexpected, true);
-      button.textContent = copy.retryButton;
-      button.disabled = false;
-      button.focus();
+      offerRetry("unexpected");
     }
   };
 

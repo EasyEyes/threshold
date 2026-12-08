@@ -30,6 +30,19 @@ jest.mock("../components/headphoneCheck", () => ({
   runHeadphoneCheck: async () => null,
 }));
 
+// The camera tests exercise the post-preview flow, not the initial device
+// evaluation. Let them enter that flow with a compatible initial verdict.
+jest.mock("../components/compatibilityCheck", () => ({
+  ...jest.requireActual("../components/compatibilityCheck"),
+  checkSystemCompatibility: jest.fn(async () => ({
+    notes: [],
+    proceed: true,
+    promptRefresh: false,
+    unmetNeeds: [],
+    evaluation: { proceed: true, promptRefresh: false, unmetNeeds: [] },
+  })),
+}));
+
 // global.js uses top-level await (module-only); jest's CJS transform can't.
 jest.mock("../components/global", () => ({ status: { currentFunction: "" } }));
 
@@ -43,6 +56,7 @@ jest.mock("../components/readPhrases", () => ({
 jest.mock("../components/compatibilityUI", () => ({
   ...jest.requireActual("../components/compatibilityUI"),
   willCalibrateDistance: () => true,
+  summarizeKnownDeviceFacts: jest.fn(() => []),
 }));
 
 const paramReader = { read: jest.fn(() => []) } as any;
@@ -482,6 +496,9 @@ it("Quit removes the compatibility preview and cannot start its camera step", as
     needComputerSurveyBoolRef: { current: false },
     quitPsychoJS: jest.fn(),
   } as any);
+  for (let i = 0; i < 40 && !document.querySelector(".btn-success"); i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
   expect(document.querySelector(".btn-success")).not.toBeNull();
   status.terminated = true;
   disposeStudyInteractions();
