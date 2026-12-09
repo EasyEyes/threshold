@@ -26,18 +26,18 @@ it("uses the study language first and does not expose a missing key", () => {
 
 it("displays the current condition's finish phrase and the Space shortcut", () => {
   expect(rsvpSpeechFinishInstructions("en", "Quit", true)).toBe(
-    "Say “Quit” to finish.\n\nPress **Space** to finish.",
+    "Say “<strong><bdi>Quit</bdi></strong>” to finish.\n\nPress **Space** to finish.",
   );
   expect(rsvpSpeechFinishInstructions("en", "", true)).toBe(
     "Press **Space** to finish.",
   );
   expect(rsvpSpeechFinishInstructions("en", "Quit", false)).toBe(
-    "Say “Quit” to finish.",
+    "Say “<strong><bdi>Quit</bdi></strong>” to finish.",
   );
 });
 
 it("inserts spreadsheet values as text, not markup or substitution patterns", () => {
   expect(rsvpSpeechFinishInstructions("en", "<$&>", false)).toBe(
-    "Say “&#60;&#36;&#38;&#62;” to finish.",
+    "Say “<strong><bdi>&#60;&#36;&#38;&#62;</bdi></strong>” to finish.",
   );
 });

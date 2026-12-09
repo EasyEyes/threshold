@@ -3,6 +3,7 @@ import { readi18nPhrases } from "./readPhrases";
 import { renderMarkdown } from "./markdownInline.js";
 import { rc, status } from "./global";
 import { paramReader } from "../parameters/paramReader.ts";
+import { enterPageMode, exitPageMode } from "./pageMode";
 
 const applyInstructionTitleStyle = (titleEl) => {
   titleEl.style.whiteSpace = "pre-line";
@@ -91,6 +92,7 @@ export const hideForm = () => {
 
   // hide form container
   document.getElementById("form-container")?.remove();
+  exitFormPageMode();
 };
 
 // ISO 4217 currency code → display symbol used in the payment statement
@@ -185,6 +187,30 @@ const createPaymentInfoElement = () => {
 
 const EASYEYES_GRAY = "#eee";
 
+// While a form is up the page is light gray (pageMode class) and the inline
+// body color matches, so the HTML page and the PsychoJS canvas agree. The
+// class is owned by pageMode; the inline color is saved here and restored
+// on exit so the trial phase's screenColorRGBA comes back.
+let formPageModeSavedBg = null;
+
+// Idempotent: showForm() calls hideForm() (-> exit) before rendering
+// (-> enter), so a second enter must re-save what exit just restored rather
+// than capture the form's own gray as the "previous" color.
+const enterFormPageMode = () => {
+  if (formPageModeSavedBg === null)
+    formPageModeSavedBg = document.body.style.backgroundColor;
+  enterPageMode();
+  document.body.style.backgroundColor = EASYEYES_GRAY;
+};
+
+const exitFormPageMode = () => {
+  exitPageMode();
+  if (formPageModeSavedBg !== null) {
+    document.body.style.backgroundColor = formPageModeSavedBg;
+    formPageModeSavedBg = null;
+  }
+};
+
 const createConsentPageTitle = () => {
   const titleEl = document.createElement("h1");
   const languageDirection = readi18nPhrases(
@@ -201,9 +227,7 @@ const createConsentPageTitle = () => {
 };
 
 const renderPDFForm = (src, shouldShowPaymentInfo = false) => {
-  document.body.classList.add("easyeyes-gray-bg");
-  document.documentElement.classList.add("easyeyes-gray-bg");
-  document.body.style.backgroundColor = EASYEYES_GRAY;
+  enterFormPageMode();
   const rootEl = document.getElementById("root");
   if (rootEl) rootEl.style.display = "none";
   if (shouldShowPaymentInfo) {
@@ -279,9 +303,7 @@ const renderPDFForm = (src, shouldShowPaymentInfo = false) => {
 };
 
 const renderMarkdownForm = (content, shouldShowPaymentInfo = false) => {
-  document.body.classList.add("easyeyes-gray-bg");
-  document.documentElement.classList.add("easyeyes-gray-bg");
-  document.body.style.backgroundColor = EASYEYES_GRAY;
+  enterFormPageMode();
   const rootEl = document.getElementById("root");
   if (rootEl) rootEl.style.display = "none";
   if (shouldShowPaymentInfo) {

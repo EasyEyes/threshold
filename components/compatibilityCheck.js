@@ -515,7 +515,7 @@ const displayBrowserNameInput = async (reader, Language, rc = null) => {
   proceedButton.innerHTML =
     renderMarkdown(readi18nPhrases("EE_ok", Language)) || "Proceed";
   proceedButton.style.padding = "8px 16px";
-  proceedButton.style.backgroundColor = "#4CAF50";
+  proceedButton.classList.add("ee-is-enabled");
   proceedButton.style.color = "white";
   proceedButton.style.border = "none";
   proceedButton.style.borderRadius = "4px";

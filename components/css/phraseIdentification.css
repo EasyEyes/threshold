@@ -64,12 +64,16 @@
   background-color: color-mix(in srgb, var(--font-color) 15%, transparent);
 }
 
+/* Verdict fills are the runtime yes/no tokens (utils.css) — the same green
+   and red as the consent Yes/No buttons. The cell's TEXT is deliberately NOT
+   overridden: it stays the experimenter's instructionFontColorRGBA
+   (inherited --font-color). */
 .phrase-identification-item-correct {
-  background-color: rgba(0, 128, 0, 0.266);
+  background-color: var(--ee-yes);
 }
 
 .phrase-identification-item-incorrect {
-  background-color: rgba(255, 0, 0, 0.26);
+  background-color: var(--ee-no);
 }
 
 .phrase-identification-header {
@@ -125,10 +129,10 @@
 }
 
 .scientist-feedback-circle-correct {
-  background-color: rgba(0, 128, 0, 0.266);
+  background-color: var(--ee-yes);
 }
 .scientist-feedback-circle-incorrect {
-  background-color: rgba(255, 0, 0, 0.26);
+  background-color: var(--ee-no);
 }
 
 .phrase-identification-category-column {

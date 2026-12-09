@@ -93,35 +93,36 @@
   background-color: #bbb !important;
 }
 
-/* Consent / form Yes–No: same affirmative / decline colors as the
-   fullscreen-pause Resume (green) and Quit (red) buttons. */
+/* Consent / form Yes–No: reads the runtime yes/no tokens (utils.css), the
+   same ones as fullscreen-pause Resume/Quit, proceed buttons and the RSVP
+   verdict. */
 #form-yes.form-input-btn {
-  background-color: #198754 !important;
+  background-color: var(--ee-yes) !important;
   color: #fff !important;
 }
 #form-yes.form-input-btn:hover,
 #form-yes.form-input-btn:focus {
-  background-color: #157347 !important;
-  outline-color: #146c43 !important;
+  background-color: var(--ee-yes-hover) !important;
+  outline-color: var(--ee-yes-active) !important;
   color: #fff !important;
 }
 #form-yes.form-input-btn:active {
-  background-color: #146c43 !important;
+  background-color: var(--ee-yes-active) !important;
   color: #fff !important;
 }
 
 #form-no.form-input-btn {
-  background-color: #dc3545 !important;
+  background-color: var(--ee-no) !important;
   color: #fff !important;
 }
 #form-no.form-input-btn:hover,
 #form-no.form-input-btn:focus {
-  background-color: #bb2d3b !important;
-  outline-color: #b02a37 !important;
+  background-color: var(--ee-no-hover) !important;
+  outline-color: var(--ee-no-active) !important;
   color: #fff !important;
 }
 #form-no.form-input-btn:active {
-  background-color: #b02a37 !important;
+  background-color: var(--ee-no-active) !important;
   color: #fff !important;
 }
 

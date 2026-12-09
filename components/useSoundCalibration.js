@@ -890,7 +890,8 @@ const getUSBMicrophoneDetailsFromUser = async (
   proceedButton.style.opacity = "0.5"; // Low contrast
   proceedButton.style.cursor = "not-allowed"; // Indicate disabled state
   proceedButton.style.pointerEvents = "none"; // Disable click events
-  proceedButton.style.backgroundColor = "#6c757d"; // Gray background for disabled state
+  proceedButton.classList.remove("ee-is-enabled");
+  proceedButton.classList.add("ee-is-disabled");
   proceedButton.style.color = "#fff"; // White text
   proceedButton.style.border = "none";
   proceedButton.style.padding = "0.5rem 1rem";
@@ -903,7 +904,8 @@ const getUSBMicrophoneDetailsFromUser = async (
     proceedButton.style.opacity = "0.5"; // Low contrast
     proceedButton.style.cursor = "not-allowed"; // Indicate disabled state
     proceedButton.style.pointerEvents = "none"; // Disable click events
-    proceedButton.style.backgroundColor = "#6c757d"; // Gray background for disabled state
+    proceedButton.classList.remove("ee-is-enabled");
+    proceedButton.classList.add("ee-is-disabled");
   };
 
   const enableProceedButton = () => {
@@ -911,7 +913,8 @@ const getUSBMicrophoneDetailsFromUser = async (
     proceedButton.style.opacity = "1"; // Full opacity
     proceedButton.style.cursor = "pointer"; // Pointer cursor
     proceedButton.style.pointerEvents = "auto"; // Enable click events
-    proceedButton.style.backgroundColor = "#28a745"; // Green background for enabled state
+    proceedButton.classList.remove("ee-is-disabled");
+    proceedButton.classList.add("ee-is-enabled");
   };
 
   // Function to update the Proceed button state

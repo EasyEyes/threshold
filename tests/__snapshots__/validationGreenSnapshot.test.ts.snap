@@ -55,6 +55,8 @@ exports[`Part A: example tables bug1-rtl-sim.csv — error output is unchanged 1
 
 exports[`Part A: example tables camera-compat-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables colorrsvp-denis-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables counter-allbad-demo.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables demoExperiment.csv — error output is unchanged 1`] = `[]`;
@@ -315,9 +317,13 @@ exports[`Part A: example tables renderer-rebuild-demo-sim.csv — error output i
 
 exports[`Part A: example tables repeatedLetters-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables rsvp-feedback-colors.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables rsvpReading-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvpReading-percentcorrect-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables rsvpReading-shots-midgrey-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvpReading-tracking-sim.csv — error output is unchanged 1`] = `[]`;
 
@@ -894,6 +900,31 @@ exports[`Part B: per-check trigger scenarios flankerEcc — fires its check, out
       "targetEccentricityXDeg",
       "targetEccentricityYDeg",
       "targetKind",
+      "targetTask",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios fontColorNames — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">fontColorRGBA</span> uses the color name <code class="alert-value">Red</code>, but no color has that name when it is needed. A color gets a name from <span class="alert-parameter">fontColorName</span>, or when the participant adjusts a named color: <span class="alert-parameter">targetTask</span>=<code class="alert-value">adjustToEquiluminance</code> saves its result under the name of the color it adjusts, followed by <code class="alert-value">Eq</code>.",
+    "name": "Color name has no color",
+    "parameters": [
+      "fontColorRGBA",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "Set <span class="alert-parameter">targetTask</span> to one of: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">questionAnswer</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">adjust</code>. To display a page of text (e.g. reading or a beauty rating), use <span class="alert-parameter">targetTask</span>=<code class="alert-value">identify</code> with <span class="alert-parameter">targetKind</span>=<code class="alert-value">reading</code> and <span class="alert-parameter">thresholdParameter</span>=<code class="alert-value"><span class="alert-parameter">targetDurationSec</span></code>.<br/>Note: <code class="alert-value">questionAnswer</code> is the newer version and will eventually replace <code class="alert-value">questionAndAnswer</code>.<br/>Check column C.",
+    "kind": "error",
+    "message": "Lacking a <span class="alert-parameter">targetTask</span>, EasyEyes cannot determine the purpose of this <span class="alert-parameter">block</span>. Every <span class="alert-parameter">block</span> needs a <span class="alert-parameter">targetTask</span> so EasyEyes knows what to do: present a task, ask a question, or display text.",
+    "name": "No targetTask provided",
+    "parameters": [
       "targetTask",
     ],
   },
@@ -1935,6 +1966,31 @@ exports[`Part B: per-check trigger scenarios underscoreFormat — fires its chec
     "kind": "error",
     "message": "Lacking a <span class="alert-parameter">targetTask</span>, EasyEyes cannot determine the purpose of these <span class="alert-parameter">block</span>s. Every <span class="alert-parameter">block</span> needs a <span class="alert-parameter">targetTask</span> so EasyEyes knows what to do: present a task, ask a question, or display text.",
     "name": "No targetTask provided",
+    "parameters": [
+      "targetTask",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios uniqueHueScreenColor — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C, where the chroma would be <code class="alert-value">0.0</code>. Use a mid-gray <span class="alert-parameter">screenColorRGBA</span>, such as <code class="alert-value">0.5, 0.5, 0.5, 1</code>.",
+    "kind": "error",
+    "message": "A unique hue trial (<span class="alert-parameter">targetTask</span>=<code class="alert-value">adjustToUniqueRed</code>, <code class="alert-value">adjustToUniqueYellow</code>, <code class="alert-value">adjustToUniqueGreen</code>, and <code class="alert-value">adjustToUniqueBlue</code>) shows a disk that has the lightness of <span class="alert-parameter">screenColorRGBA</span>, with the chroma that the display can show for every hue of the slider at that lightness. Near black and near white that is hardly any: here it is less than <code class="alert-value">5</code>, too little for the hue to be adjusted.",
+    "name": "screenColorRGBA is too dark or too light for a unique hue",
+    "parameters": [
+      "screenColorRGBA",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "The erroneous value is:  <code class="alert-value">adjustToUniqueRed</code> [column C]. ",
+    "kind": "error",
+    "message": "All values for the parameter <span class="alert-parameter">targetTask</span> must be <code class="alert-value">categorical</code>. Valid categories are: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">adjust</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">questionAnswer</code>.",
+    "name": "Parameter contains values of the wrong type",
     "parameters": [
       "targetTask",
     ],

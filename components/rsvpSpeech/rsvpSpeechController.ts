@@ -384,6 +384,7 @@ export class RsvpSpeechController {
   private hasUnsettledText = false;
   private settledAllCorrect = false;
   private finishRequested = false;
+  private latestInputRms = 0;
   private captureDrained = false;
   private audioChunkCount = 0;
   private responseTimer?: ReturnType<typeof setInterval>;
@@ -433,6 +434,18 @@ export class RsvpSpeechController {
 
   get failure(): RsvpSpeechControllerError | undefined {
     return this.failureValue;
+  }
+
+  get hasRequestedFinish(): boolean {
+    return this.finishRequested;
+  }
+
+  get hasInputFailure(): boolean {
+    return this.inputFailure !== undefined;
+  }
+
+  get inputRms(): number {
+    return this.latestInputRms;
   }
 
   prepare(): Promise<void> {
@@ -813,6 +826,7 @@ export class RsvpSpeechController {
             (sample) => sample / 32768,
           );
           const decision = this.vad.process(samples, now);
+          this.latestInputRms = decision.signal.acRms;
           if (
             decision.state === "speech" ||
             decision.signal.acRms >= decision.speechThresholdRms

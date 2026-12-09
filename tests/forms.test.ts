@@ -325,3 +325,102 @@ describe("showExperimentEnding", () => {
     expect(document.querySelectorAll("#exp-end-text").length).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Page-mode class leak: easyeyes-gray-bg pins body/html to #eee !important.
+// The HTML pages (title, compatibility, forms) add it so their backdrop is
+// light gray; it must NOT survive the form, or the experiment's
+// screenColorRGBA is overridden on the body for the rest of the session
+// (visible wherever an HTML element extends above the PixiJS canvas, e.g.
+// the RSVP response screen's top 10vh).
+// ---------------------------------------------------------------------------
+describe("easyeyes-gray-bg page-mode class", () => {
+  const bodyHas = () => document.body.classList.contains("easyeyes-gray-bg");
+  const htmlHas = () =>
+    document.documentElement.classList.contains("easyeyes-gray-bg");
+  const LIGHT_GRAY = "rgb(238, 238, 238)"; // #eee as jsdom spells it
+
+  beforeEach(() => {
+    document.body.classList.remove("easyeyes-gray-bg");
+    document.documentElement.classList.remove("easyeyes-gray-bg");
+    document.body.style.backgroundColor = "";
+  });
+
+  it("is present WHILE a consent form is shown (light-gray page backdrop)", async () => {
+    const p = showForm("consent.pdf", true);
+    expect(bodyHas()).toBe(true);
+    expect(htmlHas()).toBe(true);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_GRAY);
+    expect(document.getElementById("form-yes")).not.toBeNull();
+    document.getElementById("form-yes").click();
+    await expect(p).resolves.toBe(true);
+  });
+
+  it("is present WHILE a markdown (debrief) form is shown", async () => {
+    getMock.mockResolvedValue({ data: "# Debrief" });
+    const p = showForm("intro.md", false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyHas()).toBe(true);
+    expect(htmlHas()).toBe(true);
+    document.getElementById("form-yes").click();
+    await expect(p).resolves.toBe(true);
+  });
+
+  it("hideForm removes it from body AND html, so screenColorRGBA can apply", async () => {
+    const p = showForm("consent.pdf", true);
+    expect(bodyHas()).toBe(true);
+    document.getElementById("form-yes").click();
+    await p;
+    hideForm();
+    expect(bodyHas()).toBe(false);
+    expect(htmlHas()).toBe(false);
+  });
+
+  it("hideForm is a no-op on the class when no form ever latched it", () => {
+    expect(bodyHas()).toBe(false);
+    hideForm();
+    expect(bodyHas()).toBe(false);
+    expect(htmlHas()).toBe(false);
+    expect(document.body.style.backgroundColor).toBe("");
+  });
+
+  it("consent DECLINED: hideForm twice, then quitPsychoJS shows a debrief — light page, then the trial color is restored", async () => {
+    const TRIAL_COLOR = "rgb(74, 74, 74)";
+    document.body.style.backgroundColor = TRIAL_COLOR;
+    const consent = showForm("consent.pdf", false);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_GRAY);
+    document.getElementById("form-no").click();
+    await consent;
+    hideForm();
+    hideForm(); // threshold.js calls it twice on the decline path
+    expect(bodyHas()).toBe(false);
+    expect(document.body.style.backgroundColor).toBe(TRIAL_COLOR);
+    // quitPsychoJS -> showForm(debrief) must re-enter page mode cleanly.
+    getMock.mockResolvedValue({ data: "# Debrief" });
+    const debrief = showForm("debrief.md", false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyHas()).toBe(true);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_GRAY);
+    document.getElementById("form-yes").click();
+    await debrief;
+    hideForm();
+    expect(bodyHas()).toBe(false);
+    expect(document.body.style.backgroundColor).toBe(TRIAL_COLOR);
+  });
+
+  it("showForm's internal hideForm-first reset is harmless when page mode is already latched (title page)", async () => {
+    // showForm runs hideForm() (exit: restore+clear) before rendering
+    // (enter: save again). The save must end up holding what was on the
+    // body, so the final hideForm restores it — not a stale or double-saved value.
+    document.body.classList.add("easyeyes-gray-bg");
+    document.body.style.backgroundColor = LIGHT_GRAY;
+    const p = showForm("consent.pdf", false);
+    expect(bodyHas()).toBe(true);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_GRAY);
+    document.getElementById("form-yes").click();
+    await p;
+    hideForm();
+    expect(bodyHas()).toBe(false);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_GRAY);
+  });
+});

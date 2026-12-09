@@ -2,6 +2,7 @@ import { psychoJS } from "./globalPsychoJS.js";
 import { status, rc } from "./global";
 import { quitPsychoJS } from "./lifetime.js";
 import { showCursor } from "./utils.js";
+import { exitPageMode } from "./pageMode";
 import * as sentry from "./sentry";
 import { simulateActive, setEEState } from "./simulatedState";
 import Swal from "sweetalert2";
@@ -212,10 +213,9 @@ const hideExperimentUI = () => {
     console.warn("Could not dismiss SweetAlert2 modal:", e);
   }
 
-  // Reset grey-background styling applied by title page or compatibility check.
+  // Reset grey-background styling left by an HTML page (title/compat/form).
   try {
-    document.body.classList.remove("easyeyes-gray-bg");
-    document.documentElement.classList.remove("easyeyes-gray-bg");
+    exitPageMode();
     document.body.style.backgroundColor = "";
     document.body.style.overflow = "";
   } catch (e) {

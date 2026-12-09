@@ -112,27 +112,27 @@
 .ee-fullscreen-pause-resume-btn:hover,
 .ee-fullscreen-pause-resume-btn:focus,
 .ee-fullscreen-pause-resume-btn:active {
-  background-color: #198754;
-  border-color: #198754;
+  background-color: var(--ee-yes);
+  border-color: var(--ee-yes);
   color: #fff;
 }
 .ee-fullscreen-pause-resume-btn:hover,
 .ee-fullscreen-pause-resume-btn:focus {
-  background-color: #157347;
-  border-color: #146c43;
+  background-color: var(--ee-yes-hover);
+  border-color: var(--ee-yes-active);
   color: #fff;
 }
 .ee-fullscreen-pause-quit-btn,
 .ee-fullscreen-pause-quit-btn:hover,
 .ee-fullscreen-pause-quit-btn:focus,
 .ee-fullscreen-pause-quit-btn:active {
-  background-color: #dc3545;
-  border-color: #dc3545;
+  background-color: var(--ee-no);
+  border-color: var(--ee-no);
   color: #fff;
 }
 .ee-fullscreen-pause-quit-btn:hover,
 .ee-fullscreen-pause-quit-btn:focus {
-  background-color: #bb2d3b;
-  border-color: #b02a37;
+  background-color: var(--ee-no-hover);
+  border-color: var(--ee-no-active);
   color: #fff;
 }

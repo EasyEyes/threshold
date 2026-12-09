@@ -72,6 +72,10 @@ import { isGoogleRelayProvider } from "./speech/speechToken.ts";
 import { registerRsvpSpeechResult } from "./rsvpSpeech/rsvpSpeechRegistrar.ts";
 import { simulateActive } from "./simulatedState.ts";
 import { rsvpSpeechFinishInstructions } from "./rsvpSpeech/rsvpSpeechPhrases";
+import {
+  centerRsvpSpeechResponseInstructions,
+  updateRsvpSpeechTrialUi,
+} from "./rsvpSpeech/rsvpSpeechUi";
 import { getActiveRsvpSpeechDiagnosticTrial } from "./rsvpSpeech/rsvpSpeechDiagnostics";
 
 export class RSVPReadingTargetSet {
@@ -532,6 +536,9 @@ export const _rsvpReading_trialRoutineEachFrame = (
   instructions,
   language,
 ) => {
+  const responseMode = rsvpReadingResponse.responseType;
+  const automaticSpeech =
+    isRsvpReadingAutomaticSpeechResponseMode(responseMode);
   const doneShowingStimuliBool =
     typeof rsvpReadingTargetSets.current === "undefined" &&
     rsvpReadingTargetSets.upcoming.length === 0;
@@ -547,12 +554,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
   if (rsvpReadingTargetSets.skippedDueToBadTracking) {
     // Set to 1 when tracking is lost
     if (rsvpReadingTargetSets.skippedDueToBadTracking === 1) {
-      if (
-        isRsvpReadingAutomaticSpeechResponseMode(
-          rsvpReadingResponse.responseType,
-        )
-      )
-        void closeActiveRsvpSpeechTrial();
+      if (automaticSpeech) void closeActiveRsvpSpeechTrial();
       endSoundBackground();
       if (start !== undefined && rsvpReadingTargetSets.past.length > 0) {
         rsvpReadingTargetSets.past[
@@ -568,9 +570,20 @@ export const _rsvpReading_trialRoutineEachFrame = (
     return false;
   }
 
+  const speechController = automaticSpeech
+    ? rsvpSpeechRuntime.controller
+    : undefined;
+  const liveSpeech = automaticSpeech && !simulateActive;
+  const microphoneUnavailable = liveSpeech && speechController?.hasInputFailure;
+  if (microphoneUnavailable) updateRsvpSpeechTrialUi("unavailable");
+
   // Done showing stimuli
   if (doneShowingStimuliBool) {
-    const responseMode = rsvpReadingResponse.responseType;
+    const listening =
+      (rsvpSpeechRuntime.status === "capturing" ||
+        rsvpSpeechRuntime.status === "finalizing") &&
+      !speechController?.hasRequestedFinish &&
+      !microphoneUnavailable;
     // Enforce a blank delay before showing the response screen,
     // to avoid backward masking of the last word.
     if (rsvpDelayBeforeResponseStartT === undefined) {
@@ -582,6 +595,12 @@ export const _rsvpReading_trialRoutineEachFrame = (
         status.block_condition,
       ) ?? 1.0;
     if (t < rsvpDelayBeforeResponseStartT + delaySec) {
+      if (
+        liveSpeech &&
+        !microphoneUnavailable &&
+        speechController?.hasRequestedFinish
+      )
+        updateRsvpSpeechTrialUi("standby");
       return true;
     }
     endSoundBackground();
@@ -590,11 +609,6 @@ export const _rsvpReading_trialRoutineEachFrame = (
       instructions.tSTart = t;
       instructions.frameNStart = frameN;
       if (!isRsvpReadingMatrixResponseMode(responseMode)) {
-        const speechController = isRsvpReadingAutomaticSpeechResponseMode(
-          responseMode,
-        )
-          ? rsvpSpeechRuntime.controller
-          : undefined;
         instructions.setText(
           speechController
             ? rsvpSpeechFinishInstructions(
@@ -604,10 +618,14 @@ export const _rsvpReading_trialRoutineEachFrame = (
               )
             : "",
         );
+        if (speechController && listening)
+          centerRsvpSpeechResponseInstructions();
       }
-      instructions.setAutoDraw(true);
+      instructions.setAutoDraw(
+        !automaticSpeech || Boolean(speechController && listening),
+      );
       restInstructionsBool = false;
-      if (!isRsvpReadingAutomaticSpeechResponseMode(responseMode)) {
+      if (!automaticSpeech) {
         addRevealableTargetWordsToAidSpokenScoring();
         if (keypad.handler && keypad.handler.inUse(status.block_condition)) {
           keypad.handler.start();
@@ -630,8 +648,6 @@ export const _rsvpReading_trialRoutineEachFrame = (
         }
       }
     }
-    const automaticSpeech =
-      isRsvpReadingAutomaticSpeechResponseMode(responseMode);
     if (
       automaticSpeech &&
       simulateActive &&
@@ -674,6 +690,21 @@ export const _rsvpReading_trialRoutineEachFrame = (
         automaticSpeechRegistration?.status === "invalid"
       : phraseIdentificationResponse.current.length >=
         rsvpReadingTargetSets.numberOfIdentifications;
+
+    if (liveSpeech) {
+      if (listening && !responseComplete) {
+        updateRsvpSpeechTrialUi("responding", speechController?.inputRms);
+      } else {
+        if (instructions._autoDraw) instructions.setAutoDraw(false);
+        if (!microphoneUnavailable) {
+          updateRsvpSpeechTrialUi(
+            speechController?.hasRequestedFinish && !responseComplete
+              ? "finishing"
+              : "standby",
+          );
+        }
+      }
+    }
 
     // Continue when enough responses have been registered, or when automatic
     // speech has reached a terminal technical state.
@@ -724,10 +755,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
     )
   ) {
     const isFirstTargetSet = rsvpReadingTargetSets.past.length === 0;
-    if (
-      isFirstTargetSet &&
-      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
-    ) {
+    if (isFirstTargetSet && automaticSpeech) {
       const started = startRsvpSpeechCapture();
       if (
         !started &&
@@ -745,13 +773,19 @@ export const _rsvpReading_trialRoutineEachFrame = (
       s.frameNStart = frameN; // exact frame index
       s.setAutoDraw(true);
     });
-    if (
-      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
-    ) {
+    if (automaticSpeech) {
       const trace = getActiveRsvpSpeechDiagnosticTrial();
       if (trace) {
         const text = rsvpReadingTargetSets.current.displayText;
         psychoJS.window.callOnFlip(() => trace.word("on", text));
+      }
+      if (isFirstTargetSet && liveSpeech) {
+        psychoJS.window.callOnFlip(() => {
+          if (rsvpSpeechRuntime.controller?.hasInputFailure)
+            updateRsvpSpeechTrialUi("unavailable");
+          else if (rsvpSpeechRuntime.status === "capturing")
+            updateRsvpSpeechTrialUi("recording");
+        });
       }
     }
     // TODO this is no the confirmed drawn time, which should to be on the next frame
@@ -772,9 +806,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
     rsvpReadingTargetSets.current.stims.forEach((s) => {
       s.setAutoDraw(false);
     });
-    if (
-      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
-    ) {
+    if (automaticSpeech) {
       const trace = getActiveRsvpSpeechDiagnosticTrial();
       if (trace) {
         const text = rsvpReadingTargetSets.current.displayText;
@@ -796,7 +828,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
     if (
       typeof rsvpReadingTargetSets.current === "undefined" &&
       rsvpReadingTargetSets.upcoming.length === 0 &&
-      isRsvpReadingAutomaticSpeechResponseMode(rsvpReadingResponse.responseType)
+      automaticSpeech
     )
       allowRsvpSpeechProviderFinalization();
   }

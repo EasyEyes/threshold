@@ -39,6 +39,61 @@ describe("RSVP spoken finish phrases", () => {
       stripRsvpSpeechFinishPhrase("I don't know, don't know", "en"),
     ).toEqual({ text: "", finished: true });
   });
+  it.each(["I'm done.", "I’m done", "IM DONE!", "I   am done"] as const)(
+    "accepts the exact English finish form %s",
+    (command) => {
+      expect(
+        stripRsvpSpeechFinishPhrase(
+          `window fish ${command}`,
+          "en-US",
+          "I'm done",
+        ),
+      ).toEqual({ text: "window fish", finished: true });
+    },
+  );
+  it("accepts different forms of the same command in consecutive suffixes", () => {
+    expect(
+      stripRsvpSpeechFinishPhrase(
+        "window I’m done. I am done! im done.",
+        "en-US",
+        "I am done",
+      ),
+    ).toEqual({ text: "window", finished: true });
+  });
+  it.each([
+    ["tiger I'm down.", "I'm done"],
+    ["tiger done.", "I'm done"],
+    ["I'm done. window", "I'm done"],
+    ["tiger well stop.", "we'll stop"],
+    ["tiger don't know.", "I don't know"],
+    ["tiger let's stop.", "…"],
+  ])("does not interpret %s as the configured %s", (text, phrase) => {
+    expect(stripRsvpSpeechFinishPhrase(text, "en-US", phrase)).toEqual({
+      text,
+      finished: false,
+    });
+  });
+  it("preserves a preceding answer I for a custom command", () => {
+    expect(
+      stripRsvpSpeechFinishPhrase("cat I. End trial.", "en-US", "end trial"),
+    ).toEqual({ text: "cat I.", finished: true });
+  });
+  it("normalizes the shape, but not the absence, of a custom apostrophe", () => {
+    expect(
+      stripRsvpSpeechFinishPhrase(
+        "livre. J’arrête ici!",
+        "fr-FR",
+        "j'arrête ici",
+      ),
+    ).toEqual({ text: "livre.", finished: true });
+    expect(
+      stripRsvpSpeechFinishPhrase(
+        "livre. jarrête ici!",
+        "fr-FR",
+        "j'arrête ici",
+      ).finished,
+    ).toBe(false);
+  });
   it("supports custom localized phrases and disabling the command", () => {
     expect(
       stripRsvpSpeechFinishPhrase("کتاب نمی‌دانم", "fa", "نمی‌دانم"),
@@ -48,6 +103,18 @@ describe("RSVP spoken finish phrases", () => {
     ).toEqual({ text: "کتاب", finished: true });
     expect(
       stripRsvpSpeechFinishPhrase("cat don't know", "en", "").finished,
+    ).toBe(false);
+  });
+  it("normalizes Persian character and half-space variants without merging separate words", () => {
+    expect(
+      stripRsvpSpeechFinishPhrase("کتاب. تموم كردم؟", "fa-IR", "تموم کردم"),
+    ).toEqual({ text: "کتاب.", finished: true });
+    expect(
+      stripRsvpSpeechFinishPhrase("کتاب نميدانم", "fa-IR", "نمی‌دانم"),
+    ).toEqual({ text: "کتاب", finished: true });
+    expect(
+      stripRsvpSpeechFinishPhrase("کتاب تمومکردم", "fa-IR", "تموم کردم")
+        .finished,
     ).toBe(false);
   });
   it("uses the scoring policy rather than counting recognized words", () => {

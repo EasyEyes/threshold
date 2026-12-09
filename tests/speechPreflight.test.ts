@@ -20,6 +20,7 @@ import {
   mountRsvpSpeechPreflight,
   runSpeechPreflight,
   showRsvpSpeechPreparation,
+  type RunSpeechPreflightOptions,
   type SpeechPreflightCopy,
   type SpeechPreflightPhase,
   type SpeechPreflightResult,
@@ -40,7 +41,7 @@ const alternatingFrame = (amplitude: number): Float32Array =>
 
 class FakeMicrophoneSession implements MicrophoneSession {
   readonly stream = {} as MediaStream;
-  readonly track = {} as MediaStreamTrack;
+  readonly track = { label: "USB headset microphone" } as MediaStreamTrack;
   readonly frameSize = 64;
   readonly sampleRate = 48000;
   readonly frameDurationMs = (this.frameSize / this.sampleRate) * 1000;
@@ -123,6 +124,7 @@ describe("runSpeechPreflight", () => {
       readIndex < 2 ? alternatingFrame(0.001) : alternatingFrame(0.05),
     );
     const phases: SpeechPreflightPhase[] = [];
+    const readings = jest.fn();
 
     const result = await runSpeechPreflight({
       runtime,
@@ -132,6 +134,7 @@ describe("runSpeechPreflight", () => {
         nowMs += durationMs;
       },
       onPhaseChange: (phase) => phases.push(phase),
+      onInputLevel: readings,
     });
 
     expect(result.ok).toBe(true);
@@ -144,6 +147,16 @@ describe("runSpeechPreflight", () => {
       "measuringAmbient",
       "waitingForVoice",
     ]);
+    expect(readings).toHaveBeenNthCalledWith(
+      1,
+      "USB headset microphone",
+      expect.closeTo(0.001, 5),
+      0,
+    );
+    expect(readings).toHaveBeenLastCalledWith(
+      "USB headset microphone",
+      expect.closeTo(0.05, 5),
+    );
     expect(session.close).toHaveBeenCalledTimes(1);
   });
 
@@ -267,6 +280,9 @@ describe("mountRsvpSpeechPreflight", () => {
     rsvpSpeechPreflight.status = "idle";
     rsvpSpeechPreflight.block = undefined;
     rsvpSpeechPreflight.lastFailureCode = undefined;
+    jest.mocked(getPhrases).mockReturnValue({
+      T_proceed: { en: "Proceed", "en-US": "Proceed" },
+    });
   });
 
   afterEach(() => {
@@ -274,7 +290,7 @@ describe("mountRsvpSpeechPreflight", () => {
     jest.useRealTimers();
   });
 
-  it("advances only after a successful check", async () => {
+  it("shows the launch instructions before opening a microphone and waits for Proceed after success", async () => {
     const onPassed = jest.fn();
     const runPreflight = jest.fn(
       async ({ onPhaseChange }): Promise<SpeechPreflightResult> => {
@@ -295,26 +311,47 @@ describe("mountRsvpSpeechPreflight", () => {
       copy,
       onPassed,
       runPreflight,
+      intro: {
+        title: "Read the words aloud",
+        count: "5 reading trials",
+        text: "Words will appear quickly.",
+        counter: "Block 1 of 1",
+      },
     });
 
     const button = dialog.querySelector<HTMLButtonElement>("button")!;
-    expect(dialog.getAttribute("role")).toBe("dialog");
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(button.classList.contains("btn-success")).toBe(true);
+    expect(dialog.dataset.phase).toBe("intro");
+    expect(dialog.querySelector("h1")?.textContent).toBe(
+      "Read the words aloud",
+    );
+    expect(dialog.querySelector(".rsvp-speech-setup__copy")?.textContent).toBe(
+      "Words will appear quickly.",
+    );
+    expect(dialog.hasAttribute("aria-modal")).toBe(false);
+    expect(runPreflight).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);
     expect(isRsvpSpeechPreflightBlocking()).toBe(true);
     button.click();
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(dialog);
     await Promise.resolve();
     await Promise.resolve();
 
     expect(onPassed).not.toHaveBeenCalled();
     expect(isRsvpSpeechPreflightBlocking()).toBe(true);
+    expect(dialog.querySelector("h1")?.textContent).toContain(copy.success);
+    expect(dialog.dataset.phase).toBe("ready");
     expect(
-      document.querySelector(".rsvp-speech-preflight--success")?.textContent,
-    ).toContain(copy.success);
-    expect(document.querySelector("button")?.hidden).toBe(true);
-    jest.advanceTimersByTime(1200);
+      dialog.querySelector<HTMLElement>(".rsvp-speech-setup__check")?.hidden,
+    ).toBe(false);
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe("Proceed");
+    jest.advanceTimersByTime(10_000);
+    expect(onPassed).not.toHaveBeenCalled();
+    expect(document.querySelector(".rsvp-speech-trial-ui")).toBeNull();
+    button.click();
+    button.click();
 
     expect(onPassed).toHaveBeenCalledTimes(1);
     expect(dialog.isConnected).toBe(false);
@@ -325,6 +362,52 @@ describe("mountRsvpSpeechPreflight", () => {
       block: 2,
     });
     expect(document.getElementById("rsvp-speech-preflight")).toBeNull();
+  });
+
+  it("distinguishes the quiet and speaking phases and shows the active input during the check", async () => {
+    const instructions = document.createElement("div");
+    instructions.textContent = "Existing block instructions";
+    document.body.append(instructions);
+    const original = instructions.outerHTML;
+    let update: RunSpeechPreflightOptions;
+    const check = mountRsvpSpeechPreflight({
+      block: 1,
+      language: "en",
+      copy,
+      onPassed: jest.fn(),
+      runPreflight: (options) => {
+        update = options;
+        return new Promise(() => undefined);
+      },
+    });
+    const button = check.querySelector("button")!;
+    const message = check.querySelector("h1")!;
+    const progress = check.querySelector("progress")!;
+    expect(check.classList.contains("rsvp-speech-setup--inline")).toBe(true);
+    expect(instructions.outerHTML).toBe(original);
+    button.click();
+    expect(check.classList.contains("rsvp-speech-setup--inline")).toBe(false);
+    expect(instructions.outerHTML).toBe(original);
+    update!.onPhaseChange?.("measuringAmbient");
+    update!.onInputLevel?.("USB headset microphone", 0.04, 0.5);
+    expect(message.textContent).toBe(copy.measuringAmbient);
+    expect(check.dataset.phase).toBe("quiet");
+    expect(
+      check.querySelector<HTMLElement>(".rsvp-speech-setup__copy")?.hidden,
+    ).toBe(true);
+    expect(progress.hidden).toBe(false);
+    expect(progress.value).toBe(0.5);
+    expect(check.querySelector("bdi")?.textContent).toBe(
+      "USB headset microphone",
+    );
+    expect(
+      check.querySelectorAll(".rsvp-speech-meter .lit").length,
+    ).toBeGreaterThan(0);
+    expect(button.hidden).toBe(true);
+    update!.onPhaseChange?.("waitingForVoice");
+    expect(message.textContent).toBe(copy.waitingForVoice);
+    expect(check.dataset.phase).toBe("speak");
+    expect(progress.hidden).toBe(true);
   });
 
   it("cancels the confirmation without advancing when the page is hidden", async () => {
@@ -345,12 +428,32 @@ describe("mountRsvpSpeechPreflight", () => {
     document.querySelector("button")?.click();
     await Promise.resolve();
     expect(
-      document.querySelector(".rsvp-speech-preflight--success"),
+      document.querySelector('.rsvp-speech-setup[data-phase="ready"]'),
     ).not.toBeNull();
     window.dispatchEvent(new Event("pagehide"));
     jest.advanceTimersByTime(1200);
     expect(onPassed).not.toHaveBeenCalled();
     expect(document.getElementById("rsvp-speech-preflight")).toBeNull();
+  });
+
+  it("shows the same block intro after microphone check, without reopening the microphone", () => {
+    const onPassed = jest.fn();
+    const runPreflight = jest.fn();
+    rsvpSpeechPreflight.completed = true;
+    const intro = mountRsvpSpeechPreflight({
+      block: 2,
+      language: "en",
+      copy,
+      onPassed,
+      runPreflight,
+      needsCheck: false,
+      intro: { title: "Read the words aloud", text: "Read each word." },
+    });
+    expect(intro.querySelector("button")?.textContent).toBe("Proceed");
+    intro.querySelector("button")?.click();
+    expect(runPreflight).not.toHaveBeenCalled();
+    expect(onPassed).toHaveBeenCalledTimes(1);
+    expect(intro.isConnected).toBe(false);
   });
 
   it("keeps the instruction blocked and offers retry after failure", async () => {
@@ -436,7 +539,8 @@ describe("first speech trial preparation indicator", () => {
     const close = showRsvpSpeechPreparation("fr");
     jest.advanceTimersByTime(350);
     expect(
-      document.querySelector(".rsvp-speech-preflight--preparing")?.textContent,
+      document.querySelector(".rsvp-speech-preflight--preparing [role=status]")
+        ?.textContent,
     ).toBe("Preparing the first trial …");
     close();
   });
@@ -448,7 +552,8 @@ describe("first speech trial preparation indicator", () => {
     const close = showRsvpSpeechPreparation("fr");
     jest.advanceTimersByTime(350);
     expect(
-      document.querySelector(".rsvp-speech-preflight--preparing")?.textContent,
+      document.querySelector(".rsvp-speech-preflight--preparing [role=status]")
+        ?.textContent,
     ).toBe("Préparation du premier essai…");
     window.dispatchEvent(new Event("pagehide"));
     expect(

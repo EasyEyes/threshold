@@ -1,3 +1,18 @@
+/* EasyEyes runtime YES/NO tokens — the ONE definition of the participant-
+   facing green/red. Consent Yes/No, form buttons, fullscreen-pause
+   Resume/Quit, proceed/enabled buttons, sound-test RIGHT/WRONG and the RSVP
+   verdict all read these. Bootstrap success/danger. The experimenter-facing
+   Studio and the public website use the EasyEyes BRAND green (#019267)
+   instead — a different surface, deliberately not unified here. */
+:root {
+  --ee-yes: #198754;
+  --ee-yes-hover: #157347;
+  --ee-yes-active: #146c43;
+  --ee-no: #dc3545;
+  --ee-no-hover: #bb2d3b;
+  --ee-no-active: #b02a37;
+}
+
 .hide-cursor {
   cursor: none;
 }
@@ -35,4 +50,29 @@ body.hide-cursor.swal2-toast-shown {
 }
 .needs-page-button:active {
   background-color: #666;
+}
+
+/* Classes for JS-built elements (sound-test RIGHT/WRONG, proceed buttons,
+   headphone-check flash). JS sets the CLASS, never an inline `var()`: jsdom
+   cannot resolve inline custom properties on element.style, so this is what
+   makes the colors unit-testable. `!important` is load-bearing where the
+   element also carries Bootstrap .btn-* (see the proceed button). */
+.ee-correct {
+  color: var(--ee-yes);
+}
+.ee-incorrect {
+  color: var(--ee-no);
+}
+.ee-is-enabled {
+  background-color: var(--ee-yes) !important;
+  color: #fff;
+}
+/* Bootstrap secondary: neutral. Disabled is not a verdict. */
+.ee-is-disabled {
+  background-color: #6c757d !important;
+}
+/* The headphone-check choice currently flashing as "this one". */
+.ee-is-the-choice {
+  outline: 3px solid var(--ee-yes) !important;
+  background-color: color-mix(in srgb, var(--ee-yes) 12%, white) !important;
 }

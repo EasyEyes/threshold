@@ -35,6 +35,21 @@ import {
 import { getGlossary } from "../parameters/glossaryRegistry";
 import type { GlossaryEntry } from "./compilerDataTypes";
 import {
+  ADJUST_TO_EQUILUMINANCE,
+  EQUILUMINANCE_SUFFIX,
+  isAdjustToEquiluminanceTask,
+} from "../components/adjustToEquiluminance";
+import {
+  ADJUST_TO_UNIQUE_HUE,
+  MIN_CHROMA,
+  UNIQUE_HUES,
+  hueArcIsUsable,
+  hueArcOf,
+  uniqueHueOfTask,
+} from "../components/adjustToUniqueHue";
+import { adjustmentKindOfTask } from "../components/adjustmentKinds";
+import { FONT_COLOR_NAME, isColorName } from "../components/colorVariables";
+import {
   hasLigatureContradiction,
   variantLigaturesToFeatureEntries,
 } from "../components/fontVariantLigatures";
@@ -1250,6 +1265,370 @@ const checkColorRGBAValues = (t: ExperimentTable): Alert[] => {
   return errors;
 };
 
+const COLOR_NAME_RULE =
+  "A color name begins with a letter and has only letters, numbers and underscores.";
+
+/** A name is written bare. Quotation marks around one are a likely slip. */
+const quotationMarksHint = (cells: [string, number][]): string =>
+  cells.some(([cell]) => /^["'“”‘’«»]|["'“”‘’«»]$/.test(cell))
+    ? " Write the name without quotation marks."
+    : "";
+
+/** The numbers of a color cell, written one way, for comparing colors. */
+const colorKey = (cell: string): string => {
+  const numbers = cell.split(",").map((s) => Number(s));
+  if (numbers.length === 3) numbers.push(1);
+  return numbers.join(",");
+};
+
+/**
+ * Can shuffling make block `later` run before block `earlier`, which
+ * precedes it in the table? The blockShuffleGroups parameters shuffle the
+ * blocks level by level (components/shuffle.ts). At each level, the groups
+ * whose names do not begin with an underscore trade places, each moving as
+ * one, and everything else stays where it is. Then the same is done inside
+ * each group, at the next level.
+ */
+const shufflingCanReverse = (
+  t: ExperimentTable,
+  earlier: number,
+  later: number,
+): boolean => {
+  const blockOfCondition = t.blocks().map(Number);
+  let blocks = [...new Set(blockOfCondition)];
+  const levels = Object.keys(getGlossary())
+    .filter(isBlockShuffleGroupingParam)
+    .sort();
+  for (const level of levels) {
+    const groups = t.effectiveValues(level);
+    // A block is in the group of its first condition.
+    const groupOf = (block: number): string =>
+      groups[blockOfCondition.indexOf(block)] ?? "";
+    // What this level has, in order: groups, and blocks in no group.
+    const units: (number | string)[] = [];
+    for (const block of blocks) {
+      const unit = groupOf(block) || block;
+      if (units[units.length - 1] !== unit) units.push(unit);
+    }
+    const from = units.indexOf(groupOf(earlier) || earlier);
+    const to = units.indexOf(groupOf(later) || later);
+    if (from === to) {
+      // Both are in one group, which the next level shuffles.
+      blocks = blocks.filter((block) => groupOf(block) === groupOf(earlier));
+      continue;
+    }
+    const moves = (unit: number | string): boolean =>
+      typeof unit === "string" && !unit.startsWith("_");
+    // A group that moves can land wherever a group that moves stands.
+    const landings = units.flatMap((unit, i) => (moves(unit) ? [i] : []));
+    if (moves(units[from]) && moves(units[to])) return true;
+    if (moves(units[from])) return landings.some((i) => i > to);
+    if (moves(units[to])) return landings.some((i) => i < from);
+    return false;
+  }
+  return false;
+};
+
+/**
+ * fontColorRGBA is four numbers, or the name of a color (see
+ * components/colorVariables.ts). A color gets its name from fontColorName,
+ * or from an adjustment, which saves the color it produces when its block
+ * ends: under the name of the color it adjusted plus a suffix, or, for a
+ * unique hue, under the name of the hue. Every name must have a color by
+ * the time it is used, however the blocks are shuffled.
+ */
+const checkFontColorNames = (t: ExperimentTable): Alert[] => {
+  const colors = t.effectiveValues("fontColorRGBA");
+  const givenNames = t.effectiveValues(FONT_COLOR_NAME);
+  // Whether numbers are a color is for checkColorRGBAValues to say.
+  const isNumbers = (cell: string) =>
+    cell === "" || cell.includes(",") || isNumeric(cell);
+  if (!t.params.includes(FONT_COLOR_NAME) && colors.every(isNumbers)) return [];
+
+  const blocks = t.blocks().map(Number);
+  const tasks = t.effectiveValues("targetTask");
+  const errors: Alert[] = [];
+  const columnLabels = (pairs: [string, number][]) =>
+    pairs.map(([, i]) => conditionIndexToColumnName(i));
+
+  const notColors: [string, number][] = [];
+  const notNames: [string, number][] = [];
+  const renamed: number[] = [];
+  // The colors that fontColorName gives each name, and where.
+  const given = new Map<string, [string, number][]>();
+  // The names that adjustments save colors under, and in which block.
+  const saved: { name: string; block: number; column: number }[] = [];
+  // The names that fontColorRGBA uses, and where.
+  const used = new Map<string, number[]>();
+
+  for (let i = 0; i < t.conditionCount; i++) {
+    const byName = isColorName(colors[i]);
+    if (!byName && !isNumbers(colors[i])) notColors.push([colors[i], i]);
+    if (givenNames[i] !== "" && !isColorName(givenNames[i]))
+      notNames.push([givenNames[i], i]);
+    else if (givenNames[i] !== "" && byName) renamed.push(i);
+    else if (givenNames[i] !== "" && isNumbers(colors[i]))
+      given.set(givenNames[i], [
+        ...(given.get(givenNames[i]) ?? []),
+        [colors[i], i],
+      ]);
+    if (byName) used.set(colors[i], [...(used.get(colors[i]) ?? []), i]);
+    const name = byName
+      ? colors[i]
+      : isColorName(givenNames[i])
+      ? givenNames[i]
+      : "";
+    if (name && isAdjustToEquiluminanceTask(tasks[i]))
+      saved.push({
+        name: name + EQUILUMINANCE_SUFFIX,
+        block: blocks[i],
+        column: i,
+      });
+    // A unique hue is saved under the name of the hue, e.g. UniqueRed.
+    const hue = uniqueHueOfTask(tasks[i]);
+    if (hue) saved.push({ name: hue.colorName, block: blocks[i], column: i });
+  }
+
+  if (notColors.length)
+    errors.push(
+      makeAlert({
+        name: "fontColorRGBA is neither four numbers nor a color name",
+        message: `${alertParameter(
+          "fontColorRGBA",
+        )} is four numbers from 0 to 1, or the name of a color. ${COLOR_NAME_RULE}`,
+        hint: `${alertOffendingValuesLabel(
+          "erroneous",
+          columnLabels(notColors),
+        )} ${valuesAtColumns(notColors)}.${quotationMarksHint(notColors)}`,
+        parameters: ["fontColorRGBA"],
+      }),
+    );
+  if (notNames.length)
+    errors.push(
+      makeAlert({
+        name: "fontColorName is not a color name",
+        message: `${alertParameter(
+          FONT_COLOR_NAME,
+        )} gives a name to the color in ${alertParameter(
+          "fontColorRGBA",
+        )}. ${COLOR_NAME_RULE}`,
+        hint: `${alertOffendingValuesLabel(
+          "erroneous",
+          columnLabels(notNames),
+        )} ${valuesAtColumns(notNames)}.${quotationMarksHint(notNames)}`,
+        parameters: [FONT_COLOR_NAME],
+      }),
+    );
+  if (renamed.length)
+    errors.push(
+      makeAlert({
+        name: "fontColorName needs four numbers in fontColorRGBA",
+        message: `${alertParameter(
+          FONT_COLOR_NAME,
+        )} gives a name to the four numbers in ${alertParameter(
+          "fontColorRGBA",
+        )}. It cannot give a second name to a color that ${alertParameter(
+          "fontColorRGBA",
+        )} uses by name.`,
+        hint: `${columnsHint(renamed)}. Remove ${alertParameter(
+          FONT_COLOR_NAME,
+        )} there, or put four numbers in ${alertParameter("fontColorRGBA")}.`,
+        parameters: [FONT_COLOR_NAME, "fontColorRGBA"],
+      }),
+    );
+
+  for (const [name, colorsGiven] of given) {
+    if (new Set(colorsGiven.map(([color]) => colorKey(color))).size > 1)
+      errors.push(
+        makeAlert({
+          name: "Color name is given to different colors",
+          message: `${alertParameter(
+            FONT_COLOR_NAME,
+          )} gives the name ${alertValue(
+            name,
+          )} to more than one color. A name stands for one color throughout the experiment.`,
+          hint: `The colors are ${valuesAtColumns(colorsGiven)}.`,
+          parameters: [FONT_COLOR_NAME],
+        }),
+      );
+    const alsoSaved = saved.filter((s) => s.name === name);
+    if (alsoSaved.length)
+      errors.push(
+        makeAlert({
+          name: "Color name is both given and saved",
+          message: `${alertParameter(
+            FONT_COLOR_NAME,
+          )} gives a color the name ${alertValue(
+            name,
+          )}, and that is also the name under which an adjusted color is saved.`,
+          hint: `${columnsHint([
+            ...colorsGiven.map(([, i]) => i),
+            ...alsoSaved.map((s) => s.column),
+          ])}. Choose another ${alertParameter(FONT_COLOR_NAME)}.`,
+          parameters: [FONT_COLOR_NAME],
+        }),
+      );
+  }
+
+  // The conditions of a block run interleaved. If two of them save a color
+  // under one name, which of the two the name keeps is a matter of chance.
+  for (const name of used.keys()) {
+    const columnsOfBlock = new Map<number, number[]>();
+    for (const s of saved)
+      if (s.name === name)
+        columnsOfBlock.set(s.block, [
+          ...(columnsOfBlock.get(s.block) ?? []),
+          s.column,
+        ]);
+    for (const [block, columns] of columnsOfBlock) {
+      if (columns.length < 2) continue;
+      errors.push(
+        makeAlert({
+          name: "Color name is saved by more than one condition of a block",
+          message: `${alertParameter(
+            "fontColorRGBA",
+          )} uses the color name ${alertValue(
+            name,
+          )}, but more than one condition of ${alertParameter(
+            "block",
+          )} ${alertValue(
+            block,
+          )} saves a color under that name. The conditions of a ${alertParameter(
+            "block",
+          )} are interleaved, so which color the name would keep is a matter of chance.`,
+          hint: `${columnsHint(
+            columns,
+          )}. Put the conditions in different blocks, or give their colors different names.`,
+          parameters: ["fontColorRGBA"],
+        }),
+      );
+    }
+  }
+
+  const savedNames = [...new Set(saved.map((s) => s.name))];
+  for (const [name, columns] of used) {
+    if (given.has(name)) continue;
+    const savers = saved.filter((s) => s.name === name);
+    // Usable only in blocks after one that saves it,
+    const tooEarly = columns.filter(
+      (i) => !savers.some((s) => s.block < blocks[i]),
+    );
+    // and only if shuffling keeps them after it.
+    const shuffled = columns.filter(
+      (i) =>
+        !tooEarly.includes(i) &&
+        !savers.some(
+          (s) =>
+            s.block < blocks[i] && !shufflingCanReverse(t, s.block, blocks[i]),
+        ),
+    );
+    if (shuffled.length) {
+      const shuffleParameters = t.params.filter(isBlockShuffleGroupingParam);
+      errors.push(
+        makeAlert({
+          name: "Shuffling can leave a color name without a color",
+          message: `${alertParameter(
+            "fontColorRGBA",
+          )} uses the color name ${alertValue(
+            name,
+          )}, which is saved when ${alertParameter("block")} ${alertValue(
+            Math.min(...savers.map((s) => s.block)),
+          )} ends. Shuffling the blocks can make a use of it come before that.`,
+          hint: `${columnsHint(shuffled)}. Set ${verballyEnumerate(
+            shuffleParameters.map((parameter) => alertParameter(parameter)),
+          )} so that the blocks that use the color stay after the one that saves it.`,
+          parameters: ["fontColorRGBA", ...shuffleParameters],
+        }),
+      );
+    }
+    if (!tooEarly.length) continue;
+    const closest = similarlySpelledCandidates(name, [
+      ...given.keys(),
+      ...savedNames,
+    ]);
+    // The name of a unique hue, which only its own task saves.
+    const hue = UNIQUE_HUES.find((uniqueHue) => uniqueHue.colorName === name);
+    errors.push(
+      makeAlert({
+        name: "Color name has no color",
+        message:
+          `${alertParameter("fontColorRGBA")} uses the color name ${alertValue(
+            name,
+          )}, but no color has that name when it is needed. ` +
+          (savers.length
+            ? `The color ${alertValue(name)} is saved when ${alertParameter(
+                "block",
+              )} ${alertValue(
+                Math.min(...savers.map((s) => s.block)),
+              )} ends, so only later blocks can use it.`
+            : hue
+            ? `The color ${alertValue(name)} is saved by ${alertParameter(
+                "targetTask",
+              )}=${alertValue(hue.task)}, and no condition has that task.`
+            : `A color gets a name from ${alertParameter(
+                FONT_COLOR_NAME,
+              )}, or when the participant adjusts a named color: ${alertParameter(
+                "targetTask",
+              )}=${alertValue(
+                ADJUST_TO_EQUILUMINANCE,
+              )} saves its result under the name of the color it adjusts, followed by ${alertValue(
+                EQUILUMINANCE_SUFFIX,
+              )}.`),
+        hint:
+          `${columnsHint(tooEarly)}.` +
+          (!savers.length && closest.length
+            ? ` Did you mean ${alertValues(closest)}?`
+            : ""),
+        parameters: ["fontColorRGBA"],
+      }),
+    );
+  }
+  return errors;
+};
+
+/**
+ * A unique hue trial (components/adjustToUniqueHue.ts) shows a disk that
+ * has the lightness of the screen, with the chroma that the display can
+ * show for every hue of its slider at that lightness. Near black and near
+ * white that is hardly any chroma, and then the hue cannot be adjusted.
+ */
+const checkUniqueHueScreenColor = (t: ExperimentTable): Alert[] => {
+  const tasks = t.effectiveValues("targetTask");
+  const screenColors = t.effectiveValues("screenColorRGBA");
+  const columns: number[] = [];
+  const chromas: string[] = [];
+  for (let i = 0; i < t.conditionCount; i++) {
+    // Whether the screen color is a color is for checkColorRGBAValues to say.
+    const arc = hueArcOf(tasks[i], screenColors[i]);
+    if (!arc || hueArcIsUsable(arc)) continue;
+    columns.push(i);
+    chromas.push(alertValue(arc.chroma.toFixed(1)));
+  }
+  if (!columns.length) return [];
+  return [
+    makeAlert({
+      name: "screenColorRGBA is too dark or too light for a unique hue",
+      message: `A unique hue trial (${alertParameter(
+        "targetTask",
+      )}=${verballyEnumerate(
+        UNIQUE_HUES.map((hue) => alertValue(hue.task)),
+      )}) shows a disk that has the lightness of ${alertParameter(
+        "screenColorRGBA",
+      )}, with the chroma that the display can show for every hue of the slider at that lightness. Near black and near white that is hardly any: here it is less than ${alertValue(
+        MIN_CHROMA,
+      )}, too little for the hue to be adjusted.`,
+      hint: `${columnsHint(
+        columns,
+      )}, where the chroma would be ${verballyEnumerate(
+        chromas,
+      )}. Use a mid-gray ${alertParameter(
+        "screenColorRGBA",
+      )}, such as ${alertValue("0.5, 0.5, 0.5, 1")}.`,
+      parameters: ["screenColorRGBA"],
+    }),
+  ];
+};
+
 const checkResponsePossible = (t: ExperimentTable): Alert[] => {
   const media = [
     "responseClickedBool",
@@ -1333,6 +1712,67 @@ const checkBlockUniqueValuesConsistent = (t: ExperimentTable): Alert[] => {
         }),
       );
     }
+  }
+  // targetTask may differ within a block (a sound block can both identify
+  // and detect), with one exception. A task that is a kind of trial of its
+  // own (components/adjustmentKinds.ts) needs a block of that kind alone,
+  // because a block is all one kind of trial. The four unique hue tasks are
+  // one kind, so they may share a block.
+  const tasks = t.effectiveValues("targetTask");
+  const uniqueHueTasks = UNIQUE_HUES.map((hue) => hue.task);
+  const targetTaskIs = `${alertParameter("targetTask")}=`;
+  const aBlockIsOneKind = `and a ${alertParameter(
+    "block",
+  )} is all one kind of trial.`;
+  for (const { kind, tasksOfKind, name, message, setTo } of [
+    {
+      kind: ADJUST_TO_EQUILUMINANCE,
+      tasksOfKind: [ADJUST_TO_EQUILUMINANCE],
+      name: "adjustToEquiluminance shares a block with another task",
+      message: `${targetTaskIs}${alertValue(
+        ADJUST_TO_EQUILUMINANCE,
+      )} is a kind of trial of its own, ${aBlockIsOneKind} Every condition of its ${alertParameter(
+        "block",
+      )} must have that task, and no other.`,
+      setTo: alertValue(ADJUST_TO_EQUILUMINANCE),
+    },
+    {
+      kind: ADJUST_TO_UNIQUE_HUE,
+      tasksOfKind: uniqueHueTasks,
+      name: "A unique hue task shares a block with another task",
+      message: `The unique hue tasks (${targetTaskIs}${verballyEnumerate(
+        uniqueHueTasks.map(alertValue),
+      )}) are a kind of trial of their own, ${aBlockIsOneKind} Every condition of their ${alertParameter(
+        "block",
+      )} must have one of those tasks, and no other.`,
+      setTo: "one of those tasks",
+    },
+  ]) {
+    const blocksOfKind = new Set(
+      blocks.filter((_, i) =>
+        getCategoriesFromString(tasks[i]).some((task) =>
+          tasksOfKind.includes(task),
+        ),
+      ),
+    );
+    const otherTask = blocks.flatMap((block, i) =>
+      blocksOfKind.has(block) && adjustmentKindOfTask(tasks[i]) !== kind
+        ? [i]
+        : [],
+    );
+    if (!otherTask.length) continue;
+    e.push(
+      makeAlert({
+        name,
+        message,
+        hint: `${columnsHint(otherTask)}. Set ${alertParameter(
+          "targetTask",
+        )} to ${setTo} there, or move ${
+          otherTask.length > 1 ? "those conditions" : "that condition"
+        } to another ${alertParameter("block")}.`,
+        parameters: ["targetTask"],
+      }),
+    );
   }
   return e;
 };
@@ -1696,8 +2136,12 @@ const checkTargetKindPresent = (t: ExperimentTable): Alert[] => {
   const off: number[] = [];
   for (let i = 0; i < t.conditionCount; i++) {
     if (tk[i] !== "") continue;
-    // Empty targetKind is legal only for questionAndAnswer conditions, which
-    // need no stimulus kind. (Q&A-only conditions have empty targetTask.)
+    // A task that is a kind of trial of its own (adjustToEquiluminance, a
+    // unique hue) brings its own stimulus.
+    if (adjustmentKindOfTask(tt[i])) continue;
+    // Empty targetKind is otherwise legal only for questionAndAnswer
+    // conditions, which need no stimulus kind. (Q&A-only conditions have
+    // empty targetTask.)
     const needsKind = getCategoriesFromString(tt[i]).some(
       (s) => s !== "" && s !== "questionAndAnswer" && s !== "questionAnswer",
     );
@@ -2865,6 +3309,8 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkUnderscoreParams,
   checkParameterTypes,
   checkColorRGBAValues,
+  checkFontColorNames,
+  checkUniqueHueScreenColor,
   checkResponsePossible,
   checkBlockUniqueValuesConsistent,
   checkShuffleGroupsContiguous,
