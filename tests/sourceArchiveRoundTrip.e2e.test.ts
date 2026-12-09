@@ -29,7 +29,7 @@ import {
   buildSourceArchiveTokens,
   collectResourceTokens,
 } from "../preprocess/exportBeforeCompile";
-import { parsePhraseFile } from "../../source/components/parsePhraseFile";
+import { parsePhraseFile } from "../preprocess/parsePhraseFile";
 
 const CORPUS_EN = "corpus-en.txt";
 const CORPUS_AR = "corpus-ar.txt";

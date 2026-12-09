@@ -68,11 +68,6 @@ import {
   versionedRepoName,
 } from "./repoName";
 import { extractWorkbookFormatting, rebuildStyledWorkbook } from "./xlsxExport";
-import {
-  createProlificExperimentUrl,
-  createProlificStudyConfig,
-  PROLIFIC_STUDY_CONFIG_PATH,
-} from "../../source/components/prolificStudyConfig";
 
 const MAX_RETRIES = 10;
 const SOURCE_FORMATTING_PATH = ".easyeyes/workbook-formatting.json";
@@ -740,37 +735,6 @@ export const downloadCommonResources = async (
   });
 };
 
-export const getProlificToken = async (user: User): Promise<string> => {
-  const easyEyesResourcesRepo = await searchProjectByName(
-    user,
-    resourcesRepoName,
-  );
-
-  if (!easyEyesResourcesRepo) {
-    return "";
-  }
-
-  const prolificTokenClient = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
-  if (!prolificTokenClient) throw new Error("Not authenticated");
-
-  const rawProlific = await prolificTokenClient
-    .apiRequest(
-      `/projects/${easyEyesResourcesRepo.id}/repository/files/PROLIFIC_TOKEN/raw?ref=master`,
-      { expectedStatuses: [404] },
-    )
-    .catch((error: unknown) => {
-      sentry.captureError(error);
-      return null;
-    });
-  const response = rawProlific?.ok ? await rawProlific.text() : "";
-
-  if (response.includes("404 File Not Found")) return "";
-  else return response;
-};
-
 interface GitLabItemBase {
   id: string;
   name: string;
@@ -1169,144 +1133,11 @@ export const getOriginalFileNameForProject = async (
   }
 };
 
-interface RecruitmentServiceInformation {
-  recruitmentServiceName: string | null;
-  recruitmentServiceCompletionCode: string | null;
-  recruitmentServiceURL: string | null;
-  recruitmentProlificWorkspace: boolean | null;
-}
-
-export const getPastProlificIdFromExperimentTables = async (
-  user: User,
-  repoName: string,
-  fileName: string,
-): Promise<any> => {
-  const repo = await searchProjectByName(user, repoName);
-
-  if (!repo) {
-    return null;
-  }
-
-  const pastProlificClient = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
-  if (!pastProlificClient) throw new Error("Not authenticated");
-
-  const response = await pastProlificClient
-    .apiRequest(
-      `/projects/${repo.id}/repository/files/${fileName}?ref=master`,
-      { expectedStatuses: [404] },
-    )
-    .then((response) => {
-      return response.body;
-    })
-    .then((stream) => {
-      return new Response(stream, { headers: { "Content-Type": "text/csv" } });
-    })
-    .then((response) => {
-      return response.text();
-    })
-    .catch((error) => {
-      sentry.captureError(error);
-    });
-
-  if (!response) return null;
-
-  const result = JSON.parse(response);
-  const fields = Buffer.from(result.content, "base64").toString().split("\n");
-  let prolificProjectId = "";
-  for (const field of fields) {
-    const fieldDetail = field.split(",");
-    if (
-      fieldDetail[0] === "_online2ProlificProjectID" ||
-      fieldDetail[0] === "_prolific1ProjectID"
-    ) {
-      prolificProjectId = fieldDetail[1];
-    }
-  }
-  return prolificProjectId;
-};
-
-export const getRecruitmentServiceConfig = async (
-  user: User,
-  repoName: string,
-): Promise<any> => {
-  const repo = await searchProjectByName(user, repoName);
-
-  const recruitmentClient = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
-  if (!recruitmentClient) throw new Error("Not authenticated");
-
-  let result;
-  try {
-    const response = await recruitmentClient.apiRequest(
-      `/projects/${repo.id}/repository/files/recruitmentServiceConfig%2Ecsv?ref=master`,
-      { expectedStatuses: [404] },
-    );
-
-    if (!response.ok) return null;
-    result = await response.json();
-    if (typeof result?.content !== "string") {
-      throw new Error(
-        "Recruitment service config response is missing file content",
-      );
-    }
-  } catch (error) {
-    sentry.captureError(error);
-    return null;
-  }
-
-  const fields = Buffer.from(result.content, "base64").toString().split("\n");
-
-  const serviceInformation: RecruitmentServiceInformation = {
-    recruitmentServiceName: null,
-    recruitmentServiceCompletionCode: null,
-    recruitmentServiceURL: null,
-    recruitmentProlificWorkspace: true, // ! dangerously set to true by default
-  };
-
-  if (fields.length === 1) return serviceInformation;
-
-  for (const field of fields) {
-    const fieldDetail = field.split(",");
-    switch (fieldDetail[0]) {
-      case "name":
-        serviceInformation.recruitmentServiceName = fieldDetail[1];
-        break;
-      case "code":
-        serviceInformation.recruitmentServiceCompletionCode = fieldDetail[1];
-        break;
-      case "url":
-        serviceInformation.recruitmentServiceURL = fieldDetail[1];
-        break;
-      case "prolificWorkspace":
-        serviceInformation.recruitmentProlificWorkspace = JSON.parse(
-          fieldDetail[1],
-        ) as boolean;
-        break;
-      default:
-        break;
-    }
-  }
-
-  return serviceInformation;
-};
-
 async function splitCSVAndZip(
   blob: Blob,
   fileName: string,
   projectName: string,
-  prolificStudyId: string,
-  prolificToken: string,
-  downloadDemographicData: (
-    arg0: string,
-    arg1: string,
-    arg2: string,
-    arg3: any,
-  ) => any,
+  enrichResults?: (projectName: string, zip: JSZip) => Promise<void>,
 ) {
   const zip = await JSZip.loadAsync(blob);
   const dbFolder = zip.folder("db");
@@ -1354,14 +1185,7 @@ async function splitCSVAndZip(
       if (sessionDate?.offsetMinutes !== undefined)
         sessionDates.set(name, sessionDate.date);
     }
-    if (prolificStudyId) {
-      await downloadDemographicData(
-        prolificToken,
-        prolificStudyId,
-        projectName,
-        newZip,
-      );
-    }
+    await enrichResults?.(projectName, newZip);
 
     // Only save if the download modal is still visible (not cancelled)
     if (Swal.isVisible()) {
@@ -1380,14 +1204,7 @@ async function splitCSVAndZip(
 export const downloadDataFolder = async (
   user: User,
   project: any,
-  prolificStudyId: string,
-  prolificToken: string,
-  downloadDemographicData: (
-    arg0: string,
-    arg1: string,
-    arg2: string,
-    arg3: any,
-  ) => any,
+  enrichResults?: (projectName: string, zip: JSZip) => Promise<void>,
 ) => {
   const downloadDataClient = GitLabOAuthClient.loadFromStorage(
     getAuthConfig().clientId,
@@ -1515,9 +1332,7 @@ export const downloadDataFolder = async (
               fileContent,
               zipFileName,
               project.name,
-              prolificStudyId,
-              prolificToken,
-              downloadDemographicData,
+              enrichResults,
             );
           }
         } catch (error) {
@@ -1660,14 +1475,7 @@ export const downloadDataFolder = async (
 
         const zipFileName = `${project.name}.results.zip`;
 
-        if (prolificStudyId) {
-          await downloadDemographicData(
-            prolificToken,
-            prolificStudyId,
-            project.name,
-            zip,
-          );
-        }
+        await enrichResults?.(project.name, zip);
 
         if (Swal.isVisible()) {
           generateResultsZip(zip, sessionDates).then((content) => {
@@ -1948,38 +1756,6 @@ export const createOrUpdateCommonResources = async (
   );
 };
 
-export const createOrUpdateProlificToken = async (
-  user: User,
-  token: string,
-): Promise<void> => {
-  let easyEyesResourcesRepo: any = await searchProjectByName(
-    user,
-    resourcesRepoName,
-  );
-  if (!easyEyesResourcesRepo) {
-    easyEyesResourcesRepo = await createResourcesRepo(user);
-  }
-  const commonResourcesRepo: Repository = { id: easyEyesResourcesRepo.id };
-  const existingToken = await getProlificToken(user);
-
-  const jsonFiles: ICommitAction[] = [
-    {
-      action: existingToken ? "update" : "create",
-      file_path: "PROLIFIC_TOKEN",
-      content: token,
-      encoding: "text",
-    },
-  ];
-
-  return await pushCommits(
-    user,
-    commonResourcesRepo,
-    jsonFiles,
-    commitMessages.addProlificToken,
-    defaultBranch,
-  );
-};
-
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -2017,8 +1793,6 @@ export const pushCommits = async (
     commit_message: commitMessage,
     actions: commits,
   };
-
-  console.log(commitBody);
 
   const body = JSON.stringify(commitBody);
 
@@ -2794,12 +2568,15 @@ function incrementNameSuffix(name: string): string {
 const getExperimentReplacementDeleteActions = async (
   user: User,
   repoId: string,
+  preserveFiles: readonly string[] = [],
 ): Promise<ICommitAction[]> => {
   const existingFiles = await getFilesFromRepo(user, repoId, "", "data");
-  return existingFiles.map((file) => ({
-    action: "delete" as const,
-    file_path: file.path,
-  }));
+  return existingFiles
+    .filter((file) => !preserveFiles.includes(file.path))
+    .map((file) => ({
+      action: "delete" as const,
+      file_path: file.path,
+    }));
 };
 
 /**
@@ -2811,6 +2588,7 @@ const getExperimentReplacementDeleteActions = async (
 export const _createExperimentTask_prepareRepo = async (
   user: User,
   projectName: string,
+  preserveFiles?: readonly string[],
 ): Promise<{ repo: any; repoName: string; deleteActions: ICommitAction[] }> => {
   const existingRepo = await searchProjectByName(user, projectName);
 
@@ -2837,6 +2615,7 @@ export const _createExperimentTask_prepareRepo = async (
   const deleteActions = await getExperimentReplacementDeleteActions(
     user,
     existingRepo.id,
+    preserveFiles,
   );
 
   return { repo: existingRepo, repoName: projectName, deleteActions };
@@ -2880,6 +2659,7 @@ export const _createExperimentTask_uploadFiles = async (
   // Actions already being gathered (started before the repository existed);
   // omit to gather them here.
   preparedActions?: Promise<GatheredCommitActions>,
+  additionalActions?: (url: string) => ICommitAction[],
 ) => {
   // Estimate total file count for progress
   const totalFileCount =
@@ -2933,25 +2713,13 @@ export const _createExperimentTask_uploadFiles = async (
         ? expUrl +
           "?participant={{%PROLIFIC_PID%}}&study_id={{%STUDY_ID%}}&session={{%SESSION_ID%}}"
         : expUrl;
-    const prolificConfigAction: ICommitAction = {
-      action: "create",
-      file_path: PROLIFIC_STUDY_CONFIG_PATH,
-      content: JSON.stringify(
-        createProlificStudyConfig(user.currentExperiment, {
-          experimentUrl: createProlificExperimentUrl(expUrl),
-        }),
-        null,
-        2,
-      ),
-    };
-
     // Combine: delete old files (if reusing repo) + create all new files
     const allActions: ICommitAction[] = [
       ...deleteActions,
       ...coreActions,
       ...userActions,
       ...resourceActions,
-      prolificConfigAction,
+      ...(additionalActions?.(expUrl) ?? []),
     ];
     recordUploadPhase(operationContext, "files-prepared", {
       projectId: newRepo.id,
@@ -3022,6 +2790,8 @@ export const createPavloviaExperiment = async (
   isCompiledFromArchiveBool: boolean,
   archivedZip: File | null,
   operationContext?: any,
+  additionalActions?: (url: string) => ICommitAction[],
+  preserveFiles?: readonly string[],
 ) => {
   const context = operationContext ?? {
     operation: "pavlovia-upload",
@@ -3068,7 +2838,7 @@ export const createPavloviaExperiment = async (
       : undefined;
     preparedActions?.catch(() => {});
     const { repo: newRepo, deleteActions } =
-      await _createExperimentTask_prepareRepo(user, projectName);
+      await _createExperimentTask_prepareRepo(user, projectName, preserveFiles);
     if (!newRepo) {
       throw new Error("Repository preparation returned no repository");
     }
@@ -3085,7 +2855,11 @@ export const createPavloviaExperiment = async (
         const actionsToDelete =
           uploadAttempt === 0
             ? deleteActions
-            : await getExperimentReplacementDeleteActions(user, newRepo.id);
+            : await getExperimentReplacementDeleteActions(
+                user,
+                newRepo.id,
+                preserveFiles,
+              );
         uploadAttempt++;
         return _createExperimentTask_uploadFiles(
           user,
@@ -3098,6 +2872,7 @@ export const createPavloviaExperiment = async (
           // Only the first attempt can use the early gathering; a retry
           // gathers afresh.
           uploadAttempt === 1 ? preparedActions : undefined,
+          additionalActions,
         );
       },
       async (result) => {
@@ -3413,187 +3188,4 @@ export const setExperimentSaveFormat = async (
   );
 
   const result = await experiment.json();
-};
-
-/* -------------------------------------------------------------------------- */
-
-export const generateAndUploadCompletionURL = async (
-  user: User,
-  newRepo: any,
-  handleUpdateUser: (user: User) => void,
-) => {
-  const newUser: User = copyUser(user);
-
-  // The selected repository owns these codes. Do not reuse a completion code
-  // left in user.currentExperiment by another study.
-  if (newRepo?.id) {
-    const completionCode = String(
-      Math.floor(Math.random() * (999 - 100) + 100),
-    );
-
-    const characters =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let incompatibleCompletionCode = "";
-    let abortedCompletionCode = "";
-    for (let i = 0; i < 7; i++) {
-      const randomIndex = Math.floor(Math.random() * characters.length);
-      incompatibleCompletionCode += characters.charAt(randomIndex);
-    }
-
-    for (let i = 0; i < 6; i++) {
-      const randomIndex = Math.floor(Math.random() * characters.length);
-      abortedCompletionCode += characters.charAt(randomIndex);
-    }
-
-    if (completionCode !== "") {
-      newUser.currentExperiment.participantRecruitmentServiceCode =
-        completionCode;
-
-      const completionURL =
-        "https://app.prolific.com/submissions/complete?cc=" + completionCode;
-      const recruitmentServiceName = "Prolific";
-      const prolificWorkspaceModeBool =
-        user.currentExperiment.prolificWorkspaceModeBool ?? true;
-      let jsonString = `name,${recruitmentServiceName}\ncode,${completionCode}\nurl,${completionURL}\nprolificWorkspace,${prolificWorkspaceModeBool.toString()}`;
-      if (incompatibleCompletionCode) {
-        jsonString = `name,${recruitmentServiceName}\ncode,${completionCode}\nincompatible-completion-code,${incompatibleCompletionCode}\naborted-completion-code,${abortedCompletionCode}\nurl,${completionURL}\nprolificWorkspace,${prolificWorkspaceModeBool.toString()}`;
-      }
-
-      const recruitmentCommitClient = GitLabOAuthClient.loadFromStorage(
-        getAuthConfig().clientId,
-        getAuthConfig().redirectUri,
-      );
-      if (!recruitmentCommitClient) throw new Error("Not authenticated");
-      newUser.accessToken = recruitmentCommitClient.getAccessToken();
-      const existingConfigResponse = await recruitmentCommitClient.apiRequest(
-        `/projects/${newRepo.id}/repository/files/recruitmentServiceConfig%2Ecsv?ref=${defaultBranch}`,
-        { expectedStatuses: [404] },
-      );
-      const commitAction = {
-        action: existingConfigResponse.ok ? "update" : "create",
-        file_path: "recruitmentServiceConfig.csv",
-        content: jsonString,
-      };
-      const commitBody = {
-        branch: defaultBranch,
-        commit_message: commitMessages.addRecruitmentService,
-        actions: [commitAction],
-      };
-
-      handleUpdateUser(newUser);
-
-      const commitFile = await recruitmentCommitClient
-        .apiRequest(`/projects/${newRepo.id}/repository/commits`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(commitBody),
-        })
-        .then((response) => response.json())
-        .catch((error: any) => {
-          throw new Error(
-            `Pavlovia could not save the Prolific completion codes. ${
-              error.message || String(error)
-            }`,
-          );
-        });
-
-      await commitFile;
-
-      return {
-        code: completionCode,
-        incompatibleCompletionCode,
-        abortedCompletionCode,
-      };
-    }
-  }
-};
-
-/**
- * stores prolific study-id on specified gitlab repository
- * @param gitlabRepo target repository
- * @param user gitlabRepo is owned by this user
- */
-export const createProlificStudyIdFile = async (
-  gitlabRepo: Repository,
-  user: User,
-  studyId: string,
-): Promise<void> => {
-  const commitActionList: ICommitAction[] = [];
-
-  commitActionList.push({
-    action: "create",
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    file_path: "ProlificStudyId.txt",
-    content: studyId,
-  });
-
-  try {
-    return await pushCommits(
-      user,
-      gitlabRepo,
-      commitActionList,
-      commitMessages.addProlificStudyId,
-      defaultBranch,
-      false,
-    );
-  } catch (error: any) {
-    throw new Error(
-      `Pavlovia could not save ProlificStudyId.txt. ${
-        error.message || String(error)
-      }`,
-    );
-  }
-};
-
-export const getProlificStudyConfig = async (user: User, id: any) => {
-  if (!id) return null;
-
-  const client = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
-  if (!client) throw new Error("Not authenticated");
-
-  try {
-    const encodedPath = encodeGitlabFilePath(PROLIFIC_STUDY_CONFIG_PATH);
-    const response = await client.apiRequest(
-      `/projects/${id}/repository/files/${encodedPath}/raw?ref=${defaultBranch}`,
-      { expectedStatuses: [404] },
-    );
-    if (!response.ok) return null;
-
-    return JSON.parse(await response.text());
-  } catch (error) {
-    sentry.captureError(error);
-    return null;
-  }
-};
-
-// fetch prolific study-id
-export const getProlificStudyId = async (user: User, id: any) => {
-  if (!id) {
-    return "";
-  }
-  const prolificStudyClient = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
-  if (!prolificStudyClient) throw new Error("Not authenticated");
-
-  const rawStudy = await prolificStudyClient
-    .apiRequest(
-      `/projects/${id}/repository/files/ProlificStudyId.txt/raw?ref=master`,
-      { expectedStatuses: [404] },
-    )
-    .catch((error: unknown) => {
-      throw new Error(
-        `Pavlovia could not read ProlificStudyId.txt. ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    });
-  const response = rawStudy?.ok ? await rawStudy.text() : "";
-
-  if (response.includes("404 File Not Found")) return "";
-  return response;
 };

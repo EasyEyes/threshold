@@ -1,6 +1,6 @@
 import { getGlossary } from "../parameters/glossaryRegistry";
 import { stripBlankEnds } from "./parameterName";
-import type { GlossaryEntry } from "../../source/components/types";
+import type { GlossaryEntry } from "./compilerDataTypes";
 
 type RawRow = readonly string[];
 

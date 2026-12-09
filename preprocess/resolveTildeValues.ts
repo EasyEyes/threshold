@@ -1,4 +1,4 @@
-import type { PhraseTable } from "../../source/components/parsePhraseFile";
+import type { PhraseTable } from "./parsePhraseFile";
 import { ExperimentTable } from "./experimentTable";
 import {
   type Alert,

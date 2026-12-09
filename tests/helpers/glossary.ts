@@ -11,7 +11,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { initGlossary } from "../../parameters/glossaryRegistry";
-import type { GlossaryData } from "../../../source/components/types";
+import type { GlossaryData } from "../../preprocess/compilerDataTypes";
 
 const CACHE_DIR = path.resolve(__dirname, "../__cache__");
 const CACHE_FILE = path.join(CACHE_DIR, "glossary.json");

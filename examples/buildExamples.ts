@@ -28,7 +28,7 @@ import { readRemoteCalibratorPin } from "./remoteCalibratorVersion";
 import { stampExperimentIndexHtml } from "../preprocess/experimentVersion";
 import { color, htmlToTerminal } from "./terminalFormat";
 import { formatAuditDetails } from "./auditDiagnostics";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const DEFAULT_GLOSSARY_URL = "https://easyeyes.app/.netlify/functions/glossary";
 const GLOSSARY_URL = process.env.GLOSSARY_URL || DEFAULT_GLOSSARY_URL;

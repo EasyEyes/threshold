@@ -1,7 +1,7 @@
 import type {
   GlossaryData,
   GlossaryEntry,
-} from "../../source/components/types";
+} from "../preprocess/compilerDataTypes";
 
 let registry: GlossaryData | null = null;
 

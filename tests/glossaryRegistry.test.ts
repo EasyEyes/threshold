@@ -1,4 +1,4 @@
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const mockData: GlossaryData = {
   version: "1.0",
@@ -68,6 +68,8 @@ describe("glossaryRegistry", () => {
     mod.initGlossary(mockData);
     mod.initGlossary(secondData);
     expect(mod.getGlossary()).toEqual(secondData.glossary);
-    expect(mod.getSuperMatchingParams()).toEqual(secondData.superMatchingParams);
+    expect(mod.getSuperMatchingParams()).toEqual(
+      secondData.superMatchingParams,
+    );
   });
 });

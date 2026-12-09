@@ -15,7 +15,7 @@ import JSZip from "jszip";
 import { flattenZipEntries } from "./zipUtils";
 import { acceptableExtensions } from "./constants";
 import { getFileExtensionFromFileName } from "./fileUtils";
-import { parsePhraseFile } from "../../source/components/parsePhraseFile";
+import { parsePhraseFile } from "./parsePhraseFile";
 
 // Filename-suffix predicates, identical to the routing in
 // source/components/dropzone.ts and createOrUpdateCommonResources.

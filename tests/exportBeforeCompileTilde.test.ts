@@ -8,7 +8,7 @@ import {
   findPhrasesSpreadsheetName,
   isResourceReferenced,
 } from "../preprocess/exportBeforeCompile";
-import type { PhraseTable } from "../../source/components/parsePhraseFile";
+import type { PhraseTable } from "../preprocess/parsePhraseFile";
 
 const makePhraseTable = (
   symbols: Record<string, Record<string, string>>,

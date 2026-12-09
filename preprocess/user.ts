@@ -1,7 +1,6 @@
 import {
   createResourcesRepo,
   createUser,
-  getProlificToken,
   getCommonResourcesNames,
   User,
 } from "./gitlabUtils";
@@ -23,10 +22,10 @@ export const redirectToOauth2 = async () => {
 
 /**
  * Load stored session from localStorage if it exists and is valid
- * @returns Tuple of [User, resourcesPromise, prolificTokenPromise] or null if no valid session
+ * @returns Tuple of [User, resourcesPromise] or null if no valid session
  */
 export const loadStoredSession = async (): Promise<
-  [User, Promise<ResourceListings>, Promise<string>] | null
+  [User, Promise<ResourceListings>] | null
 > => {
   try {
     const config = getAuthConfig();
@@ -69,12 +68,7 @@ export const loadStoredSession = async (): Promise<
         },
       );
 
-      // Don't block on prolificToken - load in background
-      const prolificTokenPromise = user.projectList.then(() =>
-        getProlificToken(user),
-      );
-
-      return [user, resourcesPromise, prolificTokenPromise];
+      return [user, resourcesPromise];
     } catch (error: any) {
       // If API calls fail with 401, token is invalid - clear and return null
       const errorMessage = error?.message || String(error);
@@ -97,7 +91,7 @@ export const loadStoredSession = async (): Promise<
 
 export const getUserInfo = async (
   accessToken: string,
-): Promise<[User, Promise<ResourceListings>, string]> => {
+): Promise<[User, Promise<ResourceListings>]> => {
   const user = createUser(accessToken);
 
   // initialize account details
@@ -111,8 +105,5 @@ export const getUserInfo = async (
 
   const resourcesPromise = getCommonResourcesNames(user);
 
-  // Fetch Prolific token
-  const prolificToken = await getProlificToken(user);
-
-  return [user, resourcesPromise, prolificToken];
+  return [user, resourcesPromise];
 };

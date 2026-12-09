@@ -10,7 +10,7 @@
  * the RGB values), and the text is drawn opaque in the mixed color.
  */
 import { initGlossary } from "../parameters/glossaryRegistry";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 import {
   alphaOfColorRGBA,
   constrainFontTransparencyLevel,

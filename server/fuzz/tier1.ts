@@ -20,7 +20,7 @@ import {
 } from "../../examples/localCompile";
 import { toSpec, type GlossarySpec } from "./glossaryAdapter";
 import type { Alert } from "../../preprocess/alerts";
-import type { GlossaryData } from "../../../source/components/types";
+import type { GlossaryData } from "../../preprocess/compilerDataTypes";
 
 export interface CompileOutcome {
   outcome: "accepted" | "rejected" | "crashed";

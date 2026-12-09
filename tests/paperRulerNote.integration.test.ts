@@ -10,7 +10,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 const glossaryData: GlossaryData = JSON.parse(
   fs.readFileSync(path.join(__dirname, "__cache__", "glossary.json"), "utf-8"),

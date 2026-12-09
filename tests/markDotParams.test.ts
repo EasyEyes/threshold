@@ -1,7 +1,7 @@
 import type { ParamReader } from "../parameters/paramReader";
 import { ParamReader as RealParamReader } from "../parameters/paramReader";
 import { initGlossary } from "../parameters/glossaryRegistry";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 import { loadGlossaryForTests } from "./helpers/glossary";
 import { parseVectorType, parseVectorValue } from "../components/vectorParsing";
 import { parseMarkDot, resolveDotSpec } from "../components/markDotParams";

@@ -17,7 +17,7 @@ import {
   parseGlossaryCsv,
   __resetGlossaryRowsForTests,
 } from "../parameters/glossaryLink";
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 
 // A realistic published-glossary CSV: header row, separator rows, a quoted
 // cell with an embedded newline+comma, and trailing blank row.

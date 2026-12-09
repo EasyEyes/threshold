@@ -1,4 +1,4 @@
-import type { GlossaryData } from "../../source/components/types";
+import type { GlossaryData } from "../preprocess/compilerDataTypes";
 import type { ParamReader } from "../parameters/paramReader";
 
 const entry = (name: string, type: string, defaultValue: string) => ({
