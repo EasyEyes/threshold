@@ -1515,7 +1515,8 @@ const addAudioRecordAndPlayback = async (modalBody, language) => {
       microphoneIR.Frequency = IR.Freq;
       fetchMessage.innerHTML =
         "Microphone profile found: " + micSerialNumberInput.value;
-      fetchMessage.style.color = "green";
+      fetchMessage.classList.remove("ee-incorrect");
+      fetchMessage.classList.add("ee-correct");
       recordButton.style.display = "none";
       max.style.display = "none";
       maxdB.style.display = "none";
@@ -1581,7 +1582,8 @@ const addAudioRecordAndPlayback = async (modalBody, language) => {
         await addMicrophoneToFirestore(micData);
         fetchMessage.innerHTML =
           "Microphone profile found: " + micSerialNumberInput.value;
-        fetchMessage.style.color = "green";
+        fetchMessage.classList.remove("ee-incorrect");
+        fetchMessage.classList.add("ee-correct");
         recordButton.style.display = "none";
         max.style.display = "none";
         maxdB.style.display = "none";
@@ -1592,7 +1594,8 @@ const addAudioRecordAndPlayback = async (modalBody, language) => {
     } else {
       fetchMessage.innerHTML =
         "No microphone profile found. Please calibrate the microphone.";
-      fetchMessage.style.color = "red";
+      fetchMessage.classList.remove("ee-correct");
+      fetchMessage.classList.add("ee-incorrect");
     }
     proceedButton.innerHTML = "Fetch Microphone Profile";
   });

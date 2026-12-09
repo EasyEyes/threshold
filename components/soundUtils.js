@@ -780,18 +780,17 @@ export const addTrialStaircaseSummariesToDataForSound = (
 
 export const displayRightOrWrong = async (correct, language, isLastTrial) => {
   const rightOrWrong = document.createElement("h1");
+  rightOrWrong.className = correct ? "ee-correct" : "ee-incorrect";
   rightOrWrong.style.position = "absolute";
   rightOrWrong.style.top = "30%";
   rightOrWrong.style.left = "50%";
   rightOrWrong.style.transform = "translate(-50%, -50%)";
   rightOrWrong.style.fontSize = "100px";
   if (correct) {
-    rightOrWrong.style.color = "green";
     rightOrWrong.innerHTML = renderMarkdown(
       readi18nPhrases("T_RIGHT", language),
     );
   } else {
-    rightOrWrong.style.color = "red";
     rightOrWrong.innerHTML = renderMarkdown(
       readi18nPhrases("T_Wrong", language),
     );

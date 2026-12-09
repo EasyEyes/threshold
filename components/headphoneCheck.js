@@ -758,8 +758,7 @@ const runOneTrial = (
       flashTimers.forEach(clearTimeout);
       flashTimers.length = 0;
       choiceButtons.forEach((b) => {
-        b.style.outline = "";
-        b.style.backgroundColor = "";
+        b.classList.remove("ee-is-the-choice");
         b.style.color = "";
       });
     };
@@ -771,19 +770,16 @@ const runOneTrial = (
           setTimeout(() => {
             choiceButtons.forEach((b, idx) => {
               if (idx === n) {
-                b.style.outline = "3px solid #4CAF50";
-                b.style.backgroundColor = "#e8f5e9";
+                b.classList.add("ee-is-the-choice");
               } else {
-                b.style.outline = "";
-                b.style.backgroundColor = "";
+                b.classList.remove("ee-is-the-choice");
               }
             });
           }, onAt),
         );
         flashTimers.push(
           setTimeout(() => {
-            choiceButtons[n].style.outline = "";
-            choiceButtons[n].style.backgroundColor = "";
+            choiceButtons[n].classList.remove("ee-is-the-choice");
           }, onAt + intervalDurMs),
         );
       }

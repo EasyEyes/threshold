@@ -1,5 +1,6 @@
 import { readi18nPhrases } from "./readPhrases";
 import { readGlobalParamIfKnown } from "./screenColorRequirements.ts";
+import { enterPageMode, exitPageMode } from "./pageMode";
 
 export {
   browserListExcludes,
@@ -346,8 +347,7 @@ export const mountCompatibilityChrome = ({
   // is omitted.
   showEyebrow = true,
 }) => {
-  document.body.classList.add("easyeyes-gray-bg");
-  document.documentElement.classList.add("easyeyes-gray-bg");
+  enterPageMode();
   const previousBg = document.body.style.backgroundColor;
   document.body.style.backgroundColor = "#eee";
 
@@ -486,6 +486,7 @@ export const mountCompatibilityChrome = ({
         rootEl.style.display = previousRootDisplay;
       }
       document.body.style.backgroundColor = previousBg;
+      exitPageMode();
     },
   };
 };

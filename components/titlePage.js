@@ -1,6 +1,7 @@
 // Title page shown at the start of the study, controlled by _showTitlePage.
 
 import { readi18nPhrases } from "./readPhrases";
+import { enterPageMode, exitPageMode } from "./pageMode";
 import { renderMarkdown } from "./markdownInline.js";
 import { syncEarlyExitAdvice } from "./earlyExitAdvice";
 import { clearFullscreenWasLost, requestNativeFullscreen } from "./utils.js";
@@ -61,8 +62,8 @@ export async function showTitlePage(paramReader, rc) {
     readi18nPhrases("T_proceed", getLanguageValue()) || "Proceed";
 
   return new Promise((resolve) => {
-    document.body.classList.add("easyeyes-gray-bg");
-    document.documentElement.classList.add("easyeyes-gray-bg");
+    enterPageMode();
+    const savedBodyBg = document.body.style.backgroundColor;
     document.body.style.backgroundColor = "#eee";
     // Suppress body scrollbars while the title page is visible.
     const savedBodyOverflow = document.body.style.overflow;
@@ -285,6 +286,8 @@ export async function showTitlePage(paramReader, rc) {
       window.removeEventListener("resize", layoutBelowTitle);
       titleResizeObserver?.disconnect();
       document.body.style.overflow = savedBodyOverflow;
+      document.body.style.backgroundColor = savedBodyBg;
+      exitPageMode();
       if (container.parentNode) container.parentNode.removeChild(container);
       resolve();
     };

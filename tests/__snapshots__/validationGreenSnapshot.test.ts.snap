@@ -55,6 +55,8 @@ exports[`Part A: example tables bug1-rtl-sim.csv — error output is unchanged 1
 
 exports[`Part A: example tables camera-compat-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables colorrsvp-denis-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables counter-allbad-demo.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables demoExperiment.csv — error output is unchanged 1`] = `[]`;
@@ -315,9 +317,13 @@ exports[`Part A: example tables renderer-rebuild-demo-sim.csv — error output i
 
 exports[`Part A: example tables repeatedLetters-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables rsvp-feedback-colors.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables rsvpReading-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvpReading-percentcorrect-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables rsvpReading-shots-midgrey-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvpReading-tracking-sim.csv — error output is unchanged 1`] = `[]`;
 

@@ -348,7 +348,10 @@ describe("displayRightOrWrong", () => {
     await S.displayRightOrWrong(true, "en", false);
     const h1 = document.querySelector("h1") as HTMLElement;
     expect(h1.innerHTML).toContain("i18n:T_RIGHT");
-    expect(h1.style.color).toBe("green");
+    // Verdict is carried by a class; the color comes from the runtime
+    // yes/no token via CSS (utils.css) — one green across every surface.
+    expect(h1.classList.contains("ee-correct")).toBe(true);
+    expect(h1.classList.contains("ee-incorrect")).toBe(false);
     jest.advanceTimersByTime(1000);
     expect(document.querySelector("h1")).toBeNull();
   });
@@ -361,7 +364,7 @@ describe("displayRightOrWrong", () => {
     p.then(() => (finished = true));
     const h1 = document.querySelector("h1") as HTMLElement;
     expect(h1.innerHTML).toContain("i18n:T_Wrong");
-    expect(h1.style.color).toBe("red");
+    expect(h1.classList.contains("ee-incorrect")).toBe(true);
     expect(finished).toBe(false);
     await jest.advanceTimersByTimeAsync(1000);
     expect(document.querySelector("h1")).toBeNull();
