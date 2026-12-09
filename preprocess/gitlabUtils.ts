@@ -3374,26 +3374,7 @@ export const getPavloviaNeedsCredit = async (
   newRepo: Repository,
 ): Promise<boolean> => {
   const record = await getPavloviaExperimentRecord(user, newRepo);
-  const { needsCredit, reason } = pavloviaCreditDecision(record);
-  // Log only these fields: the record also carries the user's oauthToken.
-  console.log(
-    `[Pavlovia credit] Study ${newRepo.id}: ${
-      needsCredit ? "NEEDS CREDIT" : "can run"
-    }, ${reason}.`,
-    {
-      status2: record?.experiment?.status2,
-      runMode: record?.experiment?.runMode,
-      license: record?.experiment?.license
-        ? {
-            institutionName: record.experiment.license.institutionName,
-            expirationDate: record.experiment.license.expirationDate,
-            approvals: record.experiment.license.approvals,
-          }
-        : null,
-      credits: record?.credits ?? null,
-    },
-  );
-  return needsCredit;
+  return pavloviaRecordNeedsCredit(record);
 };
 
 export const setExperimentSaveFormat = async (
