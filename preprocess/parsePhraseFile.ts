@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { validateWorkbook } from "./spreadsheet/validators";
 
 export type PhraseTable = Map<string, Map<string, string>>;
 
@@ -12,8 +13,8 @@ export const parsePhraseFile = async (
 }> => {
   const arrayBuffer = await file.arrayBuffer();
   const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: "array" });
-  const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(firstSheet, {
+  const { sheet } = validateWorkbook(workbook);
+  const rows = XLSX.utils.sheet_to_json(sheet, {
     header: 1,
   }) as string[][];
   return buildPhraseTable(rows, kind);
