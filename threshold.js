@@ -3886,6 +3886,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               trialsConditions = populateQuestDefaults(
                 trialsConditions,
                 paramReader,
+                targetKind.current,
               );
               trials = new data.MultiStairHandler({
                 stairType: MultiStairHandler.StaircaseType.QUEST,
@@ -3904,6 +3905,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               trialsConditions = populateQuestDefaults(
                 trialsConditions,
                 paramReader,
+                targetKind.current,
               );
               // trialsConditions = duplicateConditionsOfTargetKind(
               //   trialsConditions,
@@ -3926,6 +3928,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               trialsConditions = populateQuestDefaults(
                 trialsConditions,
                 paramReader,
+                targetKind.current,
               );
               trials = new data.MultiStairHandler({
                 stairType: MultiStairHandler.StaircaseType.QUEST,
@@ -3961,6 +3964,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               trialsConditions = populateQuestDefaults(
                 trialsConditions,
                 paramReader,
+                targetKind.current,
               );
               trials = new data.MultiStairHandler({
                 stairType: MultiStairHandler.StaircaseType.QUEST,
@@ -5131,7 +5135,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         letter: () => {
           const letterBlockInstructionText =
             initialInstructions +
-            instructionsText.initialByThresholdParameter[thresholdParameter](
+            instructionsText.initialByThresholdParameter(
+              thresholdParameter,
               L,
               responseType.current,
               totalTrialsThisBlock.current,
@@ -5147,7 +5152,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         repeatedLetters: () => {
           const repeatedLettersBlockInstructs =
             initialInstructions +
-            instructionsText.initialByThresholdParameter[thresholdParameter](
+            instructionsText.initialByThresholdParameter(
+              thresholdParameter,
               L,
               responseType.current,
               totalTrialsThisBlock.current,
@@ -5192,7 +5198,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                   responseType.current,
                   totalTrials,
                 )
-              : instructionsText.initialByThresholdParameter["timing"](
+              : instructionsText.initialByThresholdParameter(
+                  "timing",
                   L,
                   responseType.current,
                   totalTrials,
@@ -5562,7 +5569,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         letter: () => {
           // IDENTIFY
           _instructionSetup(
-            instructionsText.edu[thresholdParameter](rc.language.value),
+            instructionsText.edu(thresholdParameter, rc.language.value),
             status.block,
             true,
             1.0,
@@ -5577,7 +5584,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         movie: () => {
           // IDENTIFY
           _instructionSetup(
-            instructionsText.edu["spacingDeg"](rc.language.value),
+            instructionsText.edu("spacingDeg", rc.language.value),
             status.block,
             true,
             1.0,
@@ -5605,7 +5612,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
         vernier: () => {
           _instructionSetup(
-            instructionsText.edu[thresholdParameter](rc.language.value),
+            instructionsText.edu(thresholdParameter, rc.language.value),
             status.block,
             true,
             1.0,
@@ -8554,7 +8561,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
       switchKind(targetKind.current, {
         rsvpReading: () => {
-          const instr = instructionsText.trial.respond["rsvpReading"](
+          const instr = instructionsText.trial.respond(
+            "rsvpReading",
             rc.language.value,
             responseType.current,
           );
@@ -8562,7 +8570,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
         vocoderPhrase: () => {
           // change instruction
-          const instr = instructionsText.trial.respond["vocoderPhrase"](
+          const instr = instructionsText.trial.respond(
+            "vocoderPhrase",
             rc.language.value,
           );
           _instructionSetup(instr, status.block_condition, false, 1.0);
@@ -8570,15 +8579,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         sound: () => {
           const instr =
             targetTask.current == "identify"
-              ? instructionsText.trial.respond["speechInNoise"](
+              ? instructionsText.trial.respond(
+                  "speechInNoise",
                   rc.language.value,
                 )
-              : instructionsText.trial.respond["sound"](rc.language.value);
+              : instructionsText.trial.respond("sound", rc.language.value);
           _instructionSetup(instr, status.block_condition, false, 1.0);
         },
         letter: () => {
           _instructionSetup(
-            instructionsText.trial.respond[thresholdParameter](
+            instructionsText.trial.respond(
+              thresholdParameter,
               rc.language.value,
               responseType.current,
             ),
@@ -8589,7 +8600,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
         vernier: () => {
           _instructionSetup(
-            instructionsText.trial.respond[thresholdParameter](
+            instructionsText.trial.respond(
+              thresholdParameter,
               rc.language.value,
               responseType.current,
             ),

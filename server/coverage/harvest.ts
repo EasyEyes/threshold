@@ -9,7 +9,8 @@
 
 import { mkdirSync, writeFileSync } from "fs";
 import path from "path";
-import { mergeCoverageMaps, type CoverageMap } from "./mergeCoverage";
+// @ts-expect-error extension required at runtime (Node --experimental-strip-types)
+import { mergeCoverageMaps, type CoverageMap } from "./mergeCoverage.ts";
 
 export const COVERAGE_STORAGE_KEY = "__ee_coverage_store__";
 
@@ -95,16 +96,38 @@ export function parseCoverageJson(raw: string | null | undefined): CoverageMap {
 }
 
 /** Merge this page's live coverage with what earlier navigations persisted. */
+export function mergeHarvestedCoverage(
+  live: CoverageMap,
+  stored: CoverageMap,
+): CoverageMap | null {
+  const merged = mergeCoverageMaps(stored, live);
+  return Object.keys(merged).length === 0 ? null : merged;
+}
+
+/**
+ * Persist the merged coverage and return both the path and the in-memory map
+ * (the fuzz tier merges the map; the coverage CLI only needs the file).
+ */
+export function harvestBrowserCoverage(
+  dir: string,
+  label: string,
+  live: CoverageMap,
+  stored: CoverageMap,
+): { file: string | null; merged: CoverageMap | null } {
+  const merged = mergeHarvestedCoverage(live, stored);
+  if (!merged) return { file: null, merged: null };
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `browser-${label}-${Date.now()}.json`);
+  writeFileSync(file, JSON.stringify(merged));
+  return { file, merged };
+}
+
+/** Merge this page's live coverage with what earlier navigations persisted. */
 export function writeBrowserCoverage(
   dir: string,
   label: string,
   live: CoverageMap,
   stored: CoverageMap,
 ): string | null {
-  const merged = mergeCoverageMaps(stored, live);
-  if (Object.keys(merged).length === 0) return null;
-  mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `browser-${label}-${Date.now()}.json`);
-  writeFileSync(file, JSON.stringify(merged));
-  return file;
+  return harvestBrowserCoverage(dir, label, live, stored).file;
 }

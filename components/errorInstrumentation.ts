@@ -22,6 +22,34 @@ export function formatError(message: string): string {
   return `[sim:error] ${oneLine}`;
 }
 
+/**
+ * Human-readable text for a rejection reason. `String(reason)` on an object
+ * yields "[object Object]", which is all a bug report would ever say — keep the
+ * payload (message field, else JSON, else key names).
+ */
+export function describeReason(reason: unknown): string {
+  if (reason instanceof Error) return reason.message || reason.name;
+  if (reason && typeof reason === "object") {
+    const message = (reason as { message?: unknown }).message;
+    if (typeof message === "string" && message) return message;
+    try {
+      // Errors have no enumerable own properties, so a plain stringify turns a
+      // nested cause into {} and hides why the rejection happened.
+      const json = JSON.stringify(reason, (_key, value) =>
+        value instanceof Error
+          ? { name: value.name, message: value.message }
+          : value,
+      );
+      if (json && json !== "{}") return json;
+    } catch {
+      // Cyclic or unserializable: fall through to key names.
+    }
+    const keys = Object.keys(reason as object);
+    if (keys.length) return `{${keys.join(",")}}`;
+  }
+  return String(reason);
+}
+
 let INSTALLED = false;
 
 /**
@@ -40,8 +68,7 @@ export function installErrorReporter(): void {
     publishErrorReported(msg);
   });
   window.addEventListener("unhandledrejection", (event) => {
-    const reason = event.reason;
-    const msg = reason instanceof Error ? reason.message : String(reason);
+    const msg = describeReason(event.reason);
     console.debug(formatError(`Unhandled rejection: ${msg}`));
     publishErrorReported(`Unhandled rejection: ${msg}`);
   });

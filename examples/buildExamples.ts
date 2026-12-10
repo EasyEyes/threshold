@@ -21,6 +21,7 @@ import {
   injectSimulatedEnvironmentDefaults,
   parseSimulateFlag,
 } from "./simulateInject";
+import { writeFileAtomic } from "./atomicWrite";
 import { compileExperimentTableLocally } from "./localCompile";
 import { loadLocalAnalysisIndex } from "./localAnalysisIndex";
 import type { PhraseSourceIndex } from "../preprocess/phrasePathAnalysis";
@@ -111,9 +112,10 @@ const readResourceCache = <T>(name: string): ResourceCache<T> | null => {
   }
 };
 
+// Parallel single-table builds (the fuzzer runs several) read these caches;
+// an atomic replace keeps a concurrent reader from seeing a half-written file.
 const writeResourceCache = <T>(name: string, cache: ResourceCache<T>): void => {
-  if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
-  writeFileSync(resolve(CACHE_DIR, `${name}.json`), JSON.stringify(cache));
+  writeFileAtomic(resolve(CACHE_DIR, `${name}.json`), JSON.stringify(cache));
 };
 
 async function loadGlossaryForNode(retry = true): Promise<GlossaryData> {

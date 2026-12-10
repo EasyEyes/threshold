@@ -5,7 +5,7 @@
  * if any. Streams are ALWAYS saved to /tmp (so diff:events can re-examine
  * them); --keep additionally prints every run's stream path on success.
  *
- * Usage: npm run drill:sim -- [table] [runs=3] [--seed=1] [--keep]
+ * Usage: npm run drill:sim -- [table] [runs=3] [--seed=1] [--port=n] [--keep]
  * Exit 0 = all identical, 1 = divergence, 2 = a run failed to complete.
  */
 import { mkdirSync, writeFileSync } from "fs";
@@ -32,16 +32,35 @@ const RUNS = Math.max(
   positional[1] ? parseInt(positional[1], 10) : getNum("runs", 3),
 );
 const SEED = getNum("seed", 1);
+// No port by default: simulate() then takes a free one instead of killing a
+// dev server someone left running on 5500.
+const PORT = argv.find((a) => a.startsWith("--port="))
+  ? getNum("port", 0)
+  : undefined;
 const keep = argv.includes("--keep");
 
 const dir = path.join(os.tmpdir(), "easyeyes-sim", table, `drill-${SEED}`);
 mkdirSync(dir, { recursive: true });
 
-console.log(`drill: ${table} × ${RUNS} runs, seed=${SEED}`);
+console.log(
+  `drill: ${table} × ${RUNS} runs, seed=${SEED}, port=${PORT ?? "auto"}`,
+);
 const streams: EventEnvelope[][] = [];
 for (let i = 0; i < RUNS; i++) {
   const t0 = Date.now();
-  const r = await simulate(table, { seed: SEED, headless: true });
+  let r;
+  try {
+    r = await simulate(table, { seed: SEED, headless: true, port: PORT });
+  } catch (err) {
+    // Startup/page-ready timeouts throw instead of returning a status; an
+    // uncaught rejection here used to kill the process with a raw stack.
+    console.error(
+      `  run ${i + 1}: drill: FAILED — simulate threw: ${String(
+        (err as Error).message,
+      ).slice(0, 300)}`,
+    );
+    process.exit(2);
+  }
   console.log(
     `  run ${i + 1}: ${r.status}, ${r.trialsCompleted}/${
       r.trialsTotal
@@ -54,6 +73,16 @@ for (let i = 0; i < RUNS; i++) {
     console.log(`    stream: ${streamPath}`);
   if (r.status !== "completed") {
     console.error(`  run ${i + 1} FAILED — drill aborts (stream saved)`);
+    process.exit(2);
+  }
+  if (r.trialsCompleted === 0 && r.trialsTotal === 0) {
+    // A "completed" run that never reached a trial proves nothing: the device
+    // compatibility gate (or a build made without --simulate, which leaves the
+    // glossary's WebGL floor in place) ended the session first.
+    console.error(
+      `  run ${i + 1} VACUOUS — 0 trials, the experiment never ran. ` +
+        `Rebuild the table with --simulate: \`npm run example -- ${table}.csv --simulate\``,
+    );
     process.exit(2);
   }
   streams.push(r.events);

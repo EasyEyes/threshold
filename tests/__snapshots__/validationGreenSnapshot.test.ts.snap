@@ -133,20 +133,7 @@ exports[`Part A: example tables gpos-features-test.csv — error output is uncha
 
 exports[`Part A: example tables grid-nearest-point-sim.csv — error output is unchanged 1`] = `[]`;
 
-exports[`Part A: example tables image-adjust-recalibrate-sim.csv — error output is unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
-    "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
-    "parameters": [
-      "needEasyEyesKeypadBeyondCm",
-    ],
-  },
-]
-`;
+exports[`Part A: example tables image-adjust-recalibrate-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables image-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
@@ -162,50 +149,11 @@ exports[`Part A: example tables letter-mixed-modality-sim.csv — error output i
 
 exports[`Part A: example tables letter-none-instruction-sim.csv — error output is unchanged 1`] = `[]`;
 
-exports[`Part A: example tables letter-recalibrate-5trial-sim.csv — error output is unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
-    "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
-    "parameters": [
-      "needEasyEyesKeypadBeyondCm",
-    ],
-  },
-]
-`;
+exports[`Part A: example tables letter-recalibrate-5trial-sim.csv — error output is unchanged 1`] = `[]`;
 
-exports[`Part A: example tables letter-recalibrate-multiblock-sim.csv — error output is unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
-    "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
-    "parameters": [
-      "needEasyEyesKeypadBeyondCm",
-    ],
-  },
-]
-`;
+exports[`Part A: example tables letter-recalibrate-multiblock-sim.csv — error output is unchanged 1`] = `[]`;
 
-exports[`Part A: example tables letter-recalibrate-sim.csv — error output is unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
-    "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
-    "parameters": [
-      "needEasyEyesKeypadBeyondCm",
-    ],
-  },
-]
-`;
+exports[`Part A: example tables letter-recalibrate-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables letter-sim.csv — error output is unchanged 1`] = `[]`;
 
@@ -235,6 +183,8 @@ exports[`Part A: example tables letter-tracking-thrash-none-sim.csv — error ou
 exports[`Part A: example tables letter-tracking-thrash-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables letter-tracking-thrash-static-sim.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables letter-two-thresholds-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables likert-sim.csv — error output is unchanged 1`] = `[]`;
 
@@ -331,20 +281,7 @@ exports[`Part A: example tables rsvpReading-transparency-sim.csv — error outpu
 
 exports[`Part A: example tables short.csv — error output is unchanged 1`] = `[]`;
 
-exports[`Part A: example tables showimage-recalibrate-sim.csv — error output is unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
-    "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
-    "parameters": [
-      "needEasyEyesKeypadBeyondCm",
-    ],
-  },
-]
-`;
+exports[`Part A: example tables showimage-recalibrate-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables test-disabled-condition-skipping.csv — error output is unchanged 1`] = `[]`;
 
@@ -1006,6 +943,41 @@ exports[`Part B: per-check trigger scenarios fontFeatureSettings — fires its c
 ]
 `;
 
+exports[`Part B: per-check trigger scenarios fontParameterRange — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">0</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">fontMaxPhysicalPx</span> must be greater than 0.",
+    "name": "Out-of-range font parameter",
+    "parameters": [
+      "fontMaxPhysicalPx",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">-1</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">fontMaxShrinkage</span> must be greater than 0 and less than 1, because it is the factor the font size is multiplied by after a bad rendering.",
+    "name": "Out-of-range font parameter",
+    "parameters": [
+      "fontMaxShrinkage",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "Sort your parameters into alphabetical order. Try starting with <span class="alert-parameter">fontMaxShrinkage</span> &#8212 that's the first misplaced parameter we found.",
+    "kind": "error",
+    "message": "Uh oh! Looks like your parameters are out of order. Keeping everything alphabetical will make working with your experiment file easier.",
+    "name": "Parameters aren't alphabetical",
+    "parameters": [
+      "fontMaxShrinkage",
+    ],
+  },
+]
+`;
+
 exports[`Part B: per-check trigger scenarios fontPreRenderCache — fires its check, output unchanged 1`] = `
 [
   {
@@ -1288,6 +1260,92 @@ exports[`Part B: per-check trigger scenarios needWebGL — fires its check, outp
     "name": "No targetTask provided",
     "parameters": [
       "targetTask",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios questCriterionAttainable — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Condition aboveLapse at column E.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdProportionCorrect</span> = <code class="alert-value">0.999</code> must be less than the lapse-limited maximum <code class="alert-value">0.995</code>, given <span class="alert-parameter">thresholdGamma</span> = <code class="alert-value">0.5</code> and <span class="alert-parameter">thresholdDelta</span> = <code class="alert-value">0.01</code>.",
+    "name": "Unattainable QUEST criterion",
+    "parameters": [
+      "thresholdProportionCorrect",
+      "thresholdGamma",
+      "thresholdDelta",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "Condition defaultBelowChance at column D.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdProportionCorrect</span> = <code class="alert-value">0.4</code> must be greater than <span class="alert-parameter">thresholdGamma</span> = <code class="alert-value">0.5</code>, so the criterion is above chance performance. <span class="alert-parameter">thresholdGamma</span> defaults to <code class="alert-value">0.5</code> for this condition.",
+    "name": "Unattainable QUEST criterion",
+    "parameters": [
+      "thresholdProportionCorrect",
+      "thresholdGamma",
+      "thresholdDelta",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "Condition belowChance at column C.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdProportionCorrect</span> = <code class="alert-value">0.4</code> must be greater than <span class="alert-parameter">thresholdGamma</span> = <code class="alert-value">0.5</code>, so the criterion is above chance performance.",
+    "name": "Unattainable QUEST criterion",
+    "parameters": [
+      "thresholdProportionCorrect",
+      "thresholdGamma",
+      "thresholdDelta",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios questParameterRange — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">1</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdDelta</span> must be at least 0 and less than 1, because it is a probability.",
+    "name": "Out-of-range QUEST parameter",
+    "parameters": [
+      "thresholdDelta",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">-1</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdGuess</span> must be greater than 0, because QUEST uses the log of your guess.",
+    "name": "Out-of-range QUEST parameter",
+    "parameters": [
+      "thresholdGuess",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "Sort your parameters into alphabetical order. Try starting with <span class="alert-parameter">thresholdGuess</span> &#8212 that's the first misplaced parameter we found.",
+    "kind": "error",
+    "message": "Uh oh! Looks like your parameters are out of order. Keeping everything alphabetical will make working with your experiment file easier.",
+    "name": "Parameters aren't alphabetical",
+    "parameters": [
+      "thresholdGuess",
+    ],
+  },
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">0</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdGuessLogSd</span> must be greater than 0.",
+    "name": "Out-of-range QUEST parameter",
+    "parameters": [
+      "thresholdGuessLogSd",
     ],
   },
 ]
@@ -1741,6 +1799,22 @@ exports[`Part B: per-check trigger scenarios shuffleSubsets — fires its check,
     "name": "No targetTask provided",
     "parameters": [
       "targetTask",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios soundFolderRequired — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C.",
+    "kind": "error",
+    "message": "When <span class="alert-parameter">targetKind</span> = <code class="alert-value">sound</code>, <span class="alert-parameter">targetSoundFolder</span> must name the zip archive of sound files: it is the only source of the sounds played in a sound experiment.",
+    "name": "Sound target requires targetSoundFolder",
+    "parameters": [
+      "targetKind",
+      "targetSoundFolder",
     ],
   },
 ]

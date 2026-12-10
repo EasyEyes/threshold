@@ -64,4 +64,24 @@ describe("fuzz minimizer (ddmin)", () => {
     expect(min.length).toBe(1);
     expect(min[0][0]).toBe("block");
   });
+
+  test("ADVERSARIAL: a slow predicate is bounded by maxMs, not just maxCalls", async () => {
+    // Runtime minimization costs a build + two sims per step; without a clock
+    // budget a finding can shrink for half an hour.
+    let calls = 0;
+    const pred = async () => {
+      calls++;
+      await new Promise((r) => setTimeout(r, 25));
+      return true; // always reproduces → ddmin would often keep shrinking
+    };
+    const rows = Array.from({ length: 40 }, (_, i) => row(`p${i}`));
+    const started = Date.now();
+    const { calls: reported } = await ddmin([row("block"), ...rows], pred, {
+      maxCalls: 1000,
+      maxMs: 120,
+    });
+    expect(reported).toBe(calls);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(calls).toBeLessThan(40);
+  });
 });

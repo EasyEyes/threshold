@@ -60,10 +60,14 @@ export function toSpec(payload: unknown): GlossarySpec {
   const p = payload as Record<string, unknown>;
   const glossary = p.glossary;
   if (typeof glossary !== "object" || glossary === null)
-    throw new Error("Glossary payload has no .glossary map — refusing to fuzz.");
+    throw new Error(
+      "Glossary payload has no .glossary map — refusing to fuzz.",
+    );
   const params: ParamSpec[] = [];
   const obsolete: ParamSpec[] = [];
-  for (const [name, entry] of Object.entries(glossary as Record<string, unknown>)) {
+  for (const [name, entry] of Object.entries(
+    glossary as Record<string, unknown>,
+  )) {
     if (typeof entry !== "object" || entry === null)
       throw new Error(`Glossary schema: entry "${name}" is not an object.`);
     const spec = toParamSpec(name, entry as Record<string, unknown>);
@@ -79,8 +83,11 @@ export function valuePool(p: ParamSpec): string[] {
       return ["TRUE", "FALSE"];
     case "categorical":
     case "multicategorical": {
-      const fromCats = p.categories.length > 0 ? p.categories : [p.default, p.example];
-      return uniq([...fromCats, ...(p.default ? [p.default] : [])]).filter((v) => v !== "");
+      const fromCats =
+        p.categories.length > 0 ? p.categories : [p.default, p.example];
+      return uniq([...fromCats, ...(p.default ? [p.default] : [])]).filter(
+        (v) => v !== "",
+      );
     }
     case "numerical": {
       const pool = uniq([p.default, "0", "1", "-1", "1000", "0.001"]);

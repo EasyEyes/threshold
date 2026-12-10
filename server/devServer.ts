@@ -1,6 +1,7 @@
 import { execSync, spawn, type ChildProcess } from "child_process";
 import { closeSync, openSync } from "fs";
 import * as http from "http";
+import * as net from "net";
 
 export interface DevServerOptions {
   port: number;
@@ -9,6 +10,41 @@ export interface DevServerOptions {
   logFile?: string;
   strictPort?: boolean;
   development?: boolean;
+  /**
+   * Reclaim the port by killing its current occupant before spawning.
+   * Default true (test suites rely on it after a crashed run); ad-hoc runs
+   * that picked a free port pass false so a stranger's dev server is safe.
+   */
+  reclaimPort?: boolean;
+}
+
+/** A port nothing is listening on, reserved by binding :0 and released. */
+export function findFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const address = srv.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      srv.close(() => (port ? resolve(port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+/** True when something is LISTENING on `port`. Only listeners conflict with
+ *  a dev server: ephemeral port numbers are also used by unrelated outgoing
+ *  connections (browser, Node), which a bare `lsof -ti:PORT` would match. */
+export function portInUse(port: number): boolean {
+  try {
+    const out = execSync(`lsof -ti TCP:${port} -sTCP:LISTEN`, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.trim() !== "";
+  } catch {
+    return false;
+  }
 }
 
 export function pollUrl(
@@ -79,15 +115,25 @@ function killProcessTreeSync(pid: number): void {
   killGroup(pid, "SIGKILL");
 }
 
+/** Kill whatever is LISTENING on `port` — nothing else. A bare `lsof -ti:PORT`
+ *  also matched every process with a mere connection numbered `port` (either
+ *  side of the tuple: a browser's ephemeral port, a peer's remote port) and
+ *  SIGKILLed it. */
 export function killPortOccupants(port: number): void {
   try {
-    execSync(`lsof -ti:${port} | xargs kill -9 2>/dev/null; true`, {
-      shell: "zsh",
-    });
+    execSync(
+      `lsof -ti TCP:${port} -sTCP:LISTEN | xargs kill -9 2>/dev/null; true`,
+      {
+        shell: "zsh",
+      },
+    );
   } catch {}
 }
 
 const activeServerPids = new Set<number>();
+/** Ports we deliberately reclaimed — only these are force-freed at teardown,
+ *  so a foreign server that bound our port meanwhile is never killed. */
+const reclaimedPorts = new Set<number>();
 const logFds = new Map<number, number>();
 let globalCleanupInstalled = false;
 
@@ -116,8 +162,17 @@ export function spawnDevServer({
   logFile,
   strictPort = false,
   development = false,
+  reclaimPort = true,
 }: DevServerOptions): ChildProcess {
-  killPortOccupants(port);
+  if (reclaimPort) {
+    killPortOccupants(port);
+    reclaimedPorts.add(port);
+  } else if (portInUse(port)) {
+    throw new Error(
+      `Port ${port} is already in use by another process — refusing to kill it. ` +
+        `Pass a different port, or free it yourself.`,
+    );
+  }
   const logFd = logFile ? openSync(logFile, "a") : undefined;
   const server = experimentName
     ? spawn(
@@ -168,5 +223,8 @@ export async function stopDevServer(
     if (logFd !== undefined) closeSync(logFd);
     logFds.delete(server.pid);
   }
-  killPortOccupants(port);
+  if (reclaimedPorts.has(port)) {
+    killPortOccupants(port);
+    reclaimedPorts.delete(port);
+  }
 }

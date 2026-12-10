@@ -37,7 +37,12 @@ import {
   mountCompatibilityChrome,
 } from "./compatibilityUI";
 import { readi18nPhrases } from "./readPhrases";
-import { SIM_PHASE, setEEState, simulateActive } from "./simulatedState";
+import {
+  SIM_PHASE,
+  publishPhaseEntered,
+  setEEState,
+  simulateActive,
+} from "./simulatedState";
 import { applySinkToNewContext, desiredSinkForBlock0 } from "./soundOutput";
 
 // Wrapper around `readi18nPhrases` that swallows missing-key / missing-language

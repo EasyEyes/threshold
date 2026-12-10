@@ -48,6 +48,10 @@ import {
   uniqueHueOfTask,
 } from "../components/adjustToUniqueHue";
 import { adjustmentKindOfTask } from "../components/adjustmentKinds";
+import {
+  defaultQuestGamma,
+  questCriterionError,
+} from "../components/questMath";
 import { FONT_COLOR_NAME, isColorName } from "../components/colorVariables";
 import {
   hasLigatureContradiction,
@@ -2082,6 +2086,28 @@ const checkThresholdParameterForDetectOrIdentify = (
       ]
     : [];
 };
+const checkSoundFolderForSoundKind = (t: ExperimentTable): Alert[] => {
+  const tk = t.effectiveValues("targetKind");
+  const off: number[] = [];
+  for (let i = 0; i < t.conditionCount; i++) {
+    if (tk[i] !== "sound") continue;
+    if (t.effectiveValue("targetSoundFolder", i).trim() === "") off.push(i);
+  }
+  return off.length
+    ? [
+        makeAlert({
+          name: "Sound target requires targetSoundFolder",
+          message: `When ${alertParameter("targetKind")} = ${alertValue(
+            "sound",
+          )}, ${alertParameter(
+            "targetSoundFolder",
+          )} must name the zip archive of sound files: it is the only source of the sounds played in a sound experiment.`,
+          hint: columnsHint(off) + ".",
+          parameters: ["targetKind", "targetSoundFolder"],
+        }),
+      ]
+    : [];
+};
 const checkTargetTaskPresent = (t: ExperimentTable): Alert[] => {
   const tt = t.effectiveValues("targetTask");
   const qa = t.params.filter(isQuestionParam);
@@ -2622,6 +2648,198 @@ const checkScreenSizeParametersValid = (t: ExperimentTable): Alert[] => {
   );
   return e;
 };
+type NumericRange = {
+  param: string;
+  name: string;
+  requirement: string;
+  /** True when the value is NOT allowed. Non-numeric values are left to
+   *  checkParameterTypes. */
+  bad: (n: number) => boolean;
+};
+
+/** One alert per parameter, listing every offending value and its column. */
+const rangeAlerts = (t: ExperimentTable, ranges: NumericRange[]): Alert[] => {
+  const e: Alert[] = [];
+  for (const { param, name, requirement, bad } of ranges) {
+    if (!t.params.includes(param)) continue;
+    const values = t.effectiveValues(param);
+    const off: number[] = [];
+    values.forEach((v, i) => {
+      if (isNumeric(v) && bad(Number(v))) off.push(i);
+    });
+    if (!off.length) continue;
+    e.push(
+      makeAlert({
+        name,
+        message: `${alertParameter(param)} ${requirement}.`,
+        hint: `The offending ${
+          off.length > 1 ? "values are" : "value is"
+        }: ${valuesAtColumns(off.map((i) => [values[i], i]))}.`,
+        parameters: [param],
+      }),
+    );
+  }
+  return e;
+};
+
+/** QUEST primes its prior with the LOG of the guess, and needs a positive
+ *  SD and steepness; the probabilities must be probabilities. Anything else
+ *  is accepted at compile time only to crash the block mid-run (jsQUEST:
+ *  "Extrapolation is not supported"). */
+const checkQuestParametersValid = (t: ExperimentTable): Alert[] =>
+  rangeAlerts(t, [
+    {
+      param: "thresholdGuess",
+      name: "Out-of-range QUEST parameter",
+      requirement:
+        "must be greater than 0, because QUEST uses the log of your guess",
+      bad: (n) => n <= 0,
+    },
+    {
+      param: "thresholdGuessLogSd",
+      name: "Out-of-range QUEST parameter",
+      requirement: "must be greater than 0",
+      bad: (n) => n <= 0,
+    },
+    {
+      param: "thresholdBeta",
+      name: "Out-of-range QUEST parameter",
+      requirement: "must be greater than 0",
+      bad: (n) => n <= 0,
+    },
+    {
+      param: "thresholdDelta",
+      name: "Out-of-range QUEST parameter",
+      requirement:
+        "must be at least 0 and less than 1, because it is a probability",
+      bad: (n) => n < 0 || n >= 1,
+    },
+    {
+      param: "thresholdGamma",
+      name: "Out-of-range QUEST parameter",
+      requirement:
+        "must be at least 0 and less than 1, because it is a probability",
+      bad: (n) => n < 0 || n >= 1,
+    },
+    {
+      param: "thresholdProportionCorrect",
+      name: "Out-of-range QUEST parameter",
+      requirement:
+        "must be greater than 0 and less than 1, because it is a probability",
+      bad: (n) => n <= 0 || n >= 1,
+    },
+  ]);
+
+/** Individually-valid probabilities can still describe a psychometric
+ * function with no requested threshold. Check the same equation as the
+ * runtime, including the glossary's computed gamma default. */
+const checkQuestCriterionAttainable = (t: ExperimentTable): Alert[] => {
+  const errors: Alert[] = [];
+  for (let i = 0; i < t.conditionCount; i++) {
+    const proportionText = t.effectiveValue("thresholdProportionCorrect", i);
+    const deltaText = t.effectiveValue("thresholdDelta", i);
+    const gammaText = t.effectiveValue("thresholdGamma", i);
+    if (!isNumeric(proportionText) || !isNumeric(deltaText)) continue;
+    if (gammaText !== "" && !isNumeric(gammaText)) continue;
+    const proportionCorrect = Number(proportionText);
+    const delta = Number(deltaText);
+    const gamma =
+      gammaText === ""
+        ? defaultQuestGamma(
+            t.effectiveValue("targetKind", i),
+            t.effectiveValue("fontCharacterSet", i),
+          )
+        : Number(gammaText);
+    // An explicit out-of-range value gets rangeAlerts below, but a computed
+    // default has no other alert. Do not let it through merely because the
+    // thresholdGamma cell is empty.
+    if (gammaText === "" && !(gamma >= 0 && gamma < 1)) {
+      errors.push(
+        makeAlert({
+          name: "Unattainable QUEST criterion",
+          message: `${alertParameter(
+            "thresholdGamma",
+          )} defaults to ${alertValue(gamma)} from ${alertParameter(
+            "fontCharacterSet",
+          )}; it must be at least 0 and less than 1. Provide at least two distinct response alternatives or set ${alertParameter(
+            "thresholdGamma",
+          )} explicitly.`,
+          hint: `Condition ${t.effectiveValue(
+            "conditionName",
+            i,
+          )} at column ${conditionIndexToColumnName(i)}.`,
+          parameters: ["fontCharacterSet", "thresholdGamma"],
+        }),
+      );
+      continue;
+    }
+    // Other out-of-range values already receive their own more specific alerts.
+    if (
+      !(delta >= 0 && delta < 1) ||
+      !(proportionCorrect > 0 && proportionCorrect < 1)
+    )
+      continue;
+    const problem = questCriterionError(gamma, delta, proportionCorrect);
+    if (!problem) continue;
+    const belowChance = gamma >= proportionCorrect;
+    const maximum = 1 - delta + delta * gamma;
+    const message = belowChance
+      ? `${alertParameter("thresholdProportionCorrect")} = ${alertValue(
+          proportionCorrect,
+        )} must be greater than ${alertParameter(
+          "thresholdGamma",
+        )} = ${alertValue(
+          gamma,
+        )}, so the criterion is above chance performance.`
+      : `${alertParameter("thresholdProportionCorrect")} = ${alertValue(
+          proportionCorrect,
+        )} must be less than the lapse-limited maximum ${alertValue(
+          maximum,
+        )}, given ${alertParameter("thresholdGamma")} = ${alertValue(
+          gamma,
+        )} and ${alertParameter("thresholdDelta")} = ${alertValue(delta)}.`;
+    errors.push(
+      makeAlert({
+        name: "Unattainable QUEST criterion",
+        message: `${message}${
+          gammaText === ""
+            ? ` ${alertParameter("thresholdGamma")} defaults to ${alertValue(
+                gamma,
+              )} for this condition.`
+            : ""
+        }`,
+        hint: `Condition ${t.effectiveValue(
+          "conditionName",
+          i,
+        )} at column ${conditionIndexToColumnName(i)}.`,
+        parameters: [
+          "thresholdProportionCorrect",
+          "thresholdGamma",
+          "thresholdDelta",
+        ],
+      }),
+    );
+  }
+  return errors;
+};
+
+/** components/letter.js throws on these at the first trial of the block. */
+const checkFontParametersValid = (t: ExperimentTable): Alert[] =>
+  rangeAlerts(t, [
+    {
+      param: "fontMaxPhysicalPx",
+      name: "Out-of-range font parameter",
+      requirement: "must be greater than 0",
+      bad: (n) => n <= 0,
+    },
+    {
+      param: "fontMaxShrinkage",
+      name: "Out-of-range font parameter",
+      requirement:
+        "must be greater than 0 and less than 1, because it is the factor the font size is multiplied by after a bad rendering",
+      bad: (n) => n <= 0 || n >= 1,
+    },
+  ]);
 const checkVernierUsingCorrectThreshold = (t: ExperimentTable): Alert[] => {
   if (
     !t.params.includes("thresholdParameter") ||
@@ -3321,6 +3539,7 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkFixationLocation,
   checkThresholdParameterForRsvpReading,
   checkThresholdParameterForDetectOrIdentify,
+  checkSoundFolderForSoundKind,
   checkTargetTaskPresent,
   checkTargetKindPresent,
   checkRsvpReadingWordsMultiple,
@@ -3339,6 +3558,9 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkTargetImageSpareFractionRange,
   checkTargetImageSpareFractionTooSmall,
   checkScreenSizeParametersValid,
+  checkQuestParametersValid,
+  checkQuestCriterionAttainable,
+  checkFontParametersValid,
   checkVernierUsingCorrectThreshold,
   checkFontTransparencyRange,
   checkFontTransparencyUsable,

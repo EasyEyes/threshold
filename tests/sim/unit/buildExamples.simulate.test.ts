@@ -14,6 +14,7 @@ import {
   injectSimulatedEnvironmentDefaults,
   parseSimulateFlag,
   countConditionColumns,
+  forceSimulateParticipant,
 } from "../../../examples/simulateInject";
 import { resolveCacheDir } from "../../../examples/cacheDir";
 
@@ -184,6 +185,41 @@ describe("injectSimulateParticipantIfMissing", () => {
     const simIdx = result.findIndex((r) => r[0] === "simulateParticipantBool");
     expect(simIdx).toBe(2); // immediately after block row
     expect(result[simIdx + 1][0]).toBe("targetKind");
+  });
+});
+
+describe("forceSimulateParticipant (fuzzer-only transform)", () => {
+  it("overrides explicit FALSE in every condition column", () => {
+    const rows = [
+      ["block", "", "1", "2"],
+      ["simulateParticipantBool", "", "FALSE", "FALSE"],
+      ["targetKind", "", "letter", "letter"],
+    ];
+    const result = forceSimulateParticipant(rows);
+    expect(
+      result.find((r) => r[0] === "simulateParticipantBool")?.slice(2),
+    ).toEqual(["TRUE", "TRUE"]);
+    expect(rows[1]).toEqual(["simulateParticipantBool", "", "FALSE", "FALSE"]);
+  });
+
+  it("inserts the row when absent and leaves ordinary --simulate semantics unchanged", () => {
+    const rows = [
+      ["block", "", "1"],
+      ["targetKind", "", "letter"],
+    ];
+    const result = forceSimulateParticipant(rows);
+    expect(
+      result.find((r) => r[0] === "simulateParticipantBool")?.slice(2),
+    ).toEqual(["TRUE"]);
+    expect(
+      injectSimulateParticipantIfMissing(
+        [
+          ["block", "", "1"],
+          ["simulateParticipantBool", "", "FALSE"],
+        ],
+        true,
+      )[1][2],
+    ).toBe("FALSE");
   });
 });
 

@@ -558,3 +558,157 @@ describe("loadingDialogKey — re-fired identical loading dialogs re-arm", () =>
     );
   });
 });
+
+describe("act — EasyEyes take-a-break popup", () => {
+  // popup.js keys its container by the EXPERIMENT name, not "threshold":
+  // preparePopup(L, thisExperimentInfo.name) → e.g. "myStudy-container" with
+  // "myStudy-continue-button". A hardcoded #threshold-container check missed
+  // every break popup, so a fuzzed reading run sat at phase=reading forever
+  // (20/35 trials) with a Proceed button on screen.
+  const buildPopup = (name: string) => {
+    const wrapper = document.createElement("div");
+    wrapper.id = `${name}-container`;
+    wrapper.className = "popup-container";
+    const title = document.createElement("h1");
+    title.id = `${name}-title`;
+    title.textContent = "Good work! Please take a moment to relax and blink.";
+    const btn = document.createElement("button");
+    btn.id = `${name}-continue-button`;
+    btn.className = "popup-continue-button";
+    btn.onclick = () => {};
+    const subText = document.createElement("p");
+    subText.id = `${name}-sub-text`;
+    wrapper.appendChild(title);
+    wrapper.appendChild(subText);
+    wrapper.appendChild(btn);
+    document.body.appendChild(wrapper);
+    // popup.js shows the container and the Proceed button by inline display.
+    wrapper.style.display = "block";
+    btn.style.display = "block";
+    return btn;
+  };
+
+  test("clicks the Proceed button of a popup named after the experiment", () => {
+    const btn = buildPopup("myStudy");
+    const spy = jest.spyOn(btn, "click");
+    act(state({ phase: "reading" }), rng, () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("still clicks the legacily-named threshold popup", () => {
+    const btn = buildPopup("threshold");
+    const spy = jest.spyOn(btn, "click");
+    act(state({ phase: "reading" }), rng, () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("records the popup title even when the button has no handler yet", () => {
+    // showPopup runs takeABreakMinimumDurationSec before the Proceed button
+    // gets its onclick; the sim must not treat that as "nothing to do".
+    const btn = buildPopup("myStudy");
+    btn.onclick = null;
+    act(state({ phase: "reading" }), rng, () => {});
+    expect((window as any).__simEePopupTitles ?? []).toContain(
+      "Good work! Please take a moment to relax and blink.",
+    );
+  });
+
+  test("typing-only popup: document Enter proceeds once the break hint is shown", () => {
+    const btn = buildPopup("typingStudy");
+    // addPopupLogic(responseType=0) installs this listener on document and no
+    // button onclick. showPopupProceed(canClick=false) shows only the hint.
+    btn.style.display = "none";
+    btn.onclick = null;
+    document.getElementById("typingStudy-sub-text")!.style.display = "block";
+    let proceeded = false;
+    const handleEnter = (event: KeyboardEvent) => {
+      if (event.key !== "Enter") return;
+      proceeded = true;
+      document.getElementById("typingStudy-container")!.style.display = "none";
+      document.removeEventListener("keydown", handleEnter);
+    };
+    document.addEventListener("keydown", handleEnter);
+    try {
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(proceeded).toBe(true);
+      expect(
+        document.getElementById("typingStudy-container")!.style.display,
+      ).toBe("none");
+    } finally {
+      document.removeEventListener("keydown", handleEnter);
+    }
+  });
+
+  test("does not send Enter while the minimum break still hides Proceed and its hint", () => {
+    const btn = buildPopup("waitingStudy");
+    btn.style.display = "none";
+    btn.onclick = null;
+    document.getElementById("waitingStudy-sub-text")!.style.display = "none";
+    const keydown = jest.fn();
+    window.addEventListener("keydown", keydown);
+    document.addEventListener("keydown", keydown);
+    try {
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(keydown).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", keydown);
+      document.removeEventListener("keydown", keydown);
+    }
+  });
+});
+
+describe("dialogDomSignature — EasyEyes popup re-arms the polling key", () => {
+  // The sim re-acts only when buildKey() changes. A break popup opens with
+  // its Proceed button hidden (takeABreakMinimumDurationSec) and reveals it
+  // later — neither is a phase/trial/dialog change, so without a signature
+  // for it the run sits at phase=reading forever.
+  const {
+    dialogDomSignature,
+  } = require("../../../components/simulatedParticipant");
+
+  const buildPopup = (name: string) => {
+    const wrapper = document.createElement("div");
+    wrapper.id = `${name}-container`;
+    wrapper.className = "popup-container";
+    const btn = document.createElement("button");
+    btn.id = `${name}-continue-button`;
+    const subText = document.createElement("p");
+    subText.id = `${name}-sub-text`;
+    wrapper.appendChild(subText);
+    wrapper.appendChild(btn);
+    document.body.appendChild(wrapper);
+    // showPopup() displays the container but leaves Proceed hidden until
+    // takeABreakMinimumDurationSec has elapsed.
+    wrapper.style.display = "block";
+    return { wrapper, btn, subText };
+  };
+
+  test("no popup → empty", () => {
+    expect(dialogDomSignature(null)).toBe("");
+  });
+
+  test("visible popup with hidden Proceed → ee:<id>:0", () => {
+    buildPopup("studyA");
+    expect(dialogDomSignature(null)).toBe("ee:studyA-container:0");
+  });
+
+  test("Proceed revealed → ee:<id>:1 (key changes, sim re-arms)", () => {
+    const { btn } = buildPopup("studyA");
+    btn.style.display = "block";
+    expect(dialogDomSignature(null)).toBe("ee:studyA-container:1");
+  });
+
+  test("Proceed hint revealed for a typing-only popup → ee:<id>:1", () => {
+    const { btn, subText } = buildPopup("studyTyping");
+    btn.style.display = "none";
+    subText.style.display = "block";
+    expect(dialogDomSignature(null)).toBe("ee:studyTyping-container:1");
+  });
+
+  test("hidden popup → empty", () => {
+    const { wrapper, btn } = buildPopup("studyA");
+    wrapper.style.display = "none";
+    btn.style.display = "block";
+    expect(dialogDomSignature(null)).toBe("");
+  });
+});

@@ -130,7 +130,10 @@ const KEY_NAME_MAP: Record<
   esc: { key: "Escape", code: "Escape", keyCode: 27 },
 };
 
-export function dispatchKey(char: string): void {
+export function dispatchKey(
+  char: string,
+  target: "window" | "document" = "window",
+): void {
   const mapped = KEY_NAME_MAP[char];
   const key = mapped?.key ?? (char === " " ? " " : char);
   const code =
@@ -145,7 +148,7 @@ export function dispatchKey(char: string): void {
   // side-effects (SweetAlert confirms, jQuery UI clicks, PsychoJS eventManager
   // queues). Observer can then correlate dispatch → state-change in JSONL order.
   logDispatch("key", char === " " ? "Space" : char);
-  window.dispatchEvent(
+  (target === "document" ? document : window).dispatchEvent(
     new KeyboardEvent("keydown", {
       code,
       key,
@@ -272,6 +275,23 @@ export const midrunDialogKey = (dialogs: string | null, text: string): string =>
   `__midrun_dialog__:${dialogs ?? ""}:${text.slice(0, 60)}`;
 
 /** Poll until the experiment has fully loaded (phase is non-null and not "loading"). */
+/** Is this popup element shown? popup.js toggles the INLINE `display` on
+ *  elements whose class default is `none` (preparePopup/showPopup/hidePopup),
+ *  and `offsetParent` is null both for `position:fixed` nodes and, in jsdom,
+ *  for everything. */
+const isShown = (el: HTMLElement | null): boolean =>
+  !!el && el.style.display === "block";
+
+/** showPopupProceed always reveals the hint after the minimum break; the
+ * button is revealed only for clickable responses. Either marks readiness. */
+const popupProceedReady = (eePopup: HTMLElement): boolean => {
+  const keyName = eePopup.id.replace(/-container$/, "");
+  return (
+    isShown(document.getElementById(`${keyName}-sub-text`)) ||
+    isShown(document.getElementById(`${keyName}-continue-button`))
+  );
+};
+
 export function buildKey(
   phase: string | null,
   trial: string | null,
@@ -291,8 +311,19 @@ export function buildKey(
 
 /** Interactive-DOM signature of the open dialog: radio count, textarea
  * presence, confirm-button visibility. Empty when no dialog is open. */
-function dialogDomSignature(dialogOpen: string | null): string {
-  if (!dialogOpen) return "";
+export function dialogDomSignature(dialogOpen: string | null): string {
+  // EasyEyes popup (take-a-break, percent-correct): a break opens with its
+  // Proceed hint/button hidden for takeABreakMinimumDurationSec. The hint is
+  // then revealed even for typing-only responses, when no button is shown.
+  // Neither transition is a phase/trial/dialog change, so include readiness
+  // in the polling key.
+  const eePopup = [
+    ...document.querySelectorAll<HTMLElement>(".popup-container"),
+  ].find(isShown);
+  const eeSegment = eePopup
+    ? `ee:${eePopup.id}:${popupProceedReady(eePopup) ? 1 : 0}`
+    : "";
+  if (!dialogOpen) return eeSegment;
   const radios = document.querySelectorAll(".swal2-radio input").length;
   const textarea = document.querySelector(".swal2-textarea") !== null ? 1 : 0;
   const confirmVisible =
@@ -300,7 +331,7 @@ function dialogDomSignature(dialogOpen: string | null): string {
       ?.offsetParent !== null
       ? 1
       : 0;
-  return `${radios}:${textarea}:${confirmVisible}`;
+  return `${eeSegment}|${radios}:${textarea}:${confirmVisible}`;
 }
 
 /**
@@ -634,23 +665,31 @@ export function act(
   // end-of-block percent-correct popup or the take-a-break popup. Dismissal:
   // click the proceed button when shown (clickable response types), else
   // RETURN (addPopupLogic's keydown listener requires e.key === "Enter").
-  const eePopup = document.getElementById("threshold-container");
-  if (eePopup && eePopup.offsetParent !== null) {
+  // popup.js names the container after the EXPERIMENT (thisExperimentInfo.name),
+  // so any `.popup-container` can be ours: don't hardcode one name.
+  const eePopup = [
+    ...document.querySelectorAll<HTMLElement>(".popup-container"),
+  ].find(isShown);
+  if (eePopup) {
+    const keyName = eePopup.id.replace(/-container$/, "");
     // Record popup titles so the sim harness can assert on them
     // (server/simulate.ts reads window.__simEePopupTitles at the end).
     const titles: string[] = ((window as any).__simEePopupTitles ??= []);
     const title =
-      document.getElementById("threshold-title")?.textContent?.trim() ?? "";
+      eePopup.querySelector("h1")?.textContent?.trim() ??
+      document.getElementById(`${keyName}-title`)?.textContent?.trim() ??
+      "";
     if (title && !titles.includes(title)) titles.push(title);
-    const continueBtn = document.getElementById("threshold-continue-button");
-    if (
-      continueBtn &&
-      continueBtn.offsetParent !== null &&
-      continueBtn.onclick
-    ) {
-      dispatchClick(continueBtn, "#threshold-continue-button (popup)");
-    } else {
-      dispatchKey("Enter");
+    const continueBtn = document.getElementById(`${keyName}-continue-button`);
+    // Respect the minimum break: no key/click until showPopupProceed reveals
+    // the hint (typed responses) or button (clickable responses).
+    if (popupProceedReady(eePopup)) {
+      if (continueBtn && isShown(continueBtn) && continueBtn.onclick) {
+        dispatchClick(continueBtn, `#${keyName}-continue-button (popup)`);
+      } else {
+        // addPopupLogic listens on document, not window.
+        dispatchKey("Enter", "document");
+      }
     }
     return;
   }

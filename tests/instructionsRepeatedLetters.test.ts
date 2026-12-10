@@ -65,9 +65,12 @@ describe("repeatedLetters block instructions (spacingDeg/targetSizeDeg)", () => 
   test.each([["spacingDeg"], ["targetSizeDeg"]] as const)(
     "%s: builds begin-block text for letters without throwing",
     (thresholdParameter) => {
-      const text = instructionsText.initialByThresholdParameter[
-        thresholdParameter
-      ]("en", 2, 5) as string;
+      const text = instructionsText.initialByThresholdParameter(
+        thresholdParameter,
+        "en",
+        2,
+        5,
+      ) as string;
       expect(typeof text).toBe("string");
       expect(text.length).toBeGreaterThan(0);
       expect(text).toContain("5");
@@ -81,7 +84,8 @@ describe("repeatedLetters block instructions (spacingDeg/targetSizeDeg)", () => 
       expect(
         readi18nPhrases("T_thresholdRepeatedLettersBeginBlock1", "en"),
       ).toBeDefined();
-      const text = instructionsText.initialByThresholdParameter.spacingDeg(
+      const text = instructionsText.initialByThresholdParameter(
+        "spacingDeg",
         "en",
         2,
         5,

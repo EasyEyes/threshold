@@ -84,8 +84,12 @@ import {
   restrictLevelBeforeFixation,
   restrictLevelAfterFixation,
 } from "../components/boundingNew";
+import { restrictRepeatedLettersSpacing } from "../components/repeatedLetters";
 
-const makeReader = (fontPreRender: string) => {
+const makeReader = (
+  fontPreRender: string,
+  overrides: Record<string, unknown> = {},
+) => {
   const values: Record<string, unknown> = {
     targetKind: "letter",
     EasyEyesLettersVersion: "2",
@@ -103,6 +107,7 @@ const makeReader = (fontPreRender: string) => {
     thresholdParameterMax: 10,
     fontDirection: "ltr",
     targetTask: "identify",
+    ...overrides,
   };
   const read = jest.fn((name: string) => values[name]);
   return {
@@ -126,6 +131,31 @@ const extraInfo = {
 beforeEach(() => {
   (restrictLevelBeforeFixation as jest.Mock).mockClear();
   (restrictLevelAfterFixation as jest.Mock).mockClear();
+});
+
+describe("unsupported letter-family thresholds fail before drawing", () => {
+  it("letter + targetSoundDBSPL throws instead of returning an empty target set", () => {
+    const reader = makeReader("none", {
+      thresholdParameter: "targetSoundDBSPL",
+    });
+    expect(() => getStimulus("1_1", reader as never, { ...extraInfo })).toThrow(
+      /spacingDeg.*targetSizeDeg|targetSizeDeg.*spacingDeg/,
+    );
+  });
+
+  it("repeatedLetters + targetSizeDeg throws instead of measuring spacing under the wrong label", () => {
+    (restrictRepeatedLettersSpacing as jest.Mock).mockReturnValueOnce([
+      0.5,
+      {},
+    ]);
+    const reader = makeReader("none", {
+      targetKind: "repeatedLetters",
+      thresholdParameter: "targetSizeDeg",
+    });
+    expect(() => getStimulus("1_1", reader as never, { ...extraInfo })).toThrow(
+      /repeatedLetters.*spacingDeg|spacingDeg.*repeatedLetters/,
+    );
+  });
 });
 
 describe("fontPreRender=buffer pre-render routing", () => {
