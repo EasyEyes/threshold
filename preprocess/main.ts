@@ -557,7 +557,6 @@ export const prepareExperimentFileForThreshold = async (
       "_prolific4LanguagePrimary",
       "_online5LanguagePrimary",
     );
-    fillCurrentExperiment("_prolific2DeviceKind", "_online3DeviceKind");
     fillCurrentExperiment(
       "_prolific2RequiredServices",
       "_online3RequiredServices",
@@ -606,7 +605,12 @@ export const prepareExperimentFileForThreshold = async (
       "_prolific4LanguagePrimary",
       "_prolific4LanguagePrimary",
     );
-    fillCurrentExperiment("_prolific2DeviceKind", "_prolific2DeviceKind");
+    // Persist the compile-time default, while letting explicit legacy input
+    // take precedence over the canonical glossary default.
+    user.currentExperiment._prolific2DeviceKind =
+      table.colB("_prolific2DeviceKind") ||
+      table.colB("_online3DeviceKind") ||
+      table.colBOrDefault("_prolific2DeviceKind");
     fillCurrentExperiment(
       "_prolific2RequiredServices",
       "_prolific2RequiredServices",
@@ -655,7 +659,9 @@ export const prepareExperimentFileForThreshold = async (
       "_prolific4VisionCorrection",
       "_prolific4VisionCorrection",
     );
-    fillCurrentExperiment("_prolific3ApprovalRate", "_prolific3ApprovalRate");
+    user.currentExperiment._prolific3ApprovalRate = table.colBOrDefault(
+      "_prolific3ApprovalRate",
+    );
     fillCurrentExperiment(
       "_prolific3StudyDistribution",
       "_prolific3StudyDistribution",
