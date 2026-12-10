@@ -29,6 +29,10 @@ import { getGlossary } from "../parameters/glossaryRegistry";
 import { ExperimentTable } from "../preprocess/experimentTable";
 import { validateExperimentTable } from "../preprocess/validateExperimentTable";
 import { exampleTables } from "./helpers/exampleTables";
+import {
+  MULTIPLE_TABLES_MESSAGE,
+  SpreadsheetError,
+} from "../preprocess/spreadsheet/validators";
 
 beforeAll(async () => {
   await loadGlossaryForTests();
@@ -127,6 +131,13 @@ const FACTORY_ARGS: Record<string, unknown[]> = {
   FONT_WEIGHT_NOT_VARIABLE: ["SomeFont", [0]],
   FONT_WEIGHT_MISSING_WGHT_AXIS: ["SomeFont", [], [0]],
   FONT_WEIGHT_OUT_OF_RANGE: ["SomeFont", 900, 100, 700, 400, [0]],
+  SPREADSHEET_REJECTED: [
+    "study.numbers",
+    new SpreadsheetError("multipleTables", MULTIPLE_TABLES_MESSAGE, [
+      "Sheet 1",
+      "Sheet 1_1",
+    ]),
+  ],
   PHRASE_FILE_MISSING: ["requestedPhrases", "phrases.csv"],
   TILDE_WITHOUT_PHRASE_TABLE: ["targetKind", "~greeting"],
   TILDE_SYMBOL_NOT_FOUND: ["targetKind", "~greeting"],

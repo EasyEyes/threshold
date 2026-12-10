@@ -58,7 +58,7 @@ const makeTable = (extra: Record<string, string> = {}): string => {
     .join("\n");
 };
 
-const writeTable = (name: string, csv: string): string => {
+const writeTable = (name: string, csv: string | Buffer): string => {
   const p = path.join(tmpRoot, "tables", name);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, csv);
@@ -175,6 +175,44 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
       normalize(fromCsv.fileStringList),
     );
   });
+
+  it("a single-table .numbers compiles identically to the csv", async () => {
+    const csvPath = writeTable("minimal.csv", makeTable());
+    const numbersPath = writeTable(
+      "minimal.numbers",
+      fs.readFileSync(
+        path.join(__dirname, "fixtures/spreadsheets/minimal.numbers"),
+      ),
+    );
+    const fromCsv = await compile(csvPath);
+    const fromNumbers = await compile(numbersPath);
+    expect(errorNames(fromCsv)).toEqual([]);
+    expect(errorNames(fromNumbers)).toEqual([]);
+    const normalize = (files: string[][]) =>
+      JSON.stringify(files).replaceAll("minimal.numbers", "minimal.csv");
+    expect(normalize(fromNumbers.fileStringList)).toEqual(
+      normalize(fromCsv.fileStringList),
+    );
+  });
+
+  it.each(["numbers", "xlsx"])(
+    "a %s with two tables is a blocking error",
+    async (format) => {
+      const result = await compile(
+        writeTable(
+          `two-tables.${format}`,
+          fs.readFileSync(
+            path.join(
+              __dirname,
+              `fixtures/spreadsheets/minimal-two-tables.${format}`,
+            ),
+          ),
+        ),
+      );
+      expect(errorNames(result)).toEqual(["Spreadsheet has multiple tables"]);
+      expect(result.fileStringList).toEqual([]);
+    },
+  );
 
   it("table with file font present locally → no missing-font error", async () => {
     const fontBytes = fs.readFileSync(

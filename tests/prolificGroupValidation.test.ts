@@ -1,6 +1,3 @@
-jest.mock("papaparse", () => ({ parse: jest.fn() }));
-
-import Papa from "papaparse";
 import {
   prepareExperimentFileForThreshold,
   preprocessExperimentFile,
@@ -36,16 +33,13 @@ it("G6 clears copied project and group fields when a new prepare attempt omits t
 });
 
 it("awaits asynchronous preprocessing completion before settling the compile attempt", async () => {
-  (Papa.parse as jest.Mock).mockImplementation((_file, options) =>
-    options.complete({ data: [], errors: [], meta: {} }),
-  );
   let release!: () => void;
   let finished = false;
   const expectedFailure = jest
     .spyOn(console, "error")
     .mockImplementation(() => {});
   const pending = preprocessExperimentFile(
-    { name: "study.csv" } as File,
+    new File(["block,,1"], "study.csv"),
     userFor(),
     [],
     {},
@@ -58,7 +52,7 @@ it("awaits asynchronous preprocessing completion before settling the compile att
   ).then(() => {
     finished = true;
   });
-  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(finished).toBe(false);
   release();
   await pending;

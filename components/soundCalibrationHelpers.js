@@ -26,6 +26,10 @@ import {
 } from "firebase/firestore";
 import { psychoJS } from "./globalPsychoJS";
 import { read, utils } from "xlsx";
+import {
+  isSoundResourceSpreadsheet,
+  isWorkbookSpreadsheetFileName,
+} from "../preprocess/spreadsheet/validators";
 import Papa from "papaparse";
 
 export const identifyDevice = async () => {
@@ -599,8 +603,7 @@ export const parseImpulseResponseFile = async (fileName) => {
   }
 
   try {
-    // Determine if it's an xlsx or csv file
-    const isXlsx = fileName.toLowerCase().endsWith(".xlsx");
+    const isWorkbook = isWorkbookSpreadsheetFileName(fileName);
     let data;
 
     // Fetch the file from the impulseResponses folder
@@ -613,8 +616,7 @@ export const parseImpulseResponseFile = async (fileName) => {
       );
     }
 
-    if (isXlsx) {
-      // Handle Excel file
+    if (isWorkbook) {
       const arrayBuffer = await response.arrayBuffer();
       const workbook = read(new Uint8Array(arrayBuffer), { type: "array" });
       const firstSheetName = workbook.SheetNames[0];
@@ -688,8 +690,7 @@ export const parseFrequencyResponseFile = async (fileName) => {
   }
 
   try {
-    // Determine if it's an xlsx or csv file
-    const isXlsx = fileName.toLowerCase().endsWith(".xlsx");
+    const isWorkbook = isWorkbookSpreadsheetFileName(fileName);
     let data;
 
     // Fetch the file from the frequencyResponses folder
@@ -702,8 +703,7 @@ export const parseFrequencyResponseFile = async (fileName) => {
       );
     }
 
-    if (isXlsx) {
-      // Handle Excel file
+    if (isWorkbook) {
       const arrayBuffer = await response.arrayBuffer();
       const workbook = read(new Uint8Array(arrayBuffer), { type: "array" });
       const firstSheetName = workbook.SheetNames[0];
@@ -754,9 +754,9 @@ export const parseFrequencyResponseFile = async (fileName) => {
 
 // Helper functions to identify specific file types by their filename patterns
 export const isImpulseResponseFile = (fileName) => {
-  return fileName.match(/\.gainVTime\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(fileName, "gainVTime");
 };
 
 export const isFrequencyResponseFile = (fileName) => {
-  return fileName.match(/\.gainVFreq\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(fileName, "gainVFreq");
 };

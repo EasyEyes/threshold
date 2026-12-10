@@ -30,6 +30,10 @@ import {
   getTextFileDataFromGitLab,
   readXLSXFile,
 } from "./fileUtils";
+import {
+  isSoundResourceSpreadsheet,
+  spreadsheetFormatOf,
+} from "./spreadsheet/validators";
 import { compatibilityRequirements, typekit } from "./global";
 import { durations } from "./getDuration";
 import {
@@ -555,7 +559,7 @@ export const downloadCommonResources = async (
         Swal.fire({
           icon: "error",
           title: `No data`,
-          text: `The experiment file is not stored in pavlovia.`,
+          text: `The study file is not stored in pavlovia.`,
           confirmButtonColor: "#666",
         });
         return;
@@ -571,16 +575,20 @@ export const downloadCommonResources = async (
           user.accessToken = dlInnerClient.getAccessToken();
         }
         if (!dlInnerClient) throw new Error("Not authenticated");
-        if (originalFileName.includes(".csv")) {
-          const csvContent: string = await getBase64FileDataFromGitLab(
+        const format = spreadsheetFormatOf(originalFileName);
+
+        // Pavlovia stores CSV and Numbers files byte-for-byte; Excel is stored
+        // as cell data and has to be rebuilt.
+        if (format === "csv" || format === "numbers") {
+          const content: string = await getBase64FileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
             dlInnerClient,
           );
-          zip.file(originalFileName, csvContent, { base64: true });
+          zip.file(originalFileName, content, { base64: true });
         }
 
-        if (originalFileName.includes(".xlsx")) {
+        if (format === "xlsx") {
           const xlsxContent = await getTextFileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
@@ -651,26 +659,46 @@ export const downloadCommonResources = async (
                 : parseInt(projectRepoId);
 
             const encodedFolderPath = encodeURIComponent(`${type}/`);
-            let responses: Response[];
-            try {
-              responses = await fetchAllPages(
-                `/projects/${sourceRepoId}/repository/tree/?path=${encodedFolderPath}&ref=master`,
-                dlClient,
-              );
-            } catch (error) {
-              if ((error as { status?: number })?.status === 404) return;
-              throw error;
+            const listFolder = async (repoId: number) => {
+              try {
+                const responses = await fetchAllPages(
+                  `/projects/${repoId}/repository/tree/?path=${encodedFolderPath}&ref=master`,
+                  dlClient,
+                );
+                return (
+                  await Promise.all(responses.map((res) => res.json()))
+                ).flat();
+              } catch (error) {
+                if ((error as { status?: number })?.status === 404) return [];
+                throw error;
+              }
+            };
+            const studyRepoId = parseInt(projectRepoId);
+            const [files, compiledPhrases] = await Promise.all([
+              listFolder(sourceRepoId),
+              type === "phrases" && sourceRepoId !== studyRepoId
+                ? listFolder(studyRepoId)
+                : [],
+            ]);
+            const sourceByFileName = new Map<string, number>();
+            for (const file of files) {
+              if (!file?.name) continue;
+              // Numbers phrases are supplied pretranslated and travel with the study.
+              if (
+                type === "phrases" &&
+                sourceRepoId !== studyRepoId &&
+                spreadsheetFormatOf(file.name) === "numbers"
+              )
+                continue;
+              sourceByFileName.set(file.name, sourceRepoId);
             }
-            const allData = await Promise.all(
-              responses.map((res) => res.json()),
-            );
-            const files = allData.flat();
+            for (const file of compiledPhrases) {
+              if (file?.name && !sourceByFileName.has(file.name))
+                sourceByFileName.set(file.name, studyRepoId);
+            }
 
             await Promise.all(
-              files.map(async (file) => {
-                const fileName = file?.name;
-                if (!fileName) return;
-
+              Array.from(sourceByFileName, async ([fileName, fileRepoId]) => {
                 const resourcesRepoFilePath = encodeGitlabFilePath(
                   `${type}/${fileName}`,
                 );
@@ -679,12 +707,12 @@ export const downloadCommonResources = async (
                   content =
                     type === "texts"
                       ? await getTextFileDataFromGitLab(
-                          sourceRepoId,
+                          fileRepoId,
                           resourcesRepoFilePath,
                           dlClient,
                         )
                       : await getBase64FileDataFromGitLab(
-                          sourceRepoId,
+                          fileRepoId,
                           resourcesRepoFilePath,
                           dlClient,
                         );
@@ -1107,9 +1135,10 @@ export const getOriginalFileNameForProject = async (
     const fileList = allData.flat();
 
     const originalFile = fileList.find(
-      (i: any) =>
-        (i.name.includes(".csv") || i.name.includes(".xlsx")) &&
-        i.name !== "recruitmentServiceConfig.csv",
+      (entry: any) =>
+        entry.type !== "tree" &&
+        entry.name !== "recruitmentServiceConfig.csv" &&
+        spreadsheetFormatOf(entry.name) !== undefined,
     );
 
     return originalFile?.name;
@@ -1681,15 +1710,15 @@ export const createOrUpdateCommonResources = async (
 
   // Helper functions to identify specific file types by their filename patterns
   const isImpulseResponseFile = (file: File): boolean => {
-    return file.name.match(/\.gainVTime\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "gainVTime");
   };
 
   const isFrequencyResponseFile = (file: File): boolean => {
-    return file.name.match(/\.gainVFreq\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "gainVFreq");
   };
 
   const isTargetSoundListFile = (file: File): boolean => {
-    return file.name.match(/\.targetSoundList\.(xlsx|csv)$/i) !== null;
+    return isSoundResourceSpreadsheet(file.name, "targetSoundList");
   };
 
   // Update each type of resources one by one
@@ -1717,8 +1746,10 @@ export const createOrUpdateCommonResources = async (
       );
     } else {
       // Standard extension-based filtering for other file types
-      filesOfType = resourceFileList.filter((file) =>
-        acceptableExtensions[type].includes(getFileExtension(file)),
+      filesOfType = resourceFileList.filter(
+        (file) =>
+          acceptableExtensions[type].includes(getFileExtension(file)) &&
+          (type !== "phrases" || !isSoundResourceSpreadsheet(file.name)),
       );
     }
 
@@ -2275,18 +2306,29 @@ export const gatherUserUploadedFileActions = async (
   const commitActionList: ICommitAction[] = [];
 
   // add experiment file to root
-  let fileData = "";
-  if (repoFiles.experiment!.name.includes(".csv")) {
-    fileData = await getFileTextData(repoFiles.experiment!);
+  const experimentFile = repoFiles.experiment!;
+  if (spreadsheetFormatOf(experimentFile.name) === "numbers") {
+    // A .numbers document is binary; store it byte-for-byte.
+    commitActionList.push({
+      action: "create",
+      file_path: experimentFile.name,
+      content: await getBase64Data(experimentFile),
+      encoding: "base64",
+    });
   } else {
-    fileData = (await readXLSXFile(repoFiles.experiment!)) as string;
-  }
+    let fileData = "";
+    if (experimentFile.name.includes(".csv")) {
+      fileData = await getFileTextData(experimentFile);
+    } else {
+      fileData = (await readXLSXFile(experimentFile)) as string;
+    }
 
-  commitActionList.push({
-    action: "create",
-    file_path: repoFiles.experiment!.name,
-    content: fileData as string,
-  });
+    commitActionList.push({
+      action: "create",
+      file_path: experimentFile.name,
+      content: fileData as string,
+    });
+  }
   onFileReady?.();
 
   if (repoFiles.experiment!.name.includes(".xlsx")) {

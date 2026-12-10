@@ -11,10 +11,8 @@ import JSZip from "jszip";
 
 import { prepareExperimentFileForThreshold } from "../../preprocess/main";
 import { buildArchiveResources } from "../../preprocess/archiveResources";
-import {
-  isResourceReferenced,
-  parseSpreadsheetRows,
-} from "../../preprocess/exportBeforeCompile";
+import { isResourceReferenced } from "../../preprocess/exportBeforeCompile";
+import { parseSpreadsheetBytes } from "../../preprocess/spreadsheet/spreadsheet";
 import type { Alert } from "../../preprocess/alerts";
 
 export interface ArchiveCompileResult {
@@ -49,11 +47,7 @@ export const compileFromArchive = async (
   const tableBuffer = await zip.file(tableFileName)!.async("nodebuffer");
 
   const parsed = Papa.parse("", { skipEmptyLines: true }); // shape only
-  parsed.data = tableFileName.endsWith(".xlsx")
-    ? await parseSpreadsheetRows(new File([tableBuffer], tableFileName))
-    : Papa.parse(tableBuffer.toString("utf8"), {
-        skipEmptyLines: true,
-      }).data;
+  parsed.data = parseSpreadsheetBytes(tableFileName, tableBuffer).rows;
 
   const easyeyesResources = await buildArchiveResources(
     new File([zipBuffer], `${tableFileName}.source.zip`),

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { read, utils } from "xlsx";
 import Papa from "papaparse";
+import { parseSpreadsheet } from "./spreadsheet/spreadsheet";
+import { SpreadsheetError } from "./spreadsheet/validators";
 
 import {
   checkFormPresence,
@@ -53,6 +54,7 @@ import {
   PROLIFIC_CURRENCY_NOT_SUPPORTED,
   LOGGING_REQUIRES_AUTHOR_EMAIL,
   LOGGING_CAUTION,
+  SPREADSHEET_REJECTED,
 } from "./alerts";
 import { splitIntoBlockFiles } from "./blockGen";
 import {
@@ -116,35 +118,35 @@ export const preprocessExperimentFile = async (
   isCompiledFromArchiveBool: boolean,
   callback: any,
 ) => {
-  const parseAndPrepare = (input: any): Promise<void> =>
-    new Promise((resolve, reject) => {
-      Papa.parse(input, {
-        skipEmptyLines: true,
-        encoding: "UTF-8",
-        error: reject,
-        complete: (parsed: Papa.ParseResult<any>) => {
-          prepareExperimentFileForThreshold(
-            parsed,
-            user,
-            errors,
-            easyeyesResources,
-            callback,
-            "web",
-            isCompiledFromArchiveBool,
-            file.name,
-          ).then(() => resolve(), reject);
-        },
-      });
+  let rows: string[][];
+  try {
+    const parsed = await parseSpreadsheet(file);
+    rows = parsed.rows;
+    if (parsed.format === "numbers") {
+      console.log(
+        `[spreadsheet] ${file.name} (table "${parsed.sheetName}") parsed into:`,
+        JSON.stringify(rows, null, 2),
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof SpreadsheetError)) throw error;
+    errors.push(SPREADSHEET_REJECTED(file.name, error));
+    await callback(user, {}, [], [], [], [], [], [], errors, [], [], [], "", {
+      glossaryAuditVersionMismatch: false,
     });
-  if (file.name.includes("xlsx")) {
-    const data = await file.arrayBuffer();
-    const book = read(new Uint8Array(data), { type: "array" });
-    const firstSheet = Object.keys(book.Sheets)[0];
-    if (!firstSheet) throw new Error("The spreadsheet contains no worksheets.");
-    await parseAndPrepare(utils.sheet_to_csv(book.Sheets[firstSheet]));
-  } else {
-    await parseAndPrepare(file);
+    return;
   }
+
+  await prepareExperimentFileForThreshold(
+    { data: rows, errors: [], meta: {} as Papa.ParseMeta },
+    user,
+    errors,
+    easyeyesResources,
+    callback,
+    "web",
+    isCompiledFromArchiveBool,
+    file.name,
+  );
 };
 
 // The logging parameters that cause the running experiment to POST reports to
@@ -336,14 +338,21 @@ export const prepareExperimentFileForThreshold = async (
           namedPhraseTable = parsedNamed.phraseTable;
           namedPhraseColumns = parsedNamed.availableLanguageCodes;
         } catch (error) {
-          errors.push({
-            name: "Invalid phrases spreadsheet",
-            message: String(error),
-            hint: "Check the column names and symbolic phrases.",
-            context: "preprocessor",
-            kind: "error",
-            parameters: ["_phrasesSpreadsheet"],
-          });
+          if (error instanceof SpreadsheetError)
+            errors.push(
+              SPREADSHEET_REJECTED(namedFile.name, error, [
+                "_phrasesSpreadsheet",
+              ]),
+            );
+          else
+            errors.push({
+              name: "Invalid phrases spreadsheet",
+              message: String(error),
+              hint: "Check the column names and symbolic phrases.",
+              context: "preprocessor",
+              kind: "error",
+              parameters: ["_phrasesSpreadsheet"],
+            });
         }
       }
     }
@@ -417,14 +426,21 @@ export const prepareExperimentFileForThreshold = async (
           phraseTable = parsed.phraseTable;
           phraseSourceLanguageCode = parsed.sourceLanguageCode;
         } catch (error) {
-          errors.push({
-            name: "Invalid language phrases spreadsheet",
-            message: String(error),
-            hint: "Check the language codes and symbolic phrases.",
-            context: "preprocessor",
-            kind: "error",
-            parameters: ["_languagePhrasesSpreadsheet"],
-          });
+          if (error instanceof SpreadsheetError)
+            errors.push(
+              SPREADSHEET_REJECTED(phraseFile.name, error, [
+                "_languagePhrasesSpreadsheet",
+              ]),
+            );
+          else
+            errors.push({
+              name: "Invalid language phrases spreadsheet",
+              message: String(error),
+              hint: "Check the language codes and symbolic phrases.",
+              context: "preprocessor",
+              kind: "error",
+              parameters: ["_languagePhrasesSpreadsheet"],
+            });
         }
       }
     }
@@ -1285,7 +1301,7 @@ export const prepareExperimentFileForThreshold = async (
         requestedFrequencyResponseList,
         requestedTargetSoundLists,
         requestedPhraseFile,
-        compileStatus,
+        { ...compileStatus, requestedNamedPhraseFile },
       );
     } else {
       durations.currentDuration = EstimateDurationForScientistPage(parsed);
@@ -1328,7 +1344,7 @@ export const prepareExperimentFileForThreshold = async (
         requestedFrequencyResponseList,
         requestedTargetSoundLists,
         requestedPhraseFile,
-        compileStatus,
+        { ...compileStatus, requestedNamedPhraseFile },
       );
     }
   } catch (e: any) {

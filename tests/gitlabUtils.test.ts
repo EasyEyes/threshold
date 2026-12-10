@@ -845,6 +845,105 @@ describe("downloadCommonResources — single shared client", () => {
   });
 });
 
+describe("Numbers original-file preservation", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each(["experiment.numbers", "Experiment.NUMBERS"])(
+    "stores %s unchanged as base64",
+    async (fileName) => {
+      const { getBase64Data, readXLSXFile } = jest.requireMock(
+        "../preprocess/fileUtils",
+      );
+      getBase64Data.mockResolvedValue("numbers-document-base64");
+      const experiment = new File(["numbers bytes"], fileName);
+
+      const actions = await gatherUserUploadedFileActions({
+        experiment,
+        blockFiles: [],
+      } as any);
+
+      expect(getBase64Data).toHaveBeenCalledWith(experiment);
+      expect(readXLSXFile).not.toHaveBeenCalled();
+      expect(extractWorkbookFormatting).not.toHaveBeenCalled();
+      expect(actions).toEqual([
+        {
+          action: "create",
+          file_path: fileName,
+          content: "numbers-document-base64",
+          encoding: "base64",
+        },
+      ]);
+    },
+  );
+
+  describe("source download", () => {
+    beforeEach(setupDownloadMocks);
+    afterEach(teardownDownloadMocks);
+
+    const listRepositoryRoot = (entries: object[]) => {
+      const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+        "../preprocess/fetchAllPages",
+      );
+      mockFetchAllPages.mockImplementation((path: string) =>
+        Promise.resolve([
+          {
+            json: jest
+              .fn()
+              .mockResolvedValue(path.includes("path=%2E") ? entries : []),
+          },
+        ]),
+      );
+    };
+
+    it("finds the .numbers study file, skipping folders and the recruitment config", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([
+        { name: "recruitmentServiceConfig.csv", type: "blob" },
+        { name: "folder.csv", type: "tree" },
+        { name: "experiment.numbers", type: "blob" },
+      ]);
+
+      await expect(
+        getOriginalFileNameForProject(makeUser(), "myExp"),
+      ).resolves.toBe("experiment.numbers");
+    });
+
+    it("copies the stored .numbers bytes into the source ZIP", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([{ name: "experiment.numbers", type: "blob" }]);
+      const zipFile = jest.fn();
+      (jest.requireMock("jszip") as jest.MockedClass<any>).mockImplementation(
+        () => ({ file: zipFile, generateAsync: jest.fn() }),
+      );
+      const { getBase64FileDataFromGitLab, getTextFileDataFromGitLab } =
+        jest.requireMock("../preprocess/fileUtils");
+      (getBase64FileDataFromGitLab as jest.Mock).mockResolvedValue(
+        "numbers-document-base64",
+      );
+
+      await downloadCommonResources(makeUser(), "42", "myExp");
+
+      expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+        42,
+        "experiment.numbers",
+        expect.anything(),
+      );
+      expect(getTextFileDataFromGitLab).not.toHaveBeenCalledWith(
+        42,
+        "experiment.numbers",
+        expect.anything(),
+      );
+      expect(zipFile).toHaveBeenCalledWith(
+        "experiment.numbers",
+        "numbers-document-base64",
+        { base64: true },
+      );
+    });
+  });
+});
+
 describe("XLSX formatting preservation", () => {
   beforeEach(setupDownloadMocks);
   afterEach(teardownDownloadMocks);
@@ -947,6 +1046,53 @@ describe("XLSX formatting preservation", () => {
 describe("downloadCommonResources — all folder listings fire concurrently", () => {
   beforeEach(setupDownloadMocks);
   afterEach(teardownDownloadMocks);
+
+  it("downloads pretranslated Numbers phrases from the compiled study", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = path.startsWith("/projects/42/")
+          ? [{ name: "Study.phrases.numbers" }]
+          : [
+              { name: "Latest.phrases.xlsx" },
+              { name: "Unrelated.phrases.numbers" },
+            ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockResolvedValue("dGVzdA==");
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+      42,
+      "phrases/Study.phrases.numbers",
+      expect.anything(),
+    );
+    expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+      7,
+      "phrases/Latest.phrases.xlsx",
+      expect.anything(),
+    );
+    expect(getBase64FileDataFromGitLab).not.toHaveBeenCalledWith(
+      7,
+      expect.stringContaining("Unrelated"),
+      expect.anything(),
+    );
+  });
 
   it("continues export when an optional resource directory is missing", async () => {
     mockSearch.mockResolvedValue({ id: "42", name: "myExp" });

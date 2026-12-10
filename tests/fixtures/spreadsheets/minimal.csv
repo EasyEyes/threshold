@@ -1,0 +1,12 @@
+_about,fidelity test,
+block,,1
+calibrateDistanceBool,,FALSE
+conditionName,,A
+conditionTrials,,1
+fontCharacterSet,,abc
+targetDurationSec,,0.3
+targetEccentricityXDeg,,-10
+targetEccentricityYDeg,,0
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,spacingDeg

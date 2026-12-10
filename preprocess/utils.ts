@@ -10,6 +10,13 @@ import { doesFileNameContainIgnoreDirectory } from "./folderStructureCheck";
 import { stripBlankEnds } from "./parameterName";
 import { _superMatching } from "./experimentFileChecks";
 import { parseSoundBackground } from "../components/soundBackgroundRef";
+import {
+  isSoundResourceSpreadsheet,
+  isSpreadsheetFileName,
+  isWorkbookSpreadsheetFileName,
+  SpreadsheetError,
+  validateWorkbook,
+} from "./spreadsheet/validators";
 
 export const getFolderNames = (parsed: any): any => {
   let maskedfolderList: string[] = [];
@@ -628,15 +635,9 @@ export const getNumericalSuffix = (n: number): string => {
   }
 };
 
-/**
- * Robust check for whether a file is a CSV/XLSX file
- * https://developer.mozilla.org/en-US/docs/Web/API/File
- * @param {File} file File object to be checked
- * @returns {Boolean}
- */
-export const isExpTableFile = (file: File): boolean => {
-  return file.name.includes("xlsx") || file.name.includes("csv");
-};
+/** Whether a file has an experiment-table spreadsheet extension. */
+export const isExpTableFile = (file: File): boolean =>
+  isSpreadsheetFileName(file.name);
 
 export const addNewInternalParam = (
   df: any,
@@ -842,7 +843,7 @@ export const isNewFormatQuestionParam = (s: string): boolean => {
  * @returns {string[]} names of impulse response files
  *
  * Note: Impulse response files must:
- * 1. End with .gainVTime.xlsx or .gainVTime.csv
+ * 1. Use .gainVTime with a supported spreadsheet extension
  * 2. Have two columns named "time" and "amplitude"
  * 3. Start with time 0 in the first row
  * 4. Have values in all rows for both columns
@@ -871,7 +872,7 @@ export const getImpulseResponseList = (parsed: any): string[] => {
           cellValue.trim() !== ""
         ) {
           // Check if the value has the expected format for impulse response files
-          if (cellValue.match(/\.gainVTime\.(xlsx|csv)$/i)) {
+          if (isSoundResourceSpreadsheet(cellValue, "gainVTime")) {
             if (!impulseResponseList.includes(cellValue)) {
               impulseResponseList.push(cellValue);
             }
@@ -898,27 +899,15 @@ export const getDesiredSamplingRate = (parsed: any): number => {
 export const parseImpulseResponseFile = async (_file: any) => {
   try {
     const { name, file } = _file;
-    const isXlsx = name.toLowerCase().endsWith(".xlsx");
+    const isWorkbook = isWorkbookSpreadsheetFileName(name);
 
     // Parse the file contents based on file type
     let data: Record<string, any>[] = [];
     const errors: string[] = [];
 
-    if (isXlsx) {
-      // Handle XLSX parsing
-      // First convert base64 to array buffer
-      const base64Content = file;
-      const binaryString = atob(base64Content);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const arrayBuffer = bytes.buffer;
-
-      // Parse the XLSX file
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
+    if (isWorkbook) {
+      const workbook = XLSX.read(file, { type: "base64" });
+      const { sheet: worksheet } = validateWorkbook(workbook);
       const rawData = XLSX.utils.sheet_to_json(worksheet) as Record<
         string,
         any
@@ -991,6 +980,7 @@ export const parseImpulseResponseFile = async (_file: any) => {
 
     return { samplingRate: Number(samplingRate), errors: errors };
   } catch (error: unknown) {
+    if (error instanceof SpreadsheetError) throw error;
     console.error("Error parsing impulse response file:", error);
     return { samplingRate: 0, errors: ["Error parsing impulse response file"] };
   }
@@ -1002,7 +992,7 @@ export const parseImpulseResponseFile = async (_file: any) => {
  * @returns {string[]} names of frequency response files
  *
  * Note: Frequency response files must:
- * 1. End with .gainVFreq.xlsx or .gainVFreq.csv
+ * 1. Use .gainVFreq with a supported spreadsheet extension
  * 2. Have two columns named "frequency" and "gain"
  * 3. Have values in all rows for both columns
  */
@@ -1028,7 +1018,7 @@ export const getFrequencyResponseList = (parsed: any): string[] => {
           cellValue.trim() !== ""
         ) {
           // Check if the value has the expected format for frequency response files
-          if (cellValue.match(/\.gainVFreq\.(xlsx|csv)$/i)) {
+          if (isSoundResourceSpreadsheet(cellValue, "gainVFreq")) {
             if (!frequencyResponseList.includes(cellValue)) {
               frequencyResponseList.push(cellValue);
             }
@@ -1053,27 +1043,15 @@ export const parseFrequencyResponseFile = async (_file: any) => {
 
   try {
     const { name, file } = _file;
-    const isXlsx = name.toLowerCase().endsWith(".xlsx");
+    const isWorkbook = isWorkbookSpreadsheetFileName(name);
 
     // Parse the file contents based on file type
     let data: Record<string, any>[] = [];
     const errors: string[] = [];
 
-    if (isXlsx) {
-      // Handle XLSX parsing
-      // First convert base64 to array buffer
-      const base64Content = file;
-      const binaryString = atob(base64Content);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const arrayBuffer = bytes.buffer;
-
-      // Parse the XLSX file
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
+    if (isWorkbook) {
+      const workbook = XLSX.read(file, { type: "base64" });
+      const { sheet: worksheet } = validateWorkbook(workbook);
       const rawData = XLSX.utils.sheet_to_json(worksheet) as Record<
         string,
         any
@@ -1147,6 +1125,7 @@ export const parseFrequencyResponseFile = async (_file: any) => {
 
     return { frequencyData, gainData, errors };
   } catch (error) {
+    if (error instanceof SpreadsheetError) throw error;
     errors.push(
       `Error parsing ${_file.name}: ${
         error instanceof Error ? error.message : String(error)
@@ -1243,23 +1222,11 @@ export const parseTargetSoundListFile = async (
 
   try {
     const { name, file } = _file;
-    const isXlsx = name.toLowerCase().endsWith(".xlsx");
+    const isWorkbook = isWorkbookSpreadsheetFileName(name);
     let data: Record<string, any>[] = [];
-    if (isXlsx) {
-      // Handle XLSX parsing
-      // First convert base64 to array buffer
-      const base64Content = file;
-      const binaryString = atob(base64Content);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const arrayBuffer = bytes.buffer;
-
-      // Parse the XLSX file
-      const workbook = XLSX.read(arrayBuffer, { type: "array" });
-      const firstSheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[firstSheetName];
+    if (isWorkbook) {
+      const workbook = XLSX.read(file, { type: "base64" });
+      const { sheet: worksheet } = validateWorkbook(workbook);
       const rawData = XLSX.utils.sheet_to_json(worksheet, {
         // header: 1,
         defval: "",
@@ -1350,6 +1317,7 @@ export const parseTargetSoundListFile = async (
 
     return { targetSoundList, errors };
   } catch (error) {
+    if (error instanceof SpreadsheetError) throw error;
     errors.push(
       `Error parsing ${_file.name} in column ${column}: ${
         error instanceof Error ? error.message : String(error)

@@ -36,9 +36,16 @@ import { resourcesFileTypes, resourcesRepoName } from "./constants";
 import {
   getBase64FileDataFromGitLab,
   getTextFileDataFromGitLab,
-  getFileExtension,
 } from "./fileUtils";
 import { getCommonResourcesNames } from "./gitlabUtils";
+import { repoBaseNameFromSpreadsheetFileName } from "./repoName";
+import {
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
+  isSpreadsheetFileName,
+  spreadsheetFormatOf,
+  spreadsheetFormats,
+} from "./spreadsheet/validators";
 import type { ResourceListings } from "./resourceCatalog";
 import { searchProjectByName } from "./gitlabSearch";
 import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
@@ -62,9 +69,9 @@ export const NO_SPREADSHEET_TO_EXPORT = (fileNames: string[]): Alert => ({
         )}) is an experiment spreadsheet.`
       : "No file was selected."
   }`,
-  hint: `Click Select file to download raw source and choose your experiment spreadsheet (a ${alertValue(
-    ".csv",
-  )} or ${alertValue(".xlsx")} file).`,
+  hint: `Click Select file to download raw source and choose your experiment spreadsheet. Supported formats: ${alertValues(
+    spreadsheetFormats.map((format) => `.${format}`),
+  )}.`,
   context: "export",
   kind: "error",
   parameters: [],
@@ -105,16 +112,10 @@ export const EXPORT_FAILED = (fileName: string, details: string): Alert => ({
 // so that e.g. a dropped "x.gainVTime.xlsx" is bundled as a resource rather
 // than mistaken for the experiment table.
 const isResourceSpreadsheet = (name: string): boolean =>
-  /\.(gainVTime|gainVFreq|targetSoundList)\.(xlsx|csv)$/i.test(name) ||
-  /\.phrases\.xlsx$/i.test(name);
+  isSoundResourceSpreadsheet(name) || isPhraseSpreadsheetFileName(name);
 
-const isExperimentSpreadsheet = (file: File): boolean => {
-  const extension = getFileExtension(file);
-  return (
-    (extension === "csv" || extension === "xlsx") &&
-    !isResourceSpreadsheet(file.name)
-  );
-};
+const isExperimentSpreadsheet = (file: File): boolean =>
+  isSpreadsheetFileName(file.name) && !isResourceSpreadsheet(file.name);
 
 /* ------------------------- Tolerant spreadsheet scan ---------------------- */
 
@@ -130,12 +131,14 @@ export const parseSpreadsheetRows = async (file: File): Promise<string[][]> => {
       } as any);
     });
 
-  if (getFileExtension(file) === "xlsx") {
+  const format = spreadsheetFormatOf(file.name);
+  if (format === "xlsx" || format === "numbers") {
     const data = await file.arrayBuffer();
     const book = read(new Uint8Array(data), { type: "array" });
     const firstSheetName = book.SheetNames[0];
     if (!firstSheetName) throw new Error("The workbook contains no sheets.");
-    // Only the first sheet matters, as in preprocessExperimentFile (main.ts).
+    // Raw export can bundle a study with extra tables for diagnosis.
+    // Scan the first table; compilation enforces the single-table rule.
     return papaParse(utils.sheet_to_csv(book.Sheets[firstSheetName]));
   }
   return papaParse(file);
@@ -450,7 +453,7 @@ export const exportStudyBeforeCompiling = async (
     for (const extraFile of files)
       if (extraFile !== experimentFile) zip.file(extraFile.name, extraFile);
 
-    const baseName = experimentFile.name.replace(/\.(csv|xlsx)$/i, "");
+    const baseName = repoBaseNameFromSpreadsheetFileName(experimentFile.name);
     const zipBlob = await zip.generateAsync({ type: "blob" });
     saveAs(zipBlob, `${baseName}.raw.source.zip`);
     return [];
