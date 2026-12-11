@@ -127,4 +127,22 @@ describe("mid-experiment recalibration → block restart", () => {
     expect(deps.updateDistanceState).not.toHaveBeenCalled();
     expect(isRecalibrationActive()).toBe(false);
   });
+
+  test("start/end report one recalibration interval, with idempotent repeated hooks", async () => {
+    const deps = makeDeps({
+      startCalibrationTiming: jest.fn(),
+      endCalibrationTiming: jest.fn(),
+    });
+    initRecalibration(deps);
+    const { onRecalibrateStart, onRecalibrateEnd } = getRecalibrationHooks();
+
+    onRecalibrateStart();
+    onRecalibrateStart();
+    expect(deps.startCalibrationTiming).toHaveBeenCalledTimes(1);
+    expect(deps.endCalibrationTiming).not.toHaveBeenCalled();
+
+    await onRecalibrateEnd();
+    await onRecalibrateEnd();
+    expect(deps.endCalibrationTiming).toHaveBeenCalledTimes(1);
+  });
 });

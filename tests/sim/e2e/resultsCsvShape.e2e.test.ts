@@ -20,6 +20,7 @@ import { expect, describe, test } from "@jest/globals";
 import { readFileSync, existsSync } from "fs";
 import * as path from "path";
 import { simE2EPort } from "./helpers/ports";
+import { parseSessionDate } from "../../../preprocess/sessionDate";
 
 const RUN_E2E = process.env.RUN_E2E === "1";
 const BUILT_INDEX = (table: string) =>
@@ -67,6 +68,54 @@ describe("simulate captures results CSV (unit)", () => {
       const parsed = Papa.parse(csv.replace(/^\ufeff/, ""), { header: true });
       expect(parsed.errors).toEqual([]);
       expect(parsed.data.length).toBeGreaterThan(0);
+
+      const durationHeader = parsed.meta.fields ?? [];
+      for (const col of [
+        "durationOfExperimentSec",
+        "durationOfSetupSec",
+        "durationOfCalibrationSec",
+        "durationOfRcCalibrationSec",
+        "durationOfSoundCalibrationSec",
+        "durationOfDisplayPrecisionSec",
+      ])
+        expect(durationHeader).toContain(col);
+      expect(durationHeader).toContain("debriefDurationSec");
+      const durationRow = (parsed.data as Record<string, string>[]).find(
+        (row) =>
+          row.durationOfExperimentSec !== undefined &&
+          row.durationOfExperimentSec !== "",
+      );
+      expect(durationRow).toBeDefined();
+      const timingRow = durationRow!;
+      const firstDate = parseSessionDate(
+        (parsed.data as Record<string, string>[]).find((row) => row.date)
+          ?.date ?? "",
+      )?.date;
+      const finalDate = parseSessionDate(timingRow.date)?.date;
+      expect(firstDate).toBeDefined();
+      expect(finalDate).toBeDefined();
+      const totalSec = Number(timingRow.durationOfExperimentSec);
+      const setupSec = Number(timingRow.durationOfSetupSec);
+      const dateSpanSec = (finalDate!.getTime() - firstDate!.getTime()) / 1000;
+      expect(dateSpanSec).toBeCloseTo(totalSec, 1);
+      expect(totalSec).toBeGreaterThan(0);
+      expect(setupSec).toBeGreaterThan(0);
+      expect(setupSec).toBeLessThanOrEqual(totalSec);
+      if (TABLE_NAME === "letter-sim") {
+        expect(durationHeader).toContain("durationOfDebriefSec");
+        expect(timingRow.debriefDurationSec).toBe(
+          timingRow.durationOfDebriefSec,
+        );
+        // The former experimentInit-only clock would be SHORTER than secs.
+        // Arrival-based timing must include the earlier loading/setup interval.
+        expect(totalSec).toBeGreaterThan(Number(timingRow.secs) + 1);
+      }
+      expect(Number(timingRow.durationOfCalibrationSec)).toBeCloseTo(
+        Number(timingRow.durationOfRcCalibrationSec) +
+          Number(timingRow.durationOfSoundCalibrationSec) +
+          Number(timingRow.durationOfDisplayPrecisionSec),
+        6,
+      );
 
       for (const row of parsed.data as Record<string, string>[]) {
         for (const [col, value] of Object.entries(row)) {

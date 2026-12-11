@@ -241,7 +241,7 @@ describe("stampUnloadExit — label the pending row when the page unloads live",
     expect(addData.mock.calls.filter(([k]) => k === "error")).toHaveLength(0);
   });
 
-  test("double unload event (beforeunload + pagehide) during the why-quit prompt commits the staged audit once, stamps nothing extra", () => {
+  test("double unload event (beforeunload + pagehide) during the why-quit prompt commits the staged audit once, adding durations without a second row", () => {
     // The prompt stages its audit outside the live row; the first unload
     // applies it. The second event must not append participant:tabClosed.
     const p = experiment();
@@ -272,14 +272,16 @@ describe("stampUnloadExit — label the pending row when the page unloads live",
     }
 
     expect(p._experiment.nextEntry).toHaveBeenCalledTimes(1);
-    expect(p._experiment._trialsData).toEqual([
-      {
-        error: "fullscreenQuit (block 12/31, trial 22/70)",
-        whyQuit: "",
-        currentFunction: "trialRoutineEachFrame",
-        experimentCompleteBool: false,
-      },
-    ]);
+    expect(p._experiment._trialsData).toHaveLength(1);
+    expect(p._experiment._trialsData[0]).toMatchObject({
+      error: "fullscreenQuit (block 12/31, trial 22/70)",
+      whyQuit: "",
+      currentFunction: "trialRoutineEachFrame",
+      experimentCompleteBool: false,
+      durationOfExperimentSec: expect.any(Number),
+      durationOfSetupSec: expect.any(Number),
+      durationOfCalibrationSec: expect.any(Number),
+    });
   });
 
   test("a pending incompatible audit gains its classification without being overwritten", () => {
@@ -577,7 +579,14 @@ describe("stampUnloadExit — close during the debrief window (audit pending, un
 
     stampUnloadExit();
 
-    expect(p.experiment.addData).not.toHaveBeenCalled(); // audit kept verbatim
-    expect(p.experiment.nextEntry).toHaveBeenCalledTimes(1); // but committed
+    expect(p.experiment.addData).not.toHaveBeenCalledWith(
+      "error",
+      expect.anything(),
+    );
+    expect(p.experiment.addData).toHaveBeenCalledWith(
+      "durationOfExperimentSec",
+      expect.any(Number),
+    );
+    expect(p.experiment.nextEntry).toHaveBeenCalledTimes(1); // audit + durations committed
   });
 });

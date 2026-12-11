@@ -400,8 +400,12 @@ describe("stampUnloadExit writes participant:tabClosed to the error column", () 
 
     stampUnloadExit();
 
-    expect(addData()).not.toHaveBeenCalled(); // audit kept verbatim
-    expect(p.experiment.nextEntry).toHaveBeenCalledTimes(1); // but committed
+    expect(addData()).not.toHaveBeenCalledWith("error", expect.anything());
+    expect(addData()).toHaveBeenCalledWith(
+      "durationOfExperimentSec",
+      expect.any(Number),
+    );
+    expect(p.experiment.nextEntry).toHaveBeenCalledTimes(1); // audit + durations committed
   });
 });
 

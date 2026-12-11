@@ -142,10 +142,27 @@ jest.mock("../components/rsvpSpeech/rsvpSpeechRuntime.ts", () => ({
   closeActiveRsvpSpeechTrial: jest.fn(),
 }));
 
+jest.mock("../components/durationOf.ts", () => ({
+  markDurationOfSetup: jest.fn(),
+  noteDurationOfRoutine: jest.fn(),
+  getDurationOfData: jest.fn(() => ({
+    durationOfExperimentSec: 125,
+    durationOfSetupSec: 8,
+    durationOfCalibrationSec: 12,
+    durationOfRcCalibrationSec: 6,
+    durationOfSoundCalibrationSec: 3,
+    durationOfDisplayPrecisionSec: 3,
+  })),
+}));
+
 // ── imports (after mocks are registered) ─────────────────────────────────────
 
 import { psychoJS } from "../components/globalPsychoJS";
-import { completionCodeEnglishFor, quitPsychoJS } from "../components/lifetime";
+import {
+  completionCodeEnglishFor,
+  quitPsychoJS,
+  stampUnloadExit,
+} from "../components/lifetime";
 import * as simulatedState from "../components/simulatedState";
 import { recruitmentServiceData } from "../components/recruitmentService";
 
@@ -452,19 +469,65 @@ describe("quitPsychoJS — termination audit (error column)", () => {
 
       expect(p._experiment._trialsData[0]).toMatchObject({
         experimentCompleteBool: true,
+        durationOfDebriefSec: 0,
         debriefDurationSec: 0,
-        durationOfExperimentSec: 100,
+        durationOfExperimentSec: 125,
+        durationOfSetupSec: 8,
+        durationOfCalibrationSec: 12,
+        durationOfRcCalibrationSec: 6,
+        durationOfSoundCalibrationSec: 3,
+        durationOfDisplayPrecisionSec: 3,
       });
+      expect(p._experiment._trialsData[0].debriefDurationSec).toBe(
+        p._experiment._trialsData[0].durationOfDebriefSec,
+      );
       expect(p._experiment._currentTrialData).not.toHaveProperty(
         "durationOfExperimentSec",
       );
       expect(p._experiment._currentTrialData).not.toHaveProperty(
-        "debriefDurationSec",
+        "durationOfDebriefSec",
       );
     } finally {
       p._experiment._trialsData = previousRows;
       p._experiment._currentTrialData = {};
     }
+  });
+
+  test("early exits before experimentInit still record arrival-based durations", async () => {
+    const { clock } = require("../components/globalPsychoJS");
+    const previousGlobal = clock.global;
+    clock.global = undefined;
+    const addData = (psychoJS as any).experiment.addData as jest.Mock;
+
+    try {
+      await quitPsychoJS(
+        "",
+        false,
+        mockParamReader,
+        false,
+        false,
+        "incompatible",
+      );
+
+      expect(addData).toHaveBeenCalledWith("durationOfExperimentSec", 125);
+      expect(addData).toHaveBeenCalledWith("durationOfSetupSec", 8);
+      expect(addData).toHaveBeenCalledWith("durationOfCalibrationSec", 12);
+    } finally {
+      clock.global = previousGlobal;
+    }
+  });
+
+  test("unload commits arrival-based durations with the exit audit", () => {
+    const p = psychoJS as any;
+    p._experiment.__unloadStamped = false;
+    p._experiment._currentTrialData = {};
+    const addData = p.experiment.addData as jest.Mock;
+
+    stampUnloadExit();
+
+    expect(addData).toHaveBeenCalledWith("durationOfExperimentSec", 125);
+    expect(addData).toHaveBeenCalledWith("durationOfSetupSec", 8);
+    expect(addData).toHaveBeenCalledWith("durationOfCalibrationSec", 12);
   });
 
   test("currentFunction falls back to empty string when never set", async () => {

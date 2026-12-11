@@ -33,6 +33,7 @@ import {
   simulateActive,
 } from "./simulatedState.ts";
 import { showCursor } from "./utils";
+import { getDurationOfData } from "./durationOf.ts";
 import { stopPartialSaveScheduler } from "./partialSaveScheduler.ts";
 import { useMatlab, closeMatlab } from "./connectMatlab";
 import { readi18nPhrases } from "./readPhrases.js";
@@ -233,6 +234,7 @@ export const stampUnloadExit = () => {
         experiment,
         experiment._currentTrialData.unmetNeeds,
       );
+      addDurationOfData((key, value) => experiment.addData(key, value));
       experiment.nextEntry?.();
       return;
     }
@@ -249,6 +251,7 @@ export const stampUnloadExit = () => {
     );
     const { unmetNeeds, error } = splitTerminationColumns(reason);
     experiment.addData("experimentCompleteBool", false);
+    addDurationOfData((key, value) => experiment.addData(key, value));
     if (unmetNeeds) experiment.addData("unmetNeeds", unmetNeeds);
     experiment.addData("error", error);
     experiment.addData("currentFunction", status.currentFunction ?? "");
@@ -346,6 +349,11 @@ const addFinalQuitData = (key, value) => {
   // entry and attach it to the audit/debrief row committed above.
   completed[completed.length - 1][key] = value;
   delete experiment._currentTrialData[key];
+};
+
+const addDurationOfData = (writeField) => {
+  for (const [key, value] of Object.entries(getDurationOfData()))
+    writeField(key, value);
 };
 
 export async function quitPsychoJS(
@@ -594,15 +602,17 @@ export async function quitPsychoJS(
     if (debriefFormShown) psychoJS.experiment.nextEntry();
   }
 
-  if (psychoJS.experiment && clock.global) {
-    if (showDebriefForm) {
-      addFinalQuitData(
-        "debriefDurationSec",
-        clock.global.getTime() - timeBeforeDebriefDisplay,
-      );
+  if (psychoJS.experiment) {
+    if (showDebriefForm && clock.global) {
+      const debriefSec = clock.global.getTime() - timeBeforeDebriefDisplay;
+      addFinalQuitData("durationOfDebriefSec", debriefSec);
+      addFinalQuitData("debriefDurationSec", debriefSec);
     }
 
-    addFinalQuitData("durationOfExperimentSec", clock.global.getTime());
+    // Arrival-to-final-save-start, including loading, compatibility, every
+    // calibration, trials, and debrief. Upload/session-close timing belongs
+    // to the final-save sidecar, which is uploaded after those stages finish.
+    addDurationOfData(addFinalQuitData);
   }
 
   // QUIT FULLSCREEN

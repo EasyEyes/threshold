@@ -149,7 +149,10 @@ E2E("showImage block data shape + restart", () => {
     "completionCodeEnglish,completionCodeRandom,computeRandomMHz," +
     "currentFunction,dataSaved,date,debriefDurationSec,deviceBrowser," +
     "deviceBrowserVersion,deviceLanguage,deviceMemoryGB,devicePixelRatio," +
-    "deviceSystem,deviceSystemFamily,deviceType,durationOfExperimentSec," +
+    "deviceSystem,deviceSystemFamily,deviceType,durationOfCalibrationSec," +
+    "durationOfDebriefSec,durationOfDisplayPrecisionSec," +
+    "durationOfExperimentSec,durationOfRcCalibrationSec,durationOfSetupSec," +
+    "durationOfSoundCalibrationSec," +
     "easyEyesVersion,experiment,experimentCompleteBool,experimentFilename," +
     "externalScore,finalSaveOutcomeJSON,frameRateReportedByPsychoJS," +
     "hardwareConcurrency,longTaskSec,maxTextureSize,maxViewportSize," +

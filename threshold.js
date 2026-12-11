@@ -451,6 +451,10 @@ import {
   quitPsychoJS,
   registerUnloadExitStamp,
 } from "./components/lifetime.js";
+import {
+  markDurationOfSetup,
+  noteDurationOfRoutine,
+} from "./components/durationOf.ts";
 import { registerVisibilityBreadcrumb } from "./components/visibilityBreadcrumb";
 import { hideStaleCalibrationUi } from "./components/rcUiHygiene";
 import { setNudgerColors } from "./components/nudgerColors.ts";
@@ -755,6 +759,7 @@ const chaosSeed = chaosSeedFromLocation(
 const chaosState = createChaosState(chaosSeed);
 
 const setCurrentFn = (fnName) => {
+  noteDurationOfRoutine(fnName);
   status.currentFunction = fnName;
   observeRoutine(fnName);
   logNotice(`In ${fnName}.`);
@@ -1999,6 +2004,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     if (status.terminated) return Scheduler.Event.QUIT;
     initRecalibration({
       clearKeys: () => psychoJS.eventManager.clearKeys(),
+      startCalibrationTiming: () => noteDurationOfRoutine("rcCalibration"),
+      endCalibrationTiming: () => noteDurationOfRoutine("recalibrationEnd"),
       // Abandon the current block and re-schedule it from trial 1 with a
       // fresh staircase: skipBlock drains the in-progress block;
       // restartBlock re-inserts a fresh copy at endLoopIteration.
@@ -2963,6 +2970,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     /* -------------------------------------------------------------------------- */
 
     // Create some handy timers
+    markDurationOfSetup();
     clock.global = new util.Clock(); // to track the time since experiment started
     routineTimer = new util.CountdownTimer(); // to track time remaining of each (non-slip) routine
     routineClock = new util.Clock();

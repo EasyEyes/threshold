@@ -24,6 +24,8 @@ interface RecalibrationDeps {
   // Hide the webcam feed when the experiment resumes (mirrors rc.showVideo(false)
   // at experiment start; the restart re-track leaves it visible).
   hideVideo?: () => void;
+  startCalibrationTiming?: () => void;
+  endCalibrationTiming?: () => void;
 }
 
 let active = false;
@@ -39,6 +41,7 @@ const onRecalibrateStart = (): void => {
   if (active || !deps) return;
   active = true;
   deps.clearKeys();
+  deps.startCalibrationTiming?.();
 };
 
 const onRecalibrateEnd = async (): Promise<void> => {
@@ -46,6 +49,7 @@ const onRecalibrateEnd = async (): Promise<void> => {
   deps.updateDistanceState();
   deps.clearKeys();
   deps.requestRestartBlock();
+  deps.endCalibrationTiming?.();
   active = false;
   deps.hideVideo?.();
 };
