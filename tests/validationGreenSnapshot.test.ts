@@ -416,7 +416,28 @@ fontTransparency,,0.2
 targetKind,,letter
 targetTask,,identify
 thresholdParameter,,targetSizeDeg`,
-      expectName: /fontTransparency requires targetKind=rsvpReading/i,
+      expectName:
+        /fontTransparency requires targetKind=reading or rsvpReading/i,
+    },
+    {
+      label: "fontTransparencyUsable: threshold on ordinary reading",
+      csv: `${BASE}
+readingCorpus,,words.txt
+targetKind,,reading
+targetTask,,identify
+thresholdParameter,,fontTransparency`,
+      expectName:
+        /thresholdParameter=fontTransparency requires targetKind=rsvpReading/i,
+    },
+    {
+      label: "readingTextColorIsFontColor",
+      csv: `${BASE}
+markingColorRGBA,,"1, 1, 1, 1"
+readingCorpus,,words.txt
+targetKind,,reading
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`,
+      expectName: /Reading text is now colored by fontColorRGBA/i,
     },
     {
       label: "questionsProvidedForQA",
@@ -687,11 +708,12 @@ thresholdParameter,,targetSizeDeg`),
 
   it("scenario count matches the checks aggregated in validateExperimentTable", () => {
     // One scenario per TABLE_CHECKS entry, except the two glossary self-checks
-    // (untriggerable by any table: -2), plus 7 checks with a second scenario
+    // (untriggerable by any table: -2), plus 8 checks with a second scenario
     // (crosshair, corpusForReading, imageTargetKind, vernierThreshold,
-    // viewMonitorsXYDeg, markingOffset, readingPages: +7).
+    // viewMonitorsXYDeg, markingOffset, readingPages,
+    // fontTransparencyUsable: +8).
     // Guards against adding a check without adding a scenario.
-    expect(scenarios.length).toBe(TABLE_CHECKS.length + 5);
+    expect(scenarios.length).toBe(TABLE_CHECKS.length + 6);
   });
 });
 
@@ -773,5 +795,79 @@ targetKind,,letter
 targetTask,,identify
 thresholdParameter,,targetSizeDeg`;
     expect(validateExperimentTable(parse(csv))).toEqual([]);
+  });
+});
+
+// Every kind of reading draws its text in fontColorRGBA at fontTransparency.
+describe("color of ordinary reading text", () => {
+  const reading = (rows: string) => `${BASE}
+${rows}
+readingCorpus,,words.txt
+targetKind,,reading
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`;
+
+  it("accepts a fixed fontTransparency, as for rsvpReading", () => {
+    expect(
+      errorsFor(
+        reading(`fontColorRGBA,,"1, 0, 0, 1"
+fontTransparency,,0.32`),
+      ),
+    ).toEqual([]);
+  });
+
+  it("still refuses a fixed fontTransparency on other targetKinds", () => {
+    const names = errorsFor(`${BASE}
+fontTransparency,,0.32
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`).map((e) => e.name);
+    expect(names).toEqual([
+      "fontTransparency requires targetKind=reading or rsvpReading",
+    ]);
+  });
+
+  it("still accepts QUEST control of fontTransparency in rsvpReading", () => {
+    expect(
+      errorsFor(`${BASE}
+readingCorpus,,words.txt
+targetKind,,rsvpReading
+targetTask,,identify
+thresholdParameter,,fontTransparency`),
+    ).toEqual([]);
+  });
+
+  const warningNames = (csv: string) =>
+    errorsFor(csv)
+      .filter((e) => /Reading text is now colored/.test(e.name))
+      .map((e) => e.kind);
+
+  it("warns when only markingColorRGBA gives the text a color", () => {
+    expect(warningNames(reading(`markingColorRGBA,,"1, 1, 1, 1"`))).toEqual([
+      "warning",
+    ]);
+  });
+
+  it("does not warn when fontColorRGBA is given", () => {
+    expect(
+      warningNames(
+        reading(`fontColorRGBA,,"1, 1, 1, 1"
+markingColorRGBA,,"1, 1, 1, 1"`),
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not warn when markingColorRGBA is the default font color", () => {
+    expect(warningNames(reading(`markingColorRGBA,,"0,0,0,1"`))).toEqual([]);
+  });
+
+  it("does not warn for other targetKinds", () => {
+    expect(
+      warningNames(`${BASE}
+markingColorRGBA,,"1, 1, 1, 1"
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`),
+    ).toEqual([]);
   });
 });

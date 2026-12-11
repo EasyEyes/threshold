@@ -1022,13 +1022,29 @@ exports[`Part B: per-check trigger scenarios fontTransparencyUsable — fires it
 [
   {
     "context": "preprocessor",
-    "hint": "Check column C. Set <span class="alert-parameter">targetKind</span> to <code class="alert-value">rsvpReading</code>, or leave <span class="alert-parameter">fontTransparency</span> at <code class="alert-value">1</code> and choose another <span class="alert-parameter">thresholdParameter</span>.",
+    "hint": "Check column C. Set <span class="alert-parameter">targetKind</span> to <code class="alert-value">reading</code> or <code class="alert-value">rsvpReading</code>, or leave <span class="alert-parameter">fontTransparency</span> at <code class="alert-value">1</code>.",
     "kind": "error",
-    "message": "<span class="alert-parameter">fontTransparency</span> is implemented only for <span class="alert-parameter">targetKind</span> = <code class="alert-value">rsvpReading</code> so far. With any other <span class="alert-parameter">targetKind</span> the text would be shown at full strength.",
-    "name": "fontTransparency requires targetKind=rsvpReading",
+    "message": "<span class="alert-parameter">fontTransparency</span> is implemented only for reading: <span class="alert-parameter">targetKind</span> = <code class="alert-value">reading</code> or <code class="alert-value">rsvpReading</code>. With any other <span class="alert-parameter">targetKind</span> the text would be shown at full strength.",
+    "name": "fontTransparency requires targetKind=reading or rsvpReading",
     "parameters": [
       "fontTransparency",
+      "targetKind",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios fontTransparencyUsable: threshold on ordinary reading — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C. Set <span class="alert-parameter">targetKind</span> to <code class="alert-value">rsvpReading</code>, or choose another <span class="alert-parameter">thresholdParameter</span> and give <span class="alert-parameter">fontTransparency</span> a fixed value.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">thresholdParameter</span> = <code class="alert-value">fontTransparency</code> is implemented only for <span class="alert-parameter">targetKind</span> = <code class="alert-value">rsvpReading</code>. Ordinary reading (<span class="alert-parameter">targetKind</span> = <code class="alert-value">reading</code>) has no threshold, so there <span class="alert-parameter">fontTransparency</span> can only be a fixed value.",
+    "name": "thresholdParameter=fontTransparency requires targetKind=rsvpReading",
+    "parameters": [
       "thresholdParameter",
+      "fontTransparency",
       "targetKind",
     ],
   },
@@ -1482,6 +1498,23 @@ exports[`Part B: per-check trigger scenarios readingQuestionsClickOnly — fires
     "name": "No targetTask provided",
     "parameters": [
       "targetTask",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios readingTextColorIsFontColor — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C. If the text should have that color, put it in <span class="alert-parameter">fontColorRGBA</span>.",
+    "kind": "warning",
+    "message": "Ordinary reading (<span class="alert-parameter">targetKind</span> = <code class="alert-value">reading</code>) used to draw its text in <span class="alert-parameter">markingColorRGBA</span>. Now every kind of reading draws its text in <span class="alert-parameter">fontColorRGBA</span>, and <span class="alert-parameter">markingColorRGBA</span> colors only the marks. Here <span class="alert-parameter">markingColorRGBA</span> is set but <span class="alert-parameter">fontColorRGBA</span> is not, so the text will be drawn in the default font color, <code class="alert-value">0, 0, 0, 1</code>.",
+    "name": "Reading text is now colored by fontColorRGBA, not markingColorRGBA",
+    "parameters": [
+      "fontColorRGBA",
+      "markingColorRGBA",
+      "targetKind",
     ],
   },
 ]

@@ -14,6 +14,7 @@ import type { GlossaryData } from "../preprocess/compilerDataTypes";
 import {
   alphaOfColorRGBA,
   constrainFontTransparencyLevel,
+  getConditionDrawnFont,
   getDrawnFont,
   getFontOpacity,
   isFontTransparencyThreshold,
@@ -348,6 +349,96 @@ describe("getDrawnFont", () => {
     expect(getDrawnFont("1, 0, 0, 1", "", 0.5)).toEqual({
       colorRGBA: "1, 0, 0, 1",
       opacity: 0.5,
+    });
+  });
+});
+
+// Text whose transparency is the fixed value in the table: ordinary
+// reading (the Paragraph of readingAddons.js).
+describe("getConditionDrawnFont", () => {
+  const SCREEN = "0.25, 0.25, 0.25, 1";
+
+  test("draws the font color at the condition's fixed fontTransparency", () => {
+    useGlossary(["fontTransparency"]);
+    const reader = readerOf({
+      fontTransparency: 0.32,
+      screenColorRGBA: SCREEN,
+    });
+    expect(getConditionDrawnFont(reader, BC, "1, 0, 0, 1")).toEqual({
+      ...getDrawnFont("1, 0, 0, 1", SCREEN, 0.32),
+      fontTransparency: 0.32,
+      fontOpacity: 0.32,
+    });
+  });
+
+  test("is the same drawing that rsvpReading gets from getDrawnFont", () => {
+    useGlossary(["fontTransparency"]);
+    const drawn = getConditionDrawnFont(
+      readerOf({ fontTransparency: 0.1, screenColorRGBA: SCREEN }),
+      BC,
+      "0, 0, 1, 1",
+    );
+    expect(drawn.opacity).toBe(1);
+    expect(rgbOfColorRGBA(drawn.colorRGBA)).toEqual(
+      mixInLinearLight([0, 0, 1], [0.25, 0.25, 0.25], 0.1),
+    );
+  });
+
+  test("the effective transparency is fontTransparency times A", () => {
+    useGlossary(["fontTransparency"]);
+    const drawn = getConditionDrawnFont(
+      readerOf({ fontTransparency: 0.1, screenColorRGBA: SCREEN }),
+      BC,
+      "0, 0, 1, 0.5",
+    );
+    expect(drawn.fontTransparency).toBe(0.1);
+    expect(drawn.fontOpacity).toBeCloseTo(0.05, 12);
+    expect(rgbOfColorRGBA(drawn.colorRGBA)).toEqual(
+      mixInLinearLight([0, 0, 1], [0.25, 0.25, 0.25], drawn.fontOpacity),
+    );
+  });
+
+  test("at fontTransparency 1 the font color is shown as specified", () => {
+    useGlossary(["fontTransparency"]);
+    expect(
+      getConditionDrawnFont(
+        readerOf({ fontTransparency: 1, screenColorRGBA: SCREEN }),
+        BC,
+        "1, 1, 1, 1",
+      ),
+    ).toEqual({
+      colorRGBA: "1, 1, 1, 1",
+      opacity: 1,
+      fontTransparency: 1,
+      fontOpacity: 1,
+    });
+  });
+
+  test("at fontTransparency 0 nothing is drawn", () => {
+    useGlossary(["fontTransparency"]);
+    expect(
+      getConditionDrawnFont(
+        readerOf({ fontTransparency: 0, screenColorRGBA: SCREEN }),
+        BC,
+        "1, 1, 1, 1",
+      ).opacity,
+    ).toBe(0);
+  });
+
+  test("an experiment compiled before fontTransparency existed is unchanged", () => {
+    useGlossary([]);
+    // fontTransparency is not read at all: reading it would throw.
+    expect(
+      getConditionDrawnFont(
+        readerOf({ screenColorRGBA: SCREEN }),
+        BC,
+        "1, 0, 0, 1",
+      ),
+    ).toEqual({
+      colorRGBA: "1, 0, 0, 1",
+      opacity: 1,
+      fontTransparency: 1,
+      fontOpacity: 1,
     });
   });
 });

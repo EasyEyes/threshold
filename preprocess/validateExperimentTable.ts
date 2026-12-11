@@ -2915,11 +2915,17 @@ const checkFontTransparencyRange = (t: ExperimentTable): Alert[] => {
   ];
 };
 
+// The targetKinds that draw their text with fontTransparency: every kind
+// of reading (see components/fontTransparency.ts).
+const FONT_TRANSPARENCY_KINDS = ["reading", "rsvpReading"];
+
 // A condition "uses" fontTransparency when QUEST controls it
 // (thresholdParameter=fontTransparency) or when it is fixed below 1.
-// Only rsvpReading draws its text with fontTransparency so far. On any other
+// Every kind of reading draws its text with fontTransparency. On any other
 // targetKind the value would be silently ignored and the text shown at full
 // strength — the wrong stimulus — so refuse to compile.
+// QUEST can control it only in rsvpReading: ordinary reading has no
+// threshold, so there a fontTransparency threshold would be ignored too.
 const checkFontTransparencyUsable = (t: ExperimentTable): Alert[] => {
   const hasThreshold = t.params.includes("thresholdParameter");
   const hasFixed = t.params.includes("fontTransparency");
@@ -2927,31 +2933,113 @@ const checkFontTransparencyUsable = (t: ExperimentTable): Alert[] => {
   const tp = t.effectiveValues("thresholdParameter"),
     tk = t.effectiveValues("targetKind"),
     fixed = t.effectiveValues("fontTransparency");
-  const wrongKind: number[] = [];
+  const wrongThresholdKind: number[] = [];
+  const wrongFixedKind: number[] = [];
   for (let i = 0; i < t.conditionCount; i++) {
     const isThreshold = tp[i] === "fontTransparency";
     const isFixed = isNumeric(fixed[i]) && Number(fixed[i]) !== 1;
-    if ((isThreshold || isFixed) && tk[i] !== "rsvpReading") wrongKind.push(i);
+    if (isThreshold && tk[i] !== "rsvpReading") wrongThresholdKind.push(i);
+    else if (isFixed && !FONT_TRANSPARENCY_KINDS.includes(tk[i]))
+      wrongFixedKind.push(i);
   }
-  if (!wrongKind.length) return [];
+  const alerts: Alert[] = [];
+  if (wrongThresholdKind.length)
+    alerts.push(
+      makeAlert({
+        name: "thresholdParameter=fontTransparency requires targetKind=rsvpReading",
+        message: `${alertParameter("thresholdParameter")} = ${alertValue(
+          "fontTransparency",
+        )} is implemented only for ${alertParameter(
+          "targetKind",
+        )} = ${alertValue("rsvpReading")}. Ordinary reading (${alertParameter(
+          "targetKind",
+        )} = ${alertValue(
+          "reading",
+        )}) has no threshold, so there ${alertParameter(
+          "fontTransparency",
+        )} can only be a fixed value.`,
+        hint: `${columnsHint(wrongThresholdKind)}. Set ${alertParameter(
+          "targetKind",
+        )} to ${alertValue("rsvpReading")}, or choose another ${alertParameter(
+          "thresholdParameter",
+        )} and give ${alertParameter("fontTransparency")} a fixed value.`,
+        parameters: ["thresholdParameter", "fontTransparency", "targetKind"],
+      }),
+    );
+  if (wrongFixedKind.length)
+    alerts.push(
+      makeAlert({
+        name: "fontTransparency requires targetKind=reading or rsvpReading",
+        message: `${alertParameter(
+          "fontTransparency",
+        )} is implemented only for reading: ${alertParameter(
+          "targetKind",
+        )} = ${alertValue("reading")} or ${alertValue(
+          "rsvpReading",
+        )}. With any other ${alertParameter(
+          "targetKind",
+        )} the text would be shown at full strength.`,
+        hint: `${columnsHint(wrongFixedKind)}. Set ${alertParameter(
+          "targetKind",
+        )} to ${alertValue("reading")} or ${alertValue(
+          "rsvpReading",
+        )}, or leave ${alertParameter("fontTransparency")} at ${alertValue(
+          1,
+        )}.`,
+        parameters: ["fontTransparency", "targetKind"],
+      }),
+    );
+  return alerts;
+};
+
+// Ordinary reading used to draw its page of text in markingColorRGBA. Now
+// every kind of reading draws its text in fontColorRGBA. An experiment
+// written for the old behavior gave the text its color in markingColorRGBA
+// and left fontColorRGBA alone. Compiled now, its text would come out in
+// the default font color (black), which is invisible on a dark screen. Warn.
+const checkReadingTextColorIsFontColor = (t: ExperimentTable): Alert[] => {
+  if (!t.params.includes("markingColorRGBA")) return [];
+  const tk = t.effectiveValues("targetKind"),
+    marking = t.conditionValues("markingColorRGBA"),
+    fontGiven = t.conditionValues("fontColorRGBA"),
+    font = t.effectiveValues("fontColorRGBA");
+  const sameColor = (a: string, b: string): boolean =>
+    a.replace(/\s/g, "") === b.replace(/\s/g, "");
+  const off: number[] = [];
+  for (let i = 0; i < t.conditionCount; i++)
+    if (
+      tk[i] === "reading" &&
+      marking[i] !== "" &&
+      fontGiven[i] === "" &&
+      !sameColor(marking[i], font[i])
+    )
+      off.push(i);
+  if (!off.length) return [];
   return [
     makeAlert({
-      name: "fontTransparency requires targetKind=rsvpReading",
-      message: `${alertParameter(
-        "fontTransparency",
-      )} is implemented only for ${alertParameter("targetKind")} = ${alertValue(
-        "rsvpReading",
-      )} so far. With any other ${alertParameter(
+      kind: "warning",
+      name: "Reading text is now colored by fontColorRGBA, not markingColorRGBA",
+      message: `Ordinary reading (${alertParameter(
         "targetKind",
-      )} the text would be shown at full strength.`,
-      hint: `${columnsHint(wrongKind)}. Set ${alertParameter(
-        "targetKind",
-      )} to ${alertValue("rsvpReading")}, or leave ${alertParameter(
-        "fontTransparency",
-      )} at ${alertValue(1)} and choose another ${alertParameter(
-        "thresholdParameter",
+      )} = ${alertValue("reading")}) used to draw its text in ${alertParameter(
+        "markingColorRGBA",
+      )}. Now every kind of reading draws its text in ${alertParameter(
+        "fontColorRGBA",
+      )}, and ${alertParameter(
+        "markingColorRGBA",
+      )} colors only the marks. Here ${alertParameter(
+        "markingColorRGBA",
+      )} is set but ${alertParameter(
+        "fontColorRGBA",
+      )} is not, so the text will be drawn in the default font color, ${alertValue(
+        t.glossary("fontColorRGBA")?.default ?? "0, 0, 0, 1",
       )}.`,
-      parameters: ["fontTransparency", "thresholdParameter", "targetKind"],
+      hint: `${columnsHint(
+        off,
+      )}. If the text should have that color, put it in ${alertParameter(
+        "fontColorRGBA",
+      )}.`,
+      parameters: ["fontColorRGBA", "markingColorRGBA", "targetKind"],
     }),
   ];
 };
@@ -3564,6 +3652,7 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkVernierUsingCorrectThreshold,
   checkFontTransparencyRange,
   checkFontTransparencyUsable,
+  checkReadingTextColorIsFontColor,
   checkQuestionsProvidedForQuestionAndAnswer,
   checkQuestionAnswerTaskHasQuestions,
   checkQuestionAndAnswerNicknamePresent,

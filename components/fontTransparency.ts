@@ -33,8 +33,15 @@
  * fontTransparency affects only text. targetContrast is a separate
  * parameter that has no effect on text.
  *
+ * WHICH TEXT. Every kind of reading draws its text this way: rsvpReading
+ * (rsvpReading.js) and ordinary reading (the Paragraph of readingAddons.js,
+ * through getConditionDrawnFont). The compiler refuses fontTransparency on
+ * any other targetKind (checkFontTransparencyUsable in
+ * preprocess/validateExperimentTable.ts).
+ *
  * thresholdParameter=fontTransparency hands the value to QUEST, which works
- * in log10 units: level = log10(fontTransparency).
+ * in log10 units: level = log10(fontTransparency). Only rsvpReading has a
+ * QUEST threshold; ordinary reading uses the condition's fixed value.
  */
 import { getGlossary } from "../parameters/glossaryRegistry";
 
@@ -178,4 +185,42 @@ export const getDrawnFont = (
   if (!fontRGB || !screenRGB) return { colorRGBA: asSpecified, opacity };
   const [r, g, b] = mixInLinearLight(fontRGB, screenRGB, opacity);
   return { colorRGBA: `${r}, ${g}, ${b}, 1`, opacity: 1 };
+};
+
+/** How a condition's text is drawn, and the transparency behind it. */
+export type ConditionDrawnFont = {
+  /** The "R, G, B, A" color to give the stim. */
+  colorRGBA: string;
+  /** The opacity to give the stim. */
+  opacity: number;
+  /** The condition's fixed fontTransparency. */
+  fontTransparency: number;
+  /** Effective transparency: fontTransparency times fontColorRGBA's A. */
+  fontOpacity: number;
+};
+
+/**
+ * How to draw a condition's text when its fontTransparency is the fixed
+ * value in the table (QUEST is not controlling it): fontColorRGBA at that
+ * transparency, on the condition's screenColorRGBA.
+ *
+ * `fontColorRGBA` is the color itself, four numbers: a color name has
+ * already been replaced by its color (fontColorOf in colorVariables.ts).
+ */
+export const getConditionDrawnFont = (
+  reader: Reader,
+  blockCondition: string,
+  fontColorRGBA: unknown,
+): ConditionDrawnFont => {
+  const fontTransparency = readFontTransparency(reader, blockCondition);
+  const fontOpacity = getFontOpacity(fontColorRGBA, fontTransparency);
+  return {
+    ...getDrawnFont(
+      fontColorRGBA,
+      reader.read("screenColorRGBA", blockCondition),
+      fontOpacity,
+    ),
+    fontTransparency,
+    fontOpacity,
+  };
 };

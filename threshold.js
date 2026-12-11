@@ -546,6 +546,7 @@ import {
 } from "./components/soundBackground.js";
 import {
   constrainFontTransparencyLevel,
+  getConditionDrawnFont,
   getFontOpacity,
   isFontTransparencyThreshold,
   readFontTransparency,
@@ -6475,8 +6476,29 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           );
           renderObj.tinyHint.setAutoDraw(true);
 
+          // The page is drawn in fontColorRGBA at the condition's fixed
+          // fontTransparency, as rsvpReading draws its words (see
+          // fontTransparency.ts and Paragraph in readingAddons.js). Report
+          // the same two values that rsvpReading reports.
+          const { fontTransparency, fontOpacity } = getConditionDrawnFont(
+            paramReader,
+            BC,
+            font.colorRGBA,
+          );
+          psychoJS.experiment.addData(
+            "actualFontTransparency",
+            fontTransparency,
+          );
+          psychoJS.experiment.addData(
+            "actualFontEffectiveTransparency",
+            fontOpacity,
+          );
+
           updateTargetSpecs(
-            { filename: thisExperimentInfo.experimentFilename },
+            {
+              filename: thisExperimentInfo.experimentFilename,
+              fontTransparency: Number(fontTransparency.toPrecision(4)),
+            },
             "reading",
             reader,
             BC,

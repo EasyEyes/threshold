@@ -56,6 +56,29 @@ describe("stim teardown source contracts", () => {
     });
   });
 
+  // Every kind of reading draws its text in fontColorRGBA at
+  // fontTransparency (components/fontTransparency.ts). Ordinary reading
+  // used to draw its page in markingColorRGBA.
+  describe("Paragraph._spawnStims draws the page in the font color", () => {
+    const body = methodBody(
+      read("../components/readingAddons.js"),
+      "_spawnStims",
+    );
+
+    it("takes the color from fontColorRGBA, by name too", () => {
+      expect(body!).toMatch(/fontColorOf\(this\.reader, bc\)\.colorRGBA/);
+    });
+
+    it("draws it at the condition's fontTransparency", () => {
+      expect(body!).toMatch(/getConditionDrawnFont\(/);
+      expect(body!).toMatch(/opacity: drawnFont\.opacity/);
+    });
+
+    it("no longer uses markingColorRGBA", () => {
+      expect(body!).not.toMatch(/markingColorRGBA/);
+    });
+  });
+
   describe("replacement factories own release (one chokepoint per kind)", () => {
     const dotAndGrid = read("../components/dotAndGrid.ts");
     const stimulusGeneration = read("../components/stimulusGeneration.ts");

@@ -60,6 +60,8 @@ import { paramReader } from "../parameters/paramReader.ts";
 import { Screens } from "./multiple-displays/globals.ts";
 import { XYPxOfDeg } from "./multiple-displays/utils.ts";
 import { getInstructionColor } from "./color";
+import { fontColorOf } from "./colorVariables.ts";
+import { getConditionDrawnFont } from "./fontTransparency.ts";
 import { isFontLTR, readFontDirection } from "./fontDirection.js";
 
 export const loadReadingCorpus = async (paramReader) => {
@@ -970,9 +972,17 @@ export class Paragraph {
   }
   _spawnStims() {
     const bc = this.BC ?? status.block_condition ?? "1_1";
-    const markingColorRGBA = paramReader.read("markingColorRGBA", bc);
-    const colorStr = colorRGBASnippetToRGBA(markingColorRGBA);
-    const color = new util.Color(colorStr);
+    // The page is drawn like every kind of reading: in fontColorRGBA at
+    // fontTransparency, a linear-light mix with the screen color, drawn
+    // opaque (see fontTransparency.ts). fontColorRGBA can be the name of a
+    // color (colorVariables.ts). A name with no color yet leaves the text
+    // black: the trial is not shown (see importConditions in threshold.js).
+    const drawnFont = getConditionDrawnFont(
+      this.reader,
+      bc,
+      fontColorOf(this.reader, bc).colorRGBA ?? "0, 0, 0, 1",
+    );
+    const color = new util.Color(colorRGBASnippetToRGBA(drawnFont.colorRGBA));
     this.alignHoriz = isFontLTR(readFontDirection(this.reader, bc))
       ? "left"
       : "right";
@@ -1021,6 +1031,7 @@ export class Paragraph {
         alignHoriz: this.alignHoriz,
         wrapWidth: Infinity,
         color: color,
+        opacity: drawnFont.opacity,
         letterSpacing: font.letterSpacing * this.height,
         padding: font.padding,
         characterSet: metricsCharacterSet,
