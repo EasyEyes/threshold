@@ -20,7 +20,8 @@
  *   --sim-opt=KEY=VALUE  Inject window.__SIM_OPTIONS__[KEY]=VALUE before boot
  *                      (repeatable). JSON-parseable values stay structured;
  *                      e.g. --sim-opt=soundOutputPolicy={"headphones":"none"}.
- *   --port=N           Base port; parallel tables use N, N+1, N+2… (default 5500).
+ *   --port=N           Base port; parallel tables use N, N+1, N+2… Default:
+ *                      a free port per run (never kills a server on 5500).
  *   --stuck-timeout-ms=N  Per-table stuck-detection timeout (default 20000).
  *   --jobs=N           Max parallel tables (default: all, capped at 4).
  *   --no-build         Skip auto-build (assume examples/generated/<table>/ exists
@@ -79,9 +80,11 @@ async function main() {
         process.exit(1);
       }
       process.stdout.write(`[build] ${table} ... `);
+      // tsx (not ts-node): examples/ has no tsconfig, so ts-node falls back to
+      // target ES5 and fails on regex flags in preprocess/utils.ts.
       const result = spawnSync(
         "npx",
-        ["ts-node", "buildExamples.ts", csvName, "--simulate"],
+        ["tsx", "buildExamples.ts", csvName, "--simulate"],
         { cwd: examplesRoot, stdio: ["ignore", "pipe", "pipe"] },
       );
       if (result.status !== 0) {
@@ -100,10 +103,14 @@ async function main() {
   // from the base --port flag.
   const runs: {
     table: string;
-    port: number;
+    port?: number;
     result?: SimulateResult;
     error?: string;
-  }[] = tables.map((table, i) => ({ table, port: args.port + i }));
+  }[] = tables.map((table, i) => ({
+    table,
+    // Base port given → contiguous block; otherwise simulate picks a free one.
+    port: args.port === undefined ? undefined : args.port + i,
+  }));
 
   const jobs = Math.min(args.jobs, tables.length);
   const queue = [...runs];
@@ -179,7 +186,7 @@ function printReport(
     if (icon !== "OK" || warningsDisqualify) allOk = false;
     console.log(`---- ${r.table} ----`);
     console.log(`status=${icon}${warningsDisqualify ? " (warnings)" : ""}`);
-    console.log(`port=${r.port}`);
+    console.log(`port=${res?.port ?? r.port ?? "auto"}`);
     if (!res) {
       console.log(`error=${r.error}`);
       continue;

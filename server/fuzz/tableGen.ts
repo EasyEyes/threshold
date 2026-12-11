@@ -23,6 +23,11 @@ export interface GenOptions {
   invalidFrac: number;
   /** Coverage counts (param → times fuzzed) for under-coverage biasing. */
   counts: Map<string, number>;
+  /** Pair co-occurrence counts (pairKey → times co-fuzzed). Biases addGlobal
+   *  toward never-co-seen pairs — where interaction bugs hide. */
+  pairCounts?: Map<string, number>;
+  /** Per-corpus-table pick multipliers (istanbul coverage yield bias). */
+  corpusWeights?: Map<string, number>;
   /** Bias mutations toward validity (runtime tier: rare-global insertion and
    *  row deletion break cross-param pairings more often than value swaps). */
   validityBias?: boolean;
@@ -45,11 +50,33 @@ export function toCsv(rows: string[][]): string {
   return Papa.unparse(rows);
 }
 
-const draw = <T>(rng: () => number, xs: T[]): T => xs[Math.floor(rng() * xs.length)];
+const draw = <T>(rng: () => number, xs: T[]): T =>
+  xs[Math.floor(rng() * xs.length)];
 
-/** Coverage-biased pick: favors rarely-fuzzed params (1/sqrt(1+count)). */
-function pickWeighted(rng: () => number, candidates: ParamSpec[], counts: Map<string, number>): ParamSpec {
-  const weights = candidates.map((c) => 1 / Math.sqrt(1 + (counts.get(c.name) ?? 0)));
+/** Canonical co-occurrence key: sorted lowercase names joined by "|". */
+export function pairKey(a: string, b: string): string {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()].sort();
+  return `${x}|${y}`;
+}
+
+/** Coverage-biased pick: favors rarely-fuzzed params (1/sqrt(1+count)),
+ * boosted ×(1 + unseen-pair count) when pairCounts is supplied. */
+function pickWeighted(
+  rng: () => number,
+  candidates: ParamSpec[],
+  counts: Map<string, number>,
+  pairCounts?: Map<string, number>,
+  presentNames?: Set<string>,
+): ParamSpec {
+  const weights = candidates.map((c) => {
+    const coverage = 1 / Math.sqrt(1 + (counts.get(c.name) ?? 0));
+    if (!pairCounts || !presentNames) return coverage;
+    let novelty = 0;
+    for (const q of presentNames)
+      if (q !== c.name && (pairCounts.get(pairKey(c.name, q)) ?? 0) === 0)
+        novelty++;
+    return coverage * (1 + novelty);
+  });
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rng() * total;
   for (let i = 0; i < candidates.length; i++) {
@@ -62,7 +89,8 @@ function pickWeighted(rng: () => number, candidates: ParamSpec[], counts: Map<st
 /** Non-empty value cell indices (col 1 and beyond) in a row. */
 function valueCells(row: string[]): number[] {
   const cells: number[] = [];
-  for (let i = 1; i < row.length; i++) if (row[i] !== undefined && row[i] !== "") cells.push(i);
+  for (let i = 1; i < row.length; i++)
+    if (row[i] !== undefined && row[i] !== "") cells.push(i);
   return cells;
 }
 
@@ -73,7 +101,11 @@ const isProtected = (row: string[]) => {
   return name === "block" || name.startsWith("_");
 };
 
-function insertGlobal(rows: string[][], name: string, value: string): string[][] {
+export function insertGlobal(
+  rows: string[][],
+  name: string,
+  value: string,
+): string[][] {
   // Underscore globals live above the block row and must stay alphabetical.
   const out = rows.map((r) => [...r]);
   let insertAt = 0;
@@ -89,6 +121,40 @@ function insertGlobal(rows: string[][], name: string, value: string): string[][]
   return out;
 }
 
+export function insertCondition(
+  rows: string[][],
+  name: string,
+  drawValue: () => string,
+): string[][] | null {
+  const blockIndex = rows.findIndex((r) => (r[0] ?? "").trim() === "block");
+  if (blockIndex < 0) return null;
+  const width = rows[blockIndex].length;
+  if (width < 3) return null;
+  const row = Array.from({ length: width }, () => "");
+  row[0] = name;
+  // Column 1 is the table's label gutter. Draw only where the block row
+  // declares a condition; blank block cells are intentionally unused columns.
+  for (let col = 2; col < width; col++)
+    if ((rows[blockIndex][col] ?? "").trim() !== "") row[col] = drawValue();
+  const out = rows.map((r) => [...r]);
+  let insertAt = out.length;
+  for (let i = blockIndex + 1; i < out.length; i++) {
+    const cell = (out[i][0] ?? "").trim();
+    if (cell > name) {
+      insertAt = i;
+      break;
+    }
+  }
+  out.splice(insertAt, 0, row);
+  return out;
+}
+
+/** Glossary parameters present in a table (for the coverage ledger). */
+export function paramsInTable(rows: string[][], spec: GlossarySpec): string[] {
+  const have = new Set(rows.map((row) => (row[0] ?? "").trim()));
+  return spec.params.map((p) => p.name).filter((n) => have.has(n));
+}
+
 export function generateTable(opts: GenOptions): GenResult {
   const { genSeed, spec, invalidFrac, counts } = opts;
   if (opts.corpus.length === 0)
@@ -97,7 +163,9 @@ export function generateTable(opts: GenOptions): GenResult {
     );
   // The seed is the table's identity: sort the corpus so filesystem listing
   // order can never leak into generation (repro commands stay portable).
-  const corpus = [...opts.corpus].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const corpus = [...opts.corpus].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
   const rng = mulberry32(genSeed >>> 0);
   const lookup = new Map(spec.params.map((p) => [p.name, p]));
   // Values observed in the corpus are asset-valid (real fonts, folders,
@@ -109,8 +177,13 @@ export function generateTable(opts: GenOptions): GenResult {
     const pool = valuePool(p as ParamSpec);
     return pool.length > 0 ? draw(rng, pool) : "";
   };
-  // Prefer small corpus tables (fast sims): weight by 1/line count.
-  const weights = corpus.map((c) => 1 / Math.max(1, parseCsv(c.csv).length));
+  // Prefer small corpus tables (fast sims): weight by 1/line count, scaled
+  // by any coverage-yield multiplier (istanbul tier exploration bias).
+  const weights = corpus.map(
+    (c) =>
+      (1 / Math.max(1, parseCsv(c.csv).length)) *
+      (opts.corpusWeights?.get(c.name) ?? 1),
+  );
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rng() * total;
   let pickIdx = corpus.length - 1;
@@ -135,7 +208,8 @@ export function generateTable(opts: GenOptions): GenResult {
 
   const mutateValue = (bogus: boolean): string | null => {
     const candidates = rows.filter(
-      (row) => (row[0] ?? "").trim() !== "block" && lookup.has((row[0] ?? "").trim()),
+      (row) =>
+        (row[0] ?? "").trim() !== "block" && lookup.has((row[0] ?? "").trim()),
     );
     if (candidates.length === 0) return null;
     const row = draw(rng, candidates);
@@ -144,7 +218,9 @@ export function generateTable(opts: GenOptions): GenResult {
       ? bogusValues(specP)
       : [
           ...(observed.get(specP.name) ?? []),
-          ...valuePool(specP).filter((v) => !(observed.get(specP.name) ?? []).includes(v)),
+          ...valuePool(specP).filter(
+            (v) => !(observed.get(specP.name) ?? []).includes(v),
+          ),
         ];
     if (pool.length === 0) return null;
     const cells = valueCells(row);
@@ -155,20 +231,27 @@ export function generateTable(opts: GenOptions): GenResult {
     return specP.name;
   };
 
-  const addGlobal = (): ParamSpec | null => {
+  const addParameter = (): ParamSpec | null => {
     const have = present();
     const candidates = spec.params.filter(
-      (p) => p.scope === "global" && !have.has(p.name) && valuePool(p).length > 0,
+      (p) => !have.has(p.name) && valuePool(p).length > 0,
     );
     if (candidates.length === 0) return null;
-    const p = pickWeighted(rng, candidates, counts);
-    const pool = [...(observed.get(p.name) ?? []), ...valuePool(p)];
-    rows = insertGlobal(rows, p.name, pool.length > 0 ? draw(rng, pool) : "");
+    const p = pickWeighted(rng, candidates, counts, opts.pairCounts, have);
+    if (p.scope === "global") {
+      rows = insertGlobal(rows, p.name, drawValue(p));
+    } else {
+      const inserted = insertCondition(rows, p.name, () => drawValue(p));
+      if (!inserted) return null;
+      rows = inserted;
+    }
     return p;
   };
 
   const deleteRow = (): boolean => {
-    const candidates = rows.map((row, i) => ({ row, i })).filter(({ row }) => !isProtected(row));
+    const candidates = rows
+      .map((row, i) => ({ row, i }))
+      .filter(({ row }) => !isProtected(row));
     if (candidates.length === 0) return false;
     const victim = draw(rng, candidates);
     rows = rows.filter((_, i) => i !== victim.i);
@@ -191,13 +274,18 @@ export function generateTable(opts: GenOptions): GenResult {
     for (let i = 0; i < ops; i++) {
       const op = rng();
       const w = opts.validityBias
-        ? { mutate: 0.8, add: 0.9 }
+        ? { mutate: 0.65, add: 0.95 }
         : { mutate: 0.45, add: 0.8 };
       if (op < w.mutate) mutateValue(false);
-      else if (op < w.add) addGlobal();
+      else if (op < w.add) addParameter();
       else deleteRow();
     }
   }
+
+  // Runtime exploration must reach condition parameters too, not just the
+  // small set of underscore globals. Most tables get one never/rarely-seen
+  // parameter inserted after the ordinary mutation/reroll.
+  if (opts.validityBias && rng() < 0.65) addParameter();
 
   let invalid: GenResult["invalid"];
   if (rng() < invalidFrac) {
@@ -214,7 +302,10 @@ export function generateTable(opts: GenOptions): GenResult {
     }
   }
 
-  const have = present();
-  const params = spec.params.map((p) => p.name).filter((n) => have.has(n));
-  return { csv: toCsv(rows), params, origin, invalid };
+  return {
+    csv: toCsv(rows),
+    params: paramsInTable(rows, spec),
+    origin,
+    invalid,
+  };
 }

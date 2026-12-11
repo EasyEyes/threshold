@@ -33,6 +33,7 @@ const RUN_E2E = process.env.RUN_E2E === "1";
         "1",
         "--seed=4242",
         "--no-minimize",
+        "--run-timeout-ms=120000",
         `--port=${simE2EPort("fuzzSmoke")}`,
       ],
       { cwd: REPO, encoding: "utf8", timeout: 420_000 },

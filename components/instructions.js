@@ -166,7 +166,40 @@ const rsvpReadingAutomaticSpeechBegin = (
   );
 };
 
+/** Vernier uses its alignment wording; other letter-family tasks use the
+ * generic single-target wording. */
+const _thresholdParameterFallbackKey = () =>
+  targetKind.current === "vernier" ? "targetOffsetDeg" : "targetSizeDeg";
+
+/**
+ * Instruction pages precede trial generation. Generic target-kind wording is
+ * only a conduit to the generation guard, which warns and skipTrial()s an
+ * unsupported parameter; it is never used to present that stimulus.
+ */
+const instructionByThresholdParameter =
+  (map, fallbackKey, label) =>
+  (thresholdParameter, ...args) => {
+    const byParameter = map();
+    const text = byParameter[thresholdParameter]?.(...args);
+    if (typeof text === "string" && text.length > 0) return text;
+    const key = typeof fallbackKey === "function" ? fallbackKey() : fallbackKey;
+    const fallback = byParameter[key]?.(...args);
+    if (typeof fallback === "string" && fallback.length > 0) return fallback;
+    throw new Error(
+      `No ${label} instruction text for thresholdParameter ${String(
+        thresholdParameter,
+      )} or generic ${key} (targetKind ${String(targetKind.current)}).`,
+    );
+  };
+
+const applyThresholdParameterText = instructionByThresholdParameter(
+  () => instructionsText._initialByThresholdParameterText,
+  "targetSizeDeg",
+  "block",
+);
+
 export const instructionsText = {
+  initialByThresholdParameter: applyThresholdParameterText,
   initial: (L) => {
     return readi18nPhrases("T_thresholdSoundCheck", L) + `\n\n`;
   },
@@ -220,7 +253,9 @@ export const instructionsText = {
     }
     return text;
   },
-  initialByThresholdParameter: {
+  /** Block-start wording by thresholdParameter — private: reach it
+   *  through initialByThresholdParameter, which rejects unsupported tasks. */
+  _initialByThresholdParameterText: {
     spacingDeg: (L, responseType = 2, trialsThisBlock = 0) => {
       const extraSpace =
         readi18nPhrases("EE_LanguageUsesSpacesBool", L) === "TRUE" ? " " : "";
@@ -346,7 +381,12 @@ export const instructionsText = {
     }
     return returnOrClickProceed(L, responseType, t);
   },
-  edu: {
+  edu: instructionByThresholdParameter(
+    () => instructionsText._eduText,
+    _thresholdParameterFallbackKey,
+    "demonstration",
+  ),
+  _eduText: {
     spacingDeg: (L) => {
       return readi18nPhrases("T_middleLetterDemoWithStimulus", L);
     },
@@ -375,7 +415,12 @@ export const instructionsText = {
         return spaceOrCrosshair(L, responseType, "");
       },
     },
-    respond: {
+    respond: instructionByThresholdParameter(
+      () => instructionsText.trial._respondText,
+      _thresholdParameterFallbackKey,
+      "response",
+    ),
+    _respondText: {
       rsvpReading: (L, responseType) => {
         if (responseType === 0) {
           return readi18nPhrases("T_identifyPressItRsvpReading", L);

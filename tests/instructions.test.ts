@@ -230,58 +230,64 @@ describe("instructionsText blocks", () => {
   it("spacingDeg begin text branches on repeatedLetters", () => {
     targetKind.current = "repeatedLetters";
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 0),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 0),
     ).toContain("t:T_typeRepeatedLetters");
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 1),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 1),
     ).toContain("t:T_clickingLetterRepeatedLetters");
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 2),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 2),
     ).toContain("t:T_typeOrClickRepeatedLetters");
 
     targetKind.current = "letter";
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 0),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 0),
     ).toContain("t:T_type\n\n");
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 1),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 1),
     ).toContain("t:T_clickingLetter");
     expect(
-      instructionsText.initialByThresholdParameter.spacingDeg("en", 9),
+      instructionsText.initialByThresholdParameter("spacingDeg", "en", 9),
     ).toContain("t:T_typeOrClickLetter");
   });
 
   it("targetSizeDeg begin text covers click/type variants", () => {
     targetKind.current = "repeatedLetters";
     expect(
-      instructionsText.initialByThresholdParameter.targetSizeDeg("en", 0),
+      instructionsText.initialByThresholdParameter("targetSizeDeg", "en", 0),
     ).toContain("t:T_typeRepeatedLetters");
     targetKind.current = "letter";
     expect(
-      instructionsText.initialByThresholdParameter.targetSizeDeg("en", 1),
+      instructionsText.initialByThresholdParameter("targetSizeDeg", "en", 1),
     ).toContain("t:T_clickingLetter");
     expect(
-      instructionsText.initialByThresholdParameter.targetSizeDeg("en", 3),
+      instructionsText.initialByThresholdParameter("targetSizeDeg", "en", 3),
     ).toContain("t:T_type\n\n");
     expect(
-      instructionsText.initialByThresholdParameter.targetSizeDeg("en", 4),
+      instructionsText.initialByThresholdParameter("targetSizeDeg", "en", 4),
     ).toContain("t:T_type\n\n");
     expect(
-      instructionsText.initialByThresholdParameter.targetSizeDeg("en", 5),
+      instructionsText.initialByThresholdParameter("targetSizeDeg", "en", 5),
     ).toContain("t:T_clickingLetter");
   });
 
   it("timing intro lists the rsvpReading response modality", () => {
     targetKind.current = "rsvpReading";
     const base = "t:T_thresholdRsvpReadingBeginBlock";
-    expect(instructionsText.initialByThresholdParameter.timing("en", 0)).toBe(
+    expect(
+      instructionsText.initialByThresholdParameter("timing", "en", 0),
+    ).toBe(
       base + "t:T_typeRsvpReading t:T_escapeToQuit t:T_continueHitReturn\n\n",
     );
-    expect(instructionsText.initialByThresholdParameter.timing("en", 1)).toBe(
+    expect(
+      instructionsText.initialByThresholdParameter("timing", "en", 1),
+    ).toBe(
       base +
         "t:T_clickingWordRsvpReading t:T_escapeToQuit t:T_continueClickProceed\n\n",
     );
-    expect(instructionsText.initialByThresholdParameter.timing("en", 2)).toBe(
+    expect(
+      instructionsText.initialByThresholdParameter("timing", "en", 2),
+    ).toBe(
       base +
         "t:T_clickingWordRsvpReading t:T_escapeToQuit t:T_continueHitReturnOrClickProceed\n\n",
     );
@@ -289,7 +295,9 @@ describe("instructionsText blocks", () => {
     readPhraseMock.mockImplementation((key: string) =>
       key === "EE_LanguageUsesSpacesBool" ? "TRUE" : `t:${key}`,
     );
-    expect(instructionsText.initialByThresholdParameter.timing("en", 0)).toBe(
+    expect(
+      instructionsText.initialByThresholdParameter("timing", "en", 0),
+    ).toBe(
       base + " t:T_typeRsvpReading t:T_escapeToQuit t:T_continueHitReturn\n\n",
     );
   });
@@ -311,11 +319,13 @@ describe("instructionsText blocks", () => {
   });
 
   it("edu & trial-break snippets", () => {
-    expect(instructionsText.edu.spacingDeg("en")).toBe(
+    expect(instructionsText.edu("spacingDeg", "en")).toBe(
       "t:T_middleLetterDemoWithStimulus",
     );
-    expect(instructionsText.edu.targetSizeDeg("en")).toBe("t:T_letterDemo");
-    expect(instructionsText.edu.targetOffsetDeg("en")).toBe("t:T_VernierDemo");
+    expect(instructionsText.edu("targetSizeDeg", "en")).toBe("t:T_letterDemo");
+    expect(instructionsText.edu("targetOffsetDeg", "en")).toBe(
+      "t:T_VernierDemo",
+    );
     expect(instructionsText.trialBreak("en", 0)).toBe("t:T_continueHitReturn");
     expect(instructionsText.readingEdu("en", 3)).toBe("t:T_readingTask");
   });
@@ -337,53 +347,100 @@ describe("instructionsText blocks", () => {
 
   it("trial.respond snippets across kinds and modalities", () => {
     const respond = instructionsText.trial.respond;
-    expect(respond.rsvpReading("en", 0)).toBe("t:T_identifyPressItRsvpReading");
-    expect(respond.rsvpReading("en", 1)).toBe("t:T_identifyClickItRsvpReading");
-    expect(respond.vocoderPhrase("en")).toBe("t:T_soundPhraseResponse");
-    expect(respond.speechInNoise("en")).toBe("t:T_sentenceIdentifyClick");
+    expect(respond("rsvpReading", "en", 0)).toBe(
+      "t:T_identifyPressItRsvpReading",
+    );
+    expect(respond("rsvpReading", "en", 1)).toBe(
+      "t:T_identifyClickItRsvpReading",
+    );
+    expect(respond("vocoderPhrase", "en")).toBe("t:T_soundPhraseResponse");
+    expect(respond("speechInNoise", "en")).toBe("t:T_sentenceIdentifyClick");
 
     // sound response arrows come from the font character set
     readPhraseMock.mockImplementation((key: string) =>
       key === "T_thresholdSoundResponse" ? "up 🔼 down 🔽" : `t:${key}`,
     );
     fontCharacterSet.current = undefined;
-    expect(respond.sound("en")).toBe("up 🔼 down 🔽"); // default arrows
+    expect(respond("sound", "en")).toBe("up 🔼 down 🔽"); // default arrows
     fontCharacterSet.current = "XY";
-    expect(respond.sound("en")).toBe("up X down Y"); // BMP charset swap
+    expect(respond("sound", "en")).toBe("up X down Y"); // BMP charset swap
     fontCharacterSet.current = "🔼🔽"; // surrogate pair: kept whole
-    expect(respond.sound("en")).toBe("up 🔼 down 🔽");
+    expect(respond("sound", "en")).toBe("up 🔼 down 🔽");
     readPhraseMock.mockImplementation((key: string) => `t:${key}`);
 
-    expect(respond.spacingDeg("en", 0)).toBe("t:T_identifyMiddleLetterPressIt");
-    expect(respond.spacingDeg("en", 1)).toBe("t:T_identifyMiddleLetterClickIt");
+    expect(respond("spacingDeg", "en", 0)).toBe(
+      "t:T_identifyMiddleLetterPressIt",
+    );
+    expect(respond("spacingDeg", "en", 1)).toBe(
+      "t:T_identifyMiddleLetterClickIt",
+    );
     targetKind.current = "repeatedLetters";
-    expect(respond.spacingDeg("en", 0)).toBe(
+    expect(respond("spacingDeg", "en", 0)).toBe(
       "t:T_identifyPressItRepeatedLetters",
     );
-    expect(respond.spacingDeg("en", 1)).toBe(
+    expect(respond("spacingDeg", "en", 1)).toBe(
       "t:T_identifyRepeatedLettersClickIt",
     );
-    expect(respond.spacingDeg("en", 4)).toBe(
+    expect(respond("spacingDeg", "en", 4)).toBe(
       "t:T_identifyPressItRepeatedLetters",
     );
-    expect(respond.spacingDeg("en", 9)).toBe(
+    expect(respond("spacingDeg", "en", 9)).toBe(
       "t:T_identifyPressItOrClickItRepeatedLetters",
     );
 
     targetKind.current = "letter";
-    expect(respond.targetSizeDeg("en", 0)).toBe("t:T_identifyLetterPressIt");
-    expect(respond.targetSizeDeg("en", 1)).toBe("t:T_identifyLetterClickIt");
+    expect(respond("targetSizeDeg", "en", 0)).toBe("t:T_identifyLetterPressIt");
+    expect(respond("targetSizeDeg", "en", 1)).toBe("t:T_identifyLetterClickIt");
     targetKind.current = "repeatedLetters";
-    expect(respond.targetSizeDeg("en", 9)).toBe(
+    expect(respond("targetSizeDeg", "en", 9)).toBe(
       "t:T_identifyPressItOrClickItRepeatedLetters",
     );
 
     targetKind.current = "vernier";
-    expect(respond.targetOffsetDeg("en", 0)).toBe("t:T_identifyVernierPressIt");
-    expect(respond.targetOffsetDeg("en", 1)).toBe("t:T_identifyVernierClickIt");
-    expect(respond.targetOffsetDeg("en", 9)).toBe(
+    expect(respond("targetOffsetDeg", "en", 0)).toBe(
+      "t:T_identifyVernierPressIt",
+    );
+    expect(respond("targetOffsetDeg", "en", 1)).toBe(
+      "t:T_identifyVernierClickIt",
+    );
+    expect(respond("targetOffsetDeg", "en", 9)).toBe(
       "t:T_identifyVernierPressItOrClickIt",
     );
+  });
+
+  it("ADVERSARIAL: unsupported thresholdParameters use generic wording so trials can skip", () => {
+    // Instruction pages precede trials. Throwing here would crash before the
+    // stimulus-generation guard can warn + skipTrial. Use target-kind wording
+    // only to get to that guard; no unsupported stimulus is ever presented.
+    targetKind.current = "letter";
+    const expectedInitial = instructionsText.initialByThresholdParameter(
+      "targetSizeDeg",
+      "en",
+      2,
+      10,
+    );
+    const expectedEdu = instructionsText.edu("targetSizeDeg", "en");
+    const expectedRespond = instructionsText.trial.respond(
+      "targetSizeDeg",
+      "en",
+      2,
+    );
+    for (const tp of [
+      "targetEccentricityXDeg",
+      "targetContrast",
+      "targetDurationSec",
+      "targetSoundDBSPL",
+    ]) {
+      expect(
+        instructionsText.initialByThresholdParameter(tp, "en", 2, 10),
+      ).toBe(expectedInitial);
+      expect(instructionsText.edu(tp, "en")).toBe(expectedEdu);
+      expect(instructionsText.trial.respond(tp, "en", 2)).toBe(expectedRespond);
+    }
+    targetKind.current = "vernier";
+    expect(
+      instructionsText.trial.respond("targetEccentricityXDeg", "en", 2),
+    ).toBe(instructionsText.trial.respond("targetOffsetDeg", "en", 2));
   });
 
   it("rsvpReadingAutomaticSpeech begin/response", () => {

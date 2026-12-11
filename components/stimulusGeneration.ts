@@ -261,6 +261,13 @@ const _getLetterTextStims = (
           break;
       }
   }
+  if (!stimsToReturn.target)
+    throw new Error(
+      `No letter target for thresholdParameter=${reader.read(
+        "thresholdParameter",
+        block_condition,
+      )}. Letter blocks implement only spacingDeg and targetSizeDeg.`,
+    );
   return stimsToReturn;
 };
 
@@ -408,6 +415,10 @@ const getRepeatedLettersStimulus = (
   reader: ParamReader,
   extraInfo: RepeatedLettersState,
 ): RepeatedLettersStimulusResults => {
+  if (reader.read("thresholdParameter", block_condition) !== "spacingDeg")
+    throw new Error(
+      "repeatedLetters implements QUEST-controlled spacingDeg only.",
+    );
   // Replace = release the old + build the new: replacement without release
   // leaks the raster canvases (pixi keeps them until disposed).
   extraInfo.previousStims?.forEach((s) => s.release());

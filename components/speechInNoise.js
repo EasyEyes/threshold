@@ -46,11 +46,16 @@ export const getSpeechInNoiseTrialData = async (
   targetSoundNoiseBool,
 ) => {
   var trialTarget;
+  // A block whose sound folder yielded nothing playable has no stimuli: fail
+  // with the condition name instead of indexing undefined.
+  const blockTargets = targetList[blockCondition];
+  if (!Array.isArray(blockTargets) || blockTargets.length === 0)
+    throw new Error(
+      `No target sounds for condition "${blockCondition}": targetSoundFolder must name a zip archive of wav or aac files.`,
+    );
   //pick and modify target
-  var randomIndex = Math.floor(
-    random("stimuli") * targetList[blockCondition].length,
-  );
-  trialTarget = await targetList[blockCondition][randomIndex]["file"];
+  var randomIndex = Math.floor(random("stimuli") * blockTargets.length);
+  trialTarget = await blockTargets[randomIndex]["file"];
   var trialTargetData = trialTarget.getChannelData(0);
   setWaveFormToZeroDbSPL(trialTargetData);
 

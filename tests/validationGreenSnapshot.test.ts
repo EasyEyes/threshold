@@ -595,6 +595,59 @@ viewMonitorsXYDeg,,"95,abc"`,
       expectName: /Invalid parameter value/i,
     },
     {
+      label: "fontParameterRange",
+      // letter.js throws at the first trial: the shrinkage factor must
+      // actually shrink (0 < f < 1) and the pixel limit must be positive.
+      csv: `${BASE}
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg
+fontMaxShrinkage,,-1
+fontMaxPhysicalPx,,0`,
+      expectName: /Out-of-range font parameter/i,
+    },
+    {
+      label: "soundFolderRequired",
+      // A sound experiment with no sound folder has no stimuli: the run died
+      // with "Cannot read properties of undefined (reading 'file')" at trial 1
+      // because the sound list for the block was empty.
+      csv: `${BASE}
+targetKind,,sound
+targetTask,,identify
+thresholdParameter,,targetSoundDBSPL`,
+      expectName: /targetSoundFolder/i,
+    },
+    {
+      label: "questParameterRange",
+      // QUEST takes the log of the guess; a zero or negative guess, a zero
+      // prior SD or steepness crash the block mid-run (jsQUEST "extrapolation
+      // is not supported"), after trials have already run.
+      csv: `${BASE}
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg
+thresholdGuess,,-1
+thresholdGuessLogSd,,0
+thresholdDelta,,1`,
+      expectName: /Out-of-range QUEST parameter/i,
+    },
+    {
+      label: "questCriterionAttainable",
+      // Each number is in range, but the criterion must lie above chance and
+      // below the lapse-limited maximum. The second condition uses the
+      // default gamma (1/2 for AB); the fourth is a valid control.
+      csv: `_about,green snapshot,,,,
+block,,1,2,3,4
+conditionName,,belowChance,defaultBelowChance,aboveLapse,valid
+fontCharacterSet,,AB,AB,AB,AB
+targetKind,,letter,letter,letter,letter
+targetTask,,identify,identify,identify,identify
+thresholdGamma,,0.5,,0.5,0.5
+thresholdParameter,,targetSizeDeg,targetSizeDeg,targetSizeDeg,targetSizeDeg
+thresholdProportionCorrect,,0.4,0.4,0.999,0.7`,
+      expectName: /Unattainable QUEST criterion/i,
+    },
+    {
       label: "readingQuestionsClickOnly",
       csv: `${BASE}
 readingCorpus,,short-reading.txt
@@ -614,6 +667,23 @@ targetKind,,reading`,
       expect(normalize(errors)).toMatchSnapshot();
     });
   }
+
+  it("computed default gamma rejects a single non-BMP response character", () => {
+    const errors = validateExperimentTable(
+      parse(`_about,green snapshot,
+block,,1
+conditionName,,singleEmoji
+fontCharacterSet,,😀
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`),
+    );
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Unattainable QUEST criterion" }),
+      ]),
+    );
+  });
 
   it("scenario count matches the checks aggregated in validateExperimentTable", () => {
     // One scenario per TABLE_CHECKS entry, except the two glossary self-checks

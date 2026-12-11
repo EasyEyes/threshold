@@ -72,6 +72,48 @@ const describeError = (error) => {
   return String(error);
 };
 
+/** An Error, or an error that lost its prototype on the way here (JSON,
+ *  postMessage, another realm): a non-empty string `message` is the mark. */
+const isErrorLike = (value) => {
+  if (value instanceof Error) return true;
+  return (
+    !!value &&
+    typeof value === "object" &&
+    typeof value.message === "string" &&
+    value.message.trim() !== ""
+  );
+};
+
+/**
+ * The cause inside a psychojs `{ origin, context, error }` rejection, when
+ * it carries one (an error, or a non-empty string); otherwise null. The
+ * envelope itself has neither message nor stack, so it reads as empty.
+ * @param {unknown} reason - The rejection value
+ * @returns {object | string | null}
+ */
+const rejectionCause = (reason) => {
+  if (!reason || typeof reason !== "object") return null;
+  const cause = reason.error;
+  if (isErrorLike(cause)) return cause;
+  return typeof cause === "string" && cause.trim() ? cause : null;
+};
+
+/**
+ * Human text for a rejection: the cause's message, then where it was thrown.
+ * @param {unknown} reason - The rejection value
+ * @param {string} fallback - Text for any non-envelope rejection
+ * @returns {string}
+ */
+const describeRejection = (reason, fallback) => {
+  const cause = rejectionCause(reason);
+  if (cause === null) return fallback;
+  const text = isErrorLike(cause)
+    ? cause.message || describeError(cause)
+    : cause;
+  const site = [reason.origin, reason.context].filter(Boolean).join(" — ");
+  return site ? `${text} [${site}]` : text;
+};
+
 /**
  * Capture a synthetic stack trace for non-Error rejections.
  * This provides at least the location where the error was caught.
@@ -337,8 +379,13 @@ export const buildWindowErrorHandling = (paramReader) => {
   window.onunhandledrejection = (event) => {
     showCursor();
 
-    const error = event.reason;
-    const message = error?.message || "";
+    const cause = rejectionCause(event.reason);
+    const error = isErrorLike(cause) ? cause : event.reason;
+    const message = isErrorLike(cause)
+      ? error.message || ""
+      : typeof cause === "string"
+      ? cause
+      : error?.message || "";
     const stack = error?.stack || "";
 
     // Already terminating: see window.onerror above.
@@ -381,7 +428,10 @@ export const buildWindowErrorHandling = (paramReader) => {
     const contextText = formatErrorContextAsText(contextData);
 
     // Use message if available, otherwise describe the error value
-    const errorDescription = message || describeError(error);
+    const errorDescription = describeRejection(
+      event.reason,
+      message || describeError(error),
+    );
     // Use original stack if available, otherwise capture a synthetic one
     const effectiveStack = stack || captureSyntheticStack();
 

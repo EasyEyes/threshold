@@ -1,9 +1,11 @@
 import * as fs from "fs";
 import * as path from "path";
 
-// Tables that test suites write into examples/tables while they run (the audit
-// fixtures are PID-named). Snapshotting a live one adds a new key every run.
-const TEST_GENERATED_TABLE = /^node-audit/;
+// Tables that test suites and tools write into examples/tables while they run:
+// the audit fixtures and the table fuzzer's artifacts are both PID-named.
+// Snapshotting a live one adds a new key every run (and leaves it obsolete
+// afterwards), so they are never treated as example tables.
+const TEST_GENERATED_TABLE = /^(node-audit|fuzz-TMP-)/;
 
 /** Only checked-in corpora: developer-local examples are not test fixtures. */
 export function exampleTables(): Map<string, string> {

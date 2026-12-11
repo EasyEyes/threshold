@@ -34,6 +34,7 @@ export const SIM_E2E_PORT_NEEDS = {
   realRunNoSimArtifacts: 1,
   qaInstructions: 2,
   questExhaustion: 1,
+  letterTwoThresholds: 1,
   qaInstructionsFont: 1,
   /** 0: dev server; 1: local phrases/glossary stub (outage-immune census test). */
   qaUnequalCounts: 2,

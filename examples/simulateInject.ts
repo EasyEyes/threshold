@@ -83,6 +83,19 @@ function insertGlobalRow(
 }
 
 /**
+ * Fuzzer-only participant override. Ordinary `--simulate` deliberately
+ * preserves an explicit FALSE, but the observer-only fuzz driver cannot act
+ * for a human participant, so every temporary fuzz table must be driven.
+ */
+export function forceSimulateParticipant(rows: unknown[][]): unknown[][] {
+  return injectSimulateParticipantIfMissing(rows, true).map((row) =>
+    String(row[0] ?? "").trim() === "simulateParticipantBool"
+      ? row.map((cell, index) => (index >= 2 ? "TRUE" : cell))
+      : [...row],
+  );
+}
+
+/**
  * The full `--simulate` transform: declare the environment the simulator
  * really provides (WebGL floor), then auto-drive the participant.
  * Explicit table values always win; nothing is injected without the flag.

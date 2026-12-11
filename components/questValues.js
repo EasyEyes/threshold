@@ -1,8 +1,44 @@
-export const populateQuestDefaults = (
-  conditionsList,
-  reader,
-  targetKind = "letter",
-) => {
+import { defaultQuestGamma, questCriterionError } from "./questMath.ts";
+
+// QUEST takes the log of the guess (a threshold in linear units) and needs a
+// positive prior SD and steepness; the rest are probabilities.
+const QUEST_RANGES = {
+  thresholdGuess: [
+    (v) => v > 0,
+    "must be greater than 0, because QUEST uses the log of your guess",
+  ],
+  thresholdGuessLogSd: [(v) => v > 0, "must be greater than 0"],
+  thresholdBeta: [(v) => v > 0, "must be greater than 0"],
+  thresholdDelta: [
+    (v) => v >= 0 && v < 1,
+    "must be at least 0 and less than 1",
+  ],
+  thresholdGamma: [
+    (v) => v >= 0 && v < 1,
+    "must be at least 0 and less than 1",
+  ],
+  thresholdProportionCorrect: [
+    (v) => v > 0 && v < 1,
+    "must be greater than 0 and less than 1",
+  ],
+};
+
+const requireQuestRanges = (cName, values) => {
+  for (const name in values) {
+    const [ok, requirement] = QUEST_RANGES[name];
+    const v = Number(values[name]);
+    if (!Number.isFinite(v) || !ok(v))
+      throw new Error(
+        `QUEST staircase parameter ${name} ${requirement}; condition ${cName} has ${values[name]}.`,
+      );
+  }
+};
+
+export const populateQuestDefaults = (conditionsList, reader, targetKind) => {
+  if (!targetKind)
+    throw new Error(
+      "targetKind must be provided explicitly when computing QUEST gamma defaults.",
+    );
   for (let i = 0; i < conditionsList.length; i++) {
     const condition = conditionsList[i];
     const cName = condition["block_condition"];
@@ -12,9 +48,7 @@ export const populateQuestDefaults = (
     const gamma =
       readerGamma !== ""
         ? readerGamma
-        : targetKind == "letter"
-        ? getGamma(reader.read("fontCharacterSet", cName))
-        : 0.5;
+        : defaultQuestGamma(targetKind, reader.read("fontCharacterSet", cName));
     const questValues = {
       startVal: Math.log10(reader.read("thresholdGuess", cName)),
       startValSd: reader.read("thresholdGuessLogSd", cName),
@@ -24,6 +58,27 @@ export const populateQuestDefaults = (
       pThreshold: reader.read("thresholdProportionCorrect", cName),
       nTrials: reader.read("conditionTrials", cName),
     };
+    // A bad prior would only surface mid-block, as an unhandled jsQUEST
+    // "extrapolation is not supported" error, after trials have run.
+    const criterionValues = {
+      thresholdGuess: reader.read("thresholdGuess", cName),
+      thresholdGuessLogSd: reader.read("thresholdGuessLogSd", cName),
+      thresholdBeta: reader.read("thresholdBeta", cName),
+      thresholdDelta: reader.read("thresholdDelta", cName),
+      thresholdGamma: gamma,
+      thresholdProportionCorrect: reader.read(
+        "thresholdProportionCorrect",
+        cName,
+      ),
+    };
+    requireQuestRanges(cName, criterionValues);
+    const criterionError = questCriterionError(
+      Number(criterionValues.thresholdGamma),
+      Number(criterionValues.thresholdDelta),
+      Number(criterionValues.thresholdProportionCorrect),
+    );
+    if (criterionError)
+      throw new Error(`${criterionError} Condition ${cName}.`);
     /*
       Other parameters specified for QuestHandler:
       - stopInterval
@@ -31,32 +86,8 @@ export const populateQuestDefaults = (
       - method
     */
     for (const property in questValues) {
-      if (!questValues[property])
-        console.error(`property: ${property}, value: ${questValues[property]}`);
       conditionsList[i][property] = questValues[property];
     }
   }
   return conditionsList;
-};
-
-const getGamma = (characterSet) => {
-  if (!isNaN(characterSet)) characterSet = characterSet.toString();
-
-  const valueCounts = {};
-  for (let i = 0; i < characterSet.length; i++) {
-    // eslint-disable-next-line no-prototype-builtins
-    if (valueCounts.hasOwnProperty(characterSet[i]))
-      valueCounts[characterSet[i]]++;
-    else valueCounts[characterSet[i]] = 1;
-  }
-
-  const probabilityOrderedValues = Array.from(new Set(characterSet)).sort(
-    (a, b) => (valueCounts[a] < valueCounts[b] ? 1 : -1),
-  );
-
-  // Descending by count: [0] is the most common letter. Glossary
-  // (thresholdGamma): with repeated letters, default gamma is "the
-  // probability of the most common letter being the right letter".
-  const gamma = valueCounts[probabilityOrderedValues[0]] / characterSet.length;
-  return gamma;
 };

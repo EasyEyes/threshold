@@ -241,4 +241,177 @@ describe("fuzz tableGen", () => {
       }),
     ).toThrow(/corpus/i);
   });
+
+  test("runtime generation explores absent condition params with well-formed rows", () => {
+    const twoConditions = [
+      {
+        name: "two.csv",
+        csv: corpusCsv.replace("block,,one", "block,,one,two"),
+      },
+    ];
+    let inserted = 0;
+    for (let i = 0; i < 120; i++) {
+      const g = generateTable({
+        genSeed: 12000 + i,
+        spec,
+        corpus: twoConditions,
+        invalidFrac: 0,
+        counts: new Map(),
+        validityBias: true,
+      });
+      const rows = parseCsv(g.csv);
+      const blockIndex = rows.findIndex((r) => r[0] === "block");
+      const rowIndex = rows.findIndex((r) => r[0] === "aboutText");
+      if (rowIndex < 0) continue;
+      inserted++;
+      expect(rowIndex).toBeGreaterThan(blockIndex);
+      expect(rows[rowIndex]).toHaveLength(rows[blockIndex].length);
+      expect(rows[rowIndex].slice(2).every((v) => v !== "")).toBe(true);
+      expect(g.params).toContain("aboutText");
+    }
+    // Before condition-row insertion this was always zero: only absent
+    // underscore globals could be added, leaving most of the glossary idle.
+    expect(inserted).toBeGreaterThan(10);
+  });
+
+  test("condition insertion leaves undeclared block columns empty", () => {
+    const sparseCorpus = [
+      {
+        name: "sparse.csv",
+        csv: [
+          "_about,sparse",
+          "block,,one,,two",
+          "conditionName,,first,,second",
+          "targetKind,,letter,,letter",
+        ].join("\n"),
+      },
+    ];
+    let seen = false;
+    for (let i = 0; i < 120 && !seen; i++) {
+      const g = generateTable({
+        genSeed: 15000 + i,
+        spec,
+        corpus: sparseCorpus,
+        invalidFrac: 0,
+        counts: new Map(),
+        validityBias: true,
+      });
+      const row = parseCsv(g.csv).find((r) => r[0] === "aboutText");
+      if (!row) continue;
+      seen = true;
+      expect(row).toHaveLength(5);
+      expect(row[2]).not.toBe("");
+      expect(row[3]).toBe("");
+      expect(row[4]).not.toBe("");
+    }
+    expect(seen).toBe(true);
+  });
+
+  test("inserted condition rows retain compiler-required alphabetical order", () => {
+    const orderedSpec: GlossarySpec = {
+      ...spec,
+      params: [
+        ...spec.params,
+        {
+          name: "zzCondition",
+          scope: "condition",
+          type: "boolean",
+          obsolete: false,
+          default: "FALSE",
+          categories: [],
+          example: "",
+        },
+      ],
+    };
+    const orderedCorpus = [
+      {
+        name: "ordered.csv",
+        csv: [
+          "_about,ordered",
+          "block,,1",
+          "conditionName,,one",
+          "targetKind,,letter",
+        ].join("\n"),
+      },
+    ];
+    let seen = false;
+    for (let i = 0; i < 200 && !seen; i++) {
+      const g = generateTable({
+        genSeed: 14000 + i,
+        spec: orderedSpec,
+        corpus: orderedCorpus,
+        invalidFrac: 0,
+        counts: new Map([["zzCondition", 0]]),
+        validityBias: true,
+      });
+      const names = parseCsv(g.csv).map((r) => r[0]);
+      const at = names.indexOf("zzCondition");
+      if (at < 0) continue;
+      seen = true;
+      expect(names[at - 1]).toBe("targetKind");
+    }
+    expect(seen).toBe(true);
+  });
+
+  test("ADVERSARIAL: pair novelty biases generation toward never-co-seen params", () => {
+    // _neverPaired has never been fuzzed alongside anything in the corpus
+    // table; _alwaysPaired has been fuzzed with all of them 100 times.
+    const pairSpec: GlossarySpec = {
+      ...spec,
+      params: [
+        ...spec.params,
+        {
+          name: "_neverPaired",
+          scope: "global",
+          type: "boolean",
+          obsolete: false,
+          default: "FALSE",
+          categories: [],
+          example: "",
+        },
+        {
+          name: "_alwaysPaired",
+          scope: "global",
+          type: "boolean",
+          obsolete: false,
+          default: "FALSE",
+          categories: [],
+          example: "",
+        },
+      ],
+    };
+    const PRESENT = [
+      "_about",
+      "_globalFlag",
+      "conditionTrials",
+      "spacingDirection",
+    ];
+    const OTHERS = [
+      "_globalNum",
+      "_underCovered",
+      "_saturated",
+      "_alwaysPaired",
+    ];
+    const pairCounts = new Map<string, number>();
+    for (const p of PRESENT)
+      for (const q of OTHERS)
+        pairCounts.set(`${[p, q].sort().join("|").toLowerCase()}`, 100);
+    let never = 0;
+    let always = 0;
+    for (let i = 0; i < 300; i++) {
+      const g = generateTable({
+        genSeed: 9000 + i,
+        spec: pairSpec,
+        corpus,
+        invalidFrac: 0,
+        counts: new Map(),
+        pairCounts,
+      });
+      if (g.csv.includes("_neverPaired")) never++;
+      if (g.csv.includes("_alwaysPaired")) always++;
+    }
+    // Unbiased, both draw equally (~equal counts); the novelty boost must
+    // lift never-paired well past the saturated one.
+    expect(never).toBeGreaterThan(always + 10);
+  });
 });

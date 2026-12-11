@@ -25,18 +25,32 @@ import type { EventEnvelope } from "./diffEvents";
 import { mkdirSync, appendFileSync, readFileSync } from "fs";
 import * as path from "path";
 import * as os from "os";
-import { isSimConsoleNoise } from "./simNoiseFilter";
-import { pollUrl, spawnDevServer, stopDevServer } from "./devServer";
+// Value imports carry the .ts extension: this module is loaded by Node's
+// --experimental-strip-types (drill/simulate CLIs), which resolves no
+// extensionless specifier. tsc rejects the extension (TS5097).
+// @ts-expect-error extension required at runtime
+import { isSimConsoleNoise } from "./simNoiseFilter.ts";
+import {
+  findFreePort,
+  pollUrl,
+  spawnDevServer,
+  stopDevServer,
+  // @ts-expect-error extension required at runtime
+} from "./devServer.ts";
+// @ts-expect-error extension required at runtime
+import { EVAL_FETCH_EVENTS, unmarkNonFinite } from "./nonfiniteMark.ts";
 import {
   COVERAGE_STORAGE_KEY,
   coverageDirFor,
   coverageEnabled,
+  harvestBrowserCoverage,
   installCoveragePersister,
   parseCoverageJson,
-  writeBrowserCoverage,
-} from "./coverage/harvest";
+  // @ts-expect-error extension required at runtime
+} from "./coverage/harvest.ts";
 
-export { killProcessTree } from "./devServer";
+// @ts-expect-error extension required at runtime
+export { killProcessTree } from "./devServer.ts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -49,6 +63,15 @@ export interface SimulateOptions {
   /** Extra query params appended to the experiment URL (e.g. { chaos: "3" }). */
   urlParams?: Record<string, string>;
   stuckTimeoutMs?: number;
+  /** Hard wall-clock cap on the observation loop. Reaching it ends the run
+   *  with status "timeout" (a runaway trial loop can otherwise poll for many
+   *  minutes). Unset = no cap. */
+  deadlineMs?: number;
+  /** Page-ready budget (ms). Fuzz/drill tiers raise it: under load the 60 s
+   *  default turns a slow first paint into a phantom timeout finding. */
+  startupTimeoutMs?: number;
+  /** Force istanbul harvesting even when EE_COVERAGE is unset (fuzz tier). */
+  coverageBool?: boolean;
   screenshotDir?: string;
   /**
    * Screenshot every distinct screen (phase/trial/dialog/instruction-text
@@ -74,7 +97,10 @@ export interface SimulateOptions {
 }
 
 export interface SimulateResult {
-  status: "completed" | "failed" | "incomplete";
+  /** "timeout" = the caller-supplied deadlineMs cap stopped the run. */
+  status: "completed" | "failed" | "incomplete" | "timeout";
+  /** Dev-server port actually used (auto-picked when the caller gave none). */
+  port: number;
   trialsCompleted: number;
   trialsTotal: number;
   responseStrategy: "typed" | "clicked" | "keypad";
@@ -112,6 +138,8 @@ export interface SimulateResult {
   events: EventEnvelope[];
   /** Browser coverage dump written when EE_COVERAGE=1, else null. */
   coverageFile?: string | null;
+  /** Merged istanbul counters for this run (coverageBool tier), else absent. */
+  coverage?: Record<string, unknown>;
   seed: number;
   durationMs: number;
 }
@@ -245,6 +273,25 @@ export const iterationBudget = (
       Math.max(remainingBlocks, 0) * Math.max(trialsTotal, 0) * 5,
   );
 
+export const deadlineRemainingMs = (
+  deadlineMs: number | undefined,
+  startedAt: number,
+  now = Date.now(),
+): number =>
+  deadlineMs === undefined ? Infinity : deadlineMs - (now - startedAt);
+
+/** A startup wait must consume the same budget as the observation loop. */
+export const cappedWaitMs = (
+  configuredMs: number,
+  startedAt: number,
+  deadlineMs: number | undefined,
+  now = Date.now(),
+): number =>
+  Math.max(
+    1,
+    Math.min(configuredMs, deadlineRemainingMs(deadlineMs, startedAt, now)),
+  );
+
 // ---------------------------------------------------------------------------
 // Main simulation
 // ---------------------------------------------------------------------------
@@ -272,9 +319,12 @@ export async function simulate(
 ): Promise<SimulateResult> {
   const {
     headless = true,
-    port = 5500,
+    port: requestedPort,
     seed = 1,
     stuckTimeoutMs = 20000,
+    deadlineMs,
+    startupTimeoutMs,
+    coverageBool = false,
     screenshotDir,
     screenshotOnChangeBool = false,
     cwd,
@@ -287,7 +337,12 @@ export async function simulate(
 
   const coverageOut =
     coverageDir ??
-    (coverageEnabled() ? coverageDirFor(cwd ?? process.cwd()) : null);
+    (coverageBool || coverageEnabled()
+      ? coverageDirFor(cwd ?? process.cwd())
+      : null);
+  // No explicit port → a free one: the caller (or a person) may well have a dev
+  // server on 5500 that must not be killed.
+  const port = requestedPort ?? (await findFreePort());
 
   if (screenshotDir) mkdirSync(screenshotDir, { recursive: true });
 
@@ -309,10 +364,14 @@ export async function simulate(
     experimentName,
     cwd: cwd ?? process.cwd(),
     logFile: "/tmp/simulate-server.log",
+    // Only an explicitly requested port is reclaimed; an auto-picked one is
+    // by definition free, and killing a stranger's server is not acceptable.
+    reclaimPort: requestedPort !== undefined,
   });
 
   const result: SimulateResult = {
     status: "failed",
+    port,
     trialsCompleted: 0,
     trialsTotal: 0,
     responseStrategy: "typed",
@@ -538,14 +597,20 @@ export async function simulate(
   }
 
   try {
-    await pollUrl(`http://localhost:${port}`, 100, 30000);
+    await pollUrl(
+      `http://localhost:${port}`,
+      100,
+      cappedWaitMs(30000, startedAt, deadlineMs),
+    );
     // 'commit' returns as soon as the first HTTP response is received,
     // avoiding waits for slow CDN scripts (Sentry, 51degrees, peer.easyeyes.app…)
     await page.goto(experimentIndexUrl(port, experimentName, urlParams), {
       waitUntil: "commit",
+      timeout: cappedWaitMs(30000, startedAt, deadlineMs),
     });
 
-    // Wait until ee-state exists and has a non-loading phase (up to 60s).
+    // Wait until ee-state exists and has a non-loading phase (budget is
+    // configurable — the fuzz/drill tiers raise it against load flakes).
     await page.waitForFunction(
       () => {
         const s = document.getElementById("ee-state");
@@ -553,7 +618,10 @@ export async function simulate(
         return !!phase && phase !== "loading";
       },
       null,
-      { timeout: 60000, polling: 300 },
+      {
+        timeout: cappedWaitMs(startupTimeoutMs ?? 60000, startedAt, deadlineMs),
+        polling: 300,
+      },
     );
 
     // Observer-only loop. Watch state transitions until "complete" or stuck.
@@ -624,6 +692,17 @@ export async function simulate(
         if (trialsCompleted === 0 && trialsTotal > 0) {
           trialsCompleted = trialsTotal;
         }
+        break;
+      }
+
+      if (deadlineMs && Date.now() - startedAt > deadlineMs) {
+        result.status = "timeout";
+        warnings.push(
+          `deadline exceeded after ${Math.round(
+            (Date.now() - startedAt) / 1000,
+          )}s at phase=${phase} trial=${state.trial ?? "?"} ` +
+            `(${trialsCompleted}/${trialsTotal} trials)`,
+        );
         break;
       }
 
@@ -837,11 +916,12 @@ export async function simulate(
         if (Array.isArray(trail)) result.loopTrail = trail;
       } catch {}
       // Event stream (components/eventStream/eventLog.ts) — the substrate
-      // for determinism drills and diff:events.
+      // for determinism drills and diff:events. Fetched as a STRING with a
+      // non-finite marker replacer: Playwright's JSON boundary would turn
+      // NaN/Infinity into null and blind the non-finite oracle.
       try {
-        const events = await page.evaluate(
-          () => (window as any).__eeEvents ?? [],
-        );
+        const raw = await page.evaluate(EVAL_FETCH_EVENTS);
+        const events = unmarkNonFinite(JSON.parse(String(raw)));
         if (Array.isArray(events)) result.events = events;
       } catch {}
     } catch {}
@@ -866,12 +946,14 @@ export async function simulate(
           }),
           COVERAGE_STORAGE_KEY,
         );
-        result.coverageFile = writeBrowserCoverage(
+        const { file, merged } = harvestBrowserCoverage(
           coverageOut,
           experimentName,
           harvested.live as any,
           parseCoverageJson(harvested.stored),
         );
+        result.coverageFile = file;
+        if (merged) result.coverage = merged;
       } catch {}
     }
     await browser.close();
@@ -898,7 +980,8 @@ export interface CliArgs {
   json: boolean;
   screenshots: boolean;
   interactive: boolean;
-  port: number;
+  /** Base port; unset = each run picks a free one (never kills 5500). */
+  port?: number;
   stuckTimeoutMs: number;
   /** Max parallel tables (default: all, capped at 4 by caller). */
   jobs: number;
@@ -921,6 +1004,12 @@ export function parseArgs(argv: string[]): CliArgs {
     const found = argv.find((a) => a.startsWith(`--${name}=`));
     return found ? parseInt(found.split("=")[1], 10) : def;
   };
+  const getOptNum = (name: string): number | undefined => {
+    const found = argv.find((a) => a.startsWith(`--${name}=`));
+    if (!found) return undefined;
+    const n = parseInt(found.split("=")[1], 10);
+    return Number.isFinite(n) ? n : undefined;
+  };
   // Strip optional .csv suffix from each positional so the user can pass
   // either `myTable` or `myTable.csv`.
   const experimentNames = positional.map((p) =>
@@ -933,7 +1022,7 @@ export function parseArgs(argv: string[]): CliArgs {
     json: flags.has("--json"),
     screenshots: flags.has("--screenshots"),
     interactive: flags.has("--interactive"),
-    port: getNum("port", 5500),
+    port: getOptNum("port"),
     stuckTimeoutMs: getNum("stuck-timeout-ms", 20000),
     // Default: 4 parallel tables. Each spawns vite + chromium (~300MB
     // each); 4 keeps total under 1.5GB on typical dev laptops. Override

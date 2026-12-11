@@ -11,6 +11,8 @@ import {
   parseArgs,
   jsonlPathFor,
   experimentIndexUrl,
+  cappedWaitMs,
+  deadlineRemainingMs,
   type SimulateResult,
 } from "../../../server/simulate";
 
@@ -37,6 +39,21 @@ describe("experimentIndexUrl", () => {
 
   it("respects the port argument", () => {
     expect(experimentIndexUrl(5503, "x")).toContain("localhost:5503/");
+  });
+});
+
+describe("simulation deadline budget", () => {
+  it("caps startup waits by the remaining whole-run deadline", () => {
+    expect(cappedWaitMs(60000, 1000, 90000, 31000)).toBe(60000);
+    expect(cappedWaitMs(60000, 1000, 45000, 31000)).toBe(15000);
+    expect(cappedWaitMs(30000, 1000, undefined, 999999)).toBe(30000);
+  });
+
+  it("reports expired budgets so startup is not retried for another full cap", () => {
+    expect(deadlineRemainingMs(90000, 1000, 1000)).toBe(90000);
+    expect(deadlineRemainingMs(90000, 1000, 91000)).toBe(0);
+    expect(deadlineRemainingMs(90000, 1000, 91001)).toBeLessThan(0);
+    expect(deadlineRemainingMs(undefined, 1000, 191001)).toBe(Infinity);
   });
 });
 

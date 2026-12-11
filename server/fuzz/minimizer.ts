@@ -7,11 +7,14 @@
  * candidates that stop failing).
  *
  * Predicate calls are capped (compile/simulate are expensive): when the cap
- * is hit, the best-so-far candidate is returned.
+ * is hit, the best-so-far candidate is returned. For runtime findings, where
+ * one call is a build plus two sims, `maxMs` caps the wall clock too.
  */
 
 export interface DdminOptions {
   maxCalls?: number;
+  /** Wall-clock budget; ddmin returns the best-so-far when it expires. */
+  maxMs?: number;
 }
 
 const isProtected = (row: string[]) => (row[0] ?? "").trim() === "block";
@@ -22,14 +25,20 @@ export async function ddmin(
   options: DdminOptions = {},
 ): Promise<{ rows: string[][]; calls: number }> {
   const maxCalls = options.maxCalls ?? 24;
+  const deadline =
+    options.maxMs === undefined ? Infinity : Date.now() + options.maxMs;
   let current = rows.map((r) => [...r]);
   let calls = 0;
+  const outOfBudget = () => calls >= maxCalls || Date.now() > deadline;
 
   const removableIndices = () =>
-    current.map((r, i) => ({ r, i })).filter(({ r }) => !isProtected(r)).map(({ i }) => i);
+    current
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => !isProtected(r))
+      .map(({ i }) => i);
 
   const tryWithout = async (indices: number[]): Promise<boolean> => {
-    if (calls >= maxCalls) return false;
+    if (outOfBudget()) return false;
     const drop = new Set(indices);
     const candidate = current.filter((_, i) => !drop.has(i));
     calls++;
@@ -42,7 +51,7 @@ export async function ddmin(
 
   let granularity = 2;
   while (removableIndices().length > 0) {
-    if (calls >= maxCalls) break;
+    if (outOfBudget()) break;
     const indices = removableIndices();
     const chunk = Math.ceil(indices.length / granularity);
     let reduced = false;
@@ -54,7 +63,7 @@ export async function ddmin(
         reduced = true;
         break; // indices changed — recompute at same granularity
       }
-      if (calls >= maxCalls) break;
+      if (outOfBudget()) break;
     }
     if (!reduced) {
       // granularity == removable length means single-row removals already
