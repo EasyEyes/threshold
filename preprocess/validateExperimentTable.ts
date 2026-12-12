@@ -2992,58 +2992,6 @@ const checkFontTransparencyUsable = (t: ExperimentTable): Alert[] => {
   return alerts;
 };
 
-// Ordinary reading used to draw its page of text in markingColorRGBA. Now
-// every kind of reading draws its text in fontColorRGBA. An experiment
-// written for the old behavior gave the text its color in markingColorRGBA
-// and left fontColorRGBA alone. Compiled now, its text would come out in
-// the default font color (black), which is invisible on a dark screen. Warn.
-const checkReadingTextColorIsFontColor = (t: ExperimentTable): Alert[] => {
-  if (!t.params.includes("markingColorRGBA")) return [];
-  const tk = t.effectiveValues("targetKind"),
-    marking = t.conditionValues("markingColorRGBA"),
-    fontGiven = t.conditionValues("fontColorRGBA"),
-    font = t.effectiveValues("fontColorRGBA");
-  const sameColor = (a: string, b: string): boolean =>
-    a.replace(/\s/g, "") === b.replace(/\s/g, "");
-  const off: number[] = [];
-  for (let i = 0; i < t.conditionCount; i++)
-    if (
-      tk[i] === "reading" &&
-      marking[i] !== "" &&
-      fontGiven[i] === "" &&
-      !sameColor(marking[i], font[i])
-    )
-      off.push(i);
-  if (!off.length) return [];
-  return [
-    makeAlert({
-      kind: "warning",
-      name: "Reading text is now colored by fontColorRGBA, not markingColorRGBA",
-      message: `Ordinary reading (${alertParameter(
-        "targetKind",
-      )} = ${alertValue("reading")}) used to draw its text in ${alertParameter(
-        "markingColorRGBA",
-      )}. Now every kind of reading draws its text in ${alertParameter(
-        "fontColorRGBA",
-      )}, and ${alertParameter(
-        "markingColorRGBA",
-      )} colors only the marks. Here ${alertParameter(
-        "markingColorRGBA",
-      )} is set but ${alertParameter(
-        "fontColorRGBA",
-      )} is not, so the text will be drawn in the default font color, ${alertValue(
-        t.glossary("fontColorRGBA")?.default ?? "0, 0, 0, 1",
-      )}.`,
-      hint: `${columnsHint(
-        off,
-      )}. If the text should have that color, put it in ${alertParameter(
-        "fontColorRGBA",
-      )}.`,
-      parameters: ["fontColorRGBA", "markingColorRGBA", "targetKind"],
-    }),
-  ];
-};
-
 const checkQuestionsProvidedForQuestionAndAnswer = (
   t: ExperimentTable,
 ): Alert[] => {
@@ -3652,7 +3600,6 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkVernierUsingCorrectThreshold,
   checkFontTransparencyRange,
   checkFontTransparencyUsable,
-  checkReadingTextColorIsFontColor,
   checkQuestionsProvidedForQuestionAndAnswer,
   checkQuestionAnswerTaskHasQuestions,
   checkQuestionAndAnswerNicknamePresent,

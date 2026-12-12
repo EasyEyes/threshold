@@ -1503,23 +1503,6 @@ exports[`Part B: per-check trigger scenarios readingQuestionsClickOnly — fires
 ]
 `;
 
-exports[`Part B: per-check trigger scenarios readingTextColorIsFontColor — fires its check, output unchanged 1`] = `
-[
-  {
-    "context": "preprocessor",
-    "hint": "Check column C. If the text should have that color, put it in <span class="alert-parameter">fontColorRGBA</span>.",
-    "kind": "warning",
-    "message": "Ordinary reading (<span class="alert-parameter">targetKind</span> = <code class="alert-value">reading</code>) used to draw its text in <span class="alert-parameter">markingColorRGBA</span>. Now every kind of reading draws its text in <span class="alert-parameter">fontColorRGBA</span>, and <span class="alert-parameter">markingColorRGBA</span> colors only the marks. Here <span class="alert-parameter">markingColorRGBA</span> is set but <span class="alert-parameter">fontColorRGBA</span> is not, so the text will be drawn in the default font color, <code class="alert-value">0, 0, 0, 1</code>.",
-    "name": "Reading text is now colored by fontColorRGBA, not markingColorRGBA",
-    "parameters": [
-      "fontColorRGBA",
-      "markingColorRGBA",
-      "targetKind",
-    ],
-  },
-]
-`;
-
 exports[`Part B: per-check trigger scenarios recognized — fires its check, output unchanged 1`] = `
 [
   {

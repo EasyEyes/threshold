@@ -430,16 +430,6 @@ thresholdParameter,,fontTransparency`,
         /thresholdParameter=fontTransparency requires targetKind=rsvpReading/i,
     },
     {
-      label: "readingTextColorIsFontColor",
-      csv: `${BASE}
-markingColorRGBA,,"1, 1, 1, 1"
-readingCorpus,,words.txt
-targetKind,,reading
-targetTask,,identify
-thresholdParameter,,targetSizeDeg`,
-      expectName: /Reading text is now colored by fontColorRGBA/i,
-    },
-    {
       label: "questionsProvidedForQA",
       csv: `${BASE}
 questionAndAnswer01,,NICK||Q?
@@ -837,37 +827,10 @@ thresholdParameter,,fontTransparency`),
     ).toEqual([]);
   });
 
-  const warningNames = (csv: string) =>
-    errorsFor(csv)
-      .filter((e) => /Reading text is now colored/.test(e.name))
-      .map((e) => e.kind);
-
-  it("warns when only markingColorRGBA gives the text a color", () => {
-    expect(warningNames(reading(`markingColorRGBA,,"1, 1, 1, 1"`))).toEqual([
-      "warning",
-    ]);
-  });
-
-  it("does not warn when fontColorRGBA is given", () => {
-    expect(
-      warningNames(
-        reading(`fontColorRGBA,,"1, 1, 1, 1"
-markingColorRGBA,,"1, 1, 1, 1"`),
-      ),
-    ).toEqual([]);
-  });
-
-  it("does not warn when markingColorRGBA is the default font color", () => {
-    expect(warningNames(reading(`markingColorRGBA,,"0,0,0,1"`))).toEqual([]);
-  });
-
-  it("does not warn for other targetKinds", () => {
-    expect(
-      warningNames(`${BASE}
-markingColorRGBA,,"1, 1, 1, 1"
-targetKind,,letter
-targetTask,,identify
-thresholdParameter,,targetSizeDeg`),
-    ).toEqual([]);
+  // markingColorRGBA colors the fixation mark and has nothing to do with the
+  // text, and fontColorRGBA has a default (black), so a reading condition
+  // that sets one and not the other is legitimate: no alert of any kind.
+  it("accepts markingColorRGBA without fontColorRGBA", () => {
+    expect(errorsFor(reading(`markingColorRGBA,,"1, 1, 1, 1"`))).toEqual([]);
   });
 });
