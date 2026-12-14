@@ -662,8 +662,7 @@ export const prepareExperimentFileForThreshold = async (
     user.currentExperiment._prolific3ApprovalRate = table.colBOrDefault(
       "_prolific3ApprovalRate",
     );
-    fillCurrentExperiment(
-      "_prolific3StudyDistribution",
+    user.currentExperiment._prolific3StudyDistribution = table.colBOrDefault(
       "_prolific3StudyDistribution",
     );
     fillCurrentExperiment(
