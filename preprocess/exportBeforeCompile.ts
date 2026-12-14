@@ -132,7 +132,7 @@ export const parseSpreadsheetRows = async (file: File): Promise<string[][]> => {
     });
 
   const format = spreadsheetFormatOf(file.name);
-  if (format === "xlsx" || format === "numbers") {
+  if (format === "xlsx" || format === "numbers" || format === "ods") {
     const data = await file.arrayBuffer();
     const book = read(new Uint8Array(data), { type: "array" });
     const firstSheetName = book.SheetNames[0];
