@@ -1008,6 +1008,81 @@ describe("ODS original-file preservation", () => {
       );
     },
   );
+
+  describe("source download", () => {
+    beforeEach(setupDownloadMocks);
+    afterEach(teardownDownloadMocks);
+
+    const listRepositoryRoot = (entries: object[]) => {
+      const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+        "../preprocess/fetchAllPages",
+      );
+      mockFetchAllPages.mockImplementation((path: string) =>
+        Promise.resolve([
+          {
+            json: jest
+              .fn()
+              .mockResolvedValue(path.includes("path=%2E") ? entries : []),
+          },
+        ]),
+      );
+    };
+
+    it("finds the .ods study file, skipping folders, other files, and the recruitment config", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([
+        { name: "recruitmentServiceConfig.csv", type: "blob" },
+        { name: "folder.ods", type: "tree" },
+        { name: "README.md", type: "blob" },
+        { name: "Experiment.ODS", type: "blob" },
+      ]);
+
+      await expect(
+        getOriginalFileNameForProject(makeUser(), "myExp"),
+      ).resolves.toBe("Experiment.ODS");
+    });
+
+    it("copies the stored .ods bytes into <study>.source.zip", async () => {
+      mockSearch.mockResolvedValue({ id: "42", name: "myExp" });
+      mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+      listRepositoryRoot([{ name: "experiment.ods", type: "blob" }]);
+      const RealJSZip = jest.requireActual("jszip");
+      const realZip = new RealJSZip();
+      (jest.requireMock("jszip") as jest.MockedClass<any>).mockImplementation(
+        () => ({
+          file: (...args: any[]) => realZip.file(...args),
+          generateAsync: jest.fn().mockResolvedValue("zip-blob"),
+        }),
+      );
+      const { getBase64FileDataFromGitLab, getTextFileDataFromGitLab } =
+        jest.requireMock("../preprocess/fileUtils");
+      (getBase64FileDataFromGitLab as jest.Mock).mockImplementation(
+        async (_repoId: number, filePath: string) =>
+          filePath === "experiment.ods" ? odsBytes.toString("base64") : "",
+      );
+      const { saveAs } = jest.requireMock("file-saver");
+
+      await downloadCommonResources(makeUser(), "42", "myExp");
+
+      expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+        42,
+        "experiment.ods",
+        expect.anything(),
+      );
+      expect(getTextFileDataFromGitLab).not.toHaveBeenCalledWith(
+        42,
+        "experiment.ods",
+        expect.anything(),
+      );
+      expect(Object.keys(realZip.files)).toEqual(["experiment.ods"]);
+      const zipped: Buffer = await realZip
+        .file("experiment.ods")
+        .async("nodebuffer");
+      expect(zipped.equals(odsBytes)).toBe(true);
+      expect(saveAs).toHaveBeenCalledWith("zip-blob", "myExp.source.zip");
+    });
+  });
 });
 
 describe("XLSX formatting preservation", () => {
