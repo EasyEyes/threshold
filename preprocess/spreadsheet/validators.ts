@@ -1,11 +1,18 @@
 import type { WorkBook, WorkSheet } from "xlsx";
 
+/** Workbook formats accepted for phrase and sound resource spreadsheets. */
 export const workbookSpreadsheetFormats = ["xlsx", "numbers"] as const;
+
+/** Sound resource spreadsheet formats (gainVTime, gainVFreq, targetSoundList). */
+export const resourceSpreadsheetFormats = [
+  "csv",
+  ...workbookSpreadsheetFormats,
+] as const;
 
 /** Experiment spreadsheet formats EasyEyes reads, by file extension. */
 export const spreadsheetFormats = [
-  "csv",
-  ...workbookSpreadsheetFormats,
+  ...resourceSpreadsheetFormats,
+  "ods",
 ] as const;
 
 export type SpreadsheetFormat = (typeof spreadsheetFormats)[number];
@@ -68,9 +75,11 @@ export const isSoundResourceSpreadsheet = (
   fileName: string,
   kind?: SoundSpreadsheetKind,
 ): boolean => {
-  const format = spreadsheetFormatOf(fileName);
-  if (!format) return false;
   const lowerName = fileName.toLowerCase();
+  const format = resourceSpreadsheetFormats.find((extension) =>
+    lowerName.endsWith(`.${extension}`),
+  );
+  if (!format) return false;
   return (kind ? [kind] : soundSpreadsheetKinds).some((suffix) =>
     lowerName.endsWith(`.${suffix.toLowerCase()}.${format}`),
   );
@@ -83,7 +92,7 @@ export const isPhraseSpreadsheetFileName = (fileName: string): boolean => {
   );
 };
 
-/** ".csv, .xlsx, or .numbers" */
+/** ".csv, .xlsx, .numbers, or .ods" */
 export const listSpreadsheetFormats = (): string => {
   const names = spreadsheetFormats.map((extension) => `.${extension}`);
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;

@@ -7,6 +7,7 @@
  * callers can preserve the file exactly as the scientist made it.
  */
 import { read, utils } from "xlsx";
+import type { WorkBook } from "xlsx";
 import Papa from "papaparse";
 
 import {
@@ -40,6 +41,20 @@ const readWorkbook = (fileName: string, bytes: Uint8Array) => {
   }
 };
 
+// SheetJS guesses the format from the content, so a renamed CSV or XLSX would
+// otherwise be read as if it were the format its extension claims.
+const verifyContentMatches = (
+  fileName: string,
+  format: SpreadsheetFormat,
+  workbook: WorkBook,
+): void => {
+  if (format === "ods" && workbook.bookType !== "ods")
+    throw new SpreadsheetError(
+      "unreadable",
+      `${fileName} is not an OpenDocument spreadsheet. Its name ends in .ods, but its contents are in another format.`,
+    );
+};
+
 export const parseSpreadsheetBytes = (
   fileName: string,
   originalBytes: Uint8Array,
@@ -51,7 +66,9 @@ export const parseSpreadsheetBytes = (
   if (format === "csv") {
     csv = new TextDecoder("utf-8").decode(originalBytes);
   } else {
-    const table = validateWorkbook(readWorkbook(fileName, originalBytes));
+    const workbook = readWorkbook(fileName, originalBytes);
+    verifyContentMatches(fileName, format, workbook);
+    const table = validateWorkbook(workbook);
     sheetName = table.name;
     csv = utils.sheet_to_csv(table.sheet);
   }

@@ -176,26 +176,30 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
     );
   });
 
-  it("a single-table .numbers compiles identically to the csv", async () => {
-    const csvPath = writeTable("minimal.csv", makeTable());
-    const numbersPath = writeTable(
-      "minimal.numbers",
-      fs.readFileSync(
-        path.join(__dirname, "fixtures/spreadsheets/minimal.numbers"),
-      ),
-    );
-    const fromCsv = await compile(csvPath);
-    const fromNumbers = await compile(numbersPath);
-    expect(errorNames(fromCsv)).toEqual([]);
-    expect(errorNames(fromNumbers)).toEqual([]);
-    const normalize = (files: string[][]) =>
-      JSON.stringify(files).replaceAll("minimal.numbers", "minimal.csv");
-    expect(normalize(fromNumbers.fileStringList)).toEqual(
-      normalize(fromCsv.fileStringList),
-    );
-  });
+  it.each(["numbers", "ods"])(
+    "a single-table .%s compiles identically to the csv",
+    async (format) => {
+      const csvPath = writeTable("minimal.csv", makeTable());
+      const workbookPath = writeTable(
+        `minimal.${format}`,
+        fs.readFileSync(
+          path.join(__dirname, `fixtures/spreadsheets/minimal.${format}`),
+        ),
+      );
+      const fromCsv = await compile(csvPath);
+      const fromWorkbook = await compile(workbookPath);
+      expect(errorNames(fromCsv)).toEqual([]);
+      expect(errorNames(fromWorkbook)).toEqual([]);
+      expect(fromWorkbook.fileStringList.length).toBeGreaterThan(0);
+      const normalize = (files: string[][]) =>
+        JSON.stringify(files).replaceAll(`minimal.${format}`, "minimal.csv");
+      expect(normalize(fromWorkbook.fileStringList)).toEqual(
+        normalize(fromCsv.fileStringList),
+      );
+    },
+  );
 
-  it.each(["numbers", "xlsx"])(
+  it.each(["numbers", "xlsx", "ods"])(
     "a %s with two tables is a blocking error",
     async (format) => {
       const result = await compile(
