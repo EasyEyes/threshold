@@ -61,6 +61,10 @@ export const SIM_E2E_PORT_NEEDS = {
   stimLifecycle: 1,
   /** Sequential sim runs inside the fuzz CLI; one per run, plus headroom. */
   fuzzSmoke: 4,
+  /** Pure Q&A invalid-distance replay: dev server + backend stub. */
+  qaViewingDistance: 2,
+  /** Reading invalid block-start distance replay: dev server + backend stub. */
+  readingBlockDistance: 2,
 } as const;
 
 export type SimE2ESuite = keyof typeof SIM_E2E_PORT_NEEDS;

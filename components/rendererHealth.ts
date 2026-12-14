@@ -58,8 +58,13 @@ export const registerRendererHealthLogging = (
   // A detached old canvas can still emit late lost/restored events after
   // a rebuild — reacting to them would tear down the healthy current
   // renderer, so only the current canvas's events count.
-  const isCurrentCanvas = () =>
-    !pjsWindow?._renderer?.view || pjsWindow._renderer.view === canvas;
+  const isCurrentCanvas = () => {
+    // Window.close() intentionally destroys the renderer. A late browser
+    // event on its detached canvas is teardown, not a participant-affecting
+    // context loss, and must not schedule a rebuild.
+    if (pjsWindow?._renderer === null) return false;
+    return !pjsWindow?._renderer?.view || pjsWindow._renderer.view === canvas;
+  };
 
   canvas.addEventListener("webglcontextlost", () => {
     if (!isCurrentCanvas()) return;
@@ -77,6 +82,8 @@ export const registerRendererHealthLogging = (
     if (timer) clearTimeout(timer);
     if (pjsWindow?.rebuildRenderer && !recoveryDisabled) {
       timer = setTimeout(() => {
+        // The intentional Window.close() loss can race this zero-delay task.
+        if (pjsWindow._renderer === null) return;
         try {
           const newCanvas = pjsWindow.rebuildRenderer() as
             | CanvasTarget

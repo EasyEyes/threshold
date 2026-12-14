@@ -162,6 +162,68 @@ describe("automatic renderer recovery", () => {
     expect((globalThis as any).__rendererContextLost).toBe(true);
     delete (globalThis as any).__DISABLE_RENDERER_RECOVERY;
   });
+
+  it("keeps a genuine rebuild failure actionable", () => {
+    const target = mkTarget();
+    const win = {
+      _renderer: { view: target },
+      rebuildRenderer: jest.fn(() => {
+        throw new Error("GPU unavailable");
+      }),
+    };
+    registerRendererHealthLogging(target, () => {}, {
+      window: win,
+      delayMs: 0,
+    });
+
+    target.dispatch("webglcontextlost");
+    jest.advanceTimersByTime(0);
+
+    expect(warning).toHaveBeenCalledWith(
+      "Renderer rebuild failed: Error: GPU unavailable",
+    );
+    expect((globalThis as any).__rendererRebuilt).toBeUndefined();
+  });
+
+  it("ignores a context-loss event that arrives after renderer teardown", () => {
+    const target = mkTarget();
+    const win = { rebuildRenderer: jest.fn(), _renderer: null };
+    registerRendererHealthLogging(target, () => {}, {
+      window: win,
+      delayMs: 0,
+    });
+
+    target.dispatch("webglcontextlost");
+    jest.advanceTimersByTime(0);
+
+    expect(win.rebuildRenderer).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalledWith(
+      expect.stringMatching(/context lost|rebuild failed/i),
+    );
+  });
+
+  it("cancels a pending rebuild when teardown wins the zero-delay race", () => {
+    const target = mkTarget();
+    const win: any = {
+      _renderer: { view: target },
+      rebuildRenderer: jest.fn(() => {
+        throw new Error("rebuildRenderer: no renderer to rebuild");
+      }),
+    };
+    registerRendererHealthLogging(target, () => {}, {
+      window: win,
+      delayMs: 0,
+    });
+
+    target.dispatch("webglcontextlost");
+    win._renderer = null; // Window.close() before the setTimeout(0) callback.
+    jest.advanceTimersByTime(0);
+
+    expect(win.rebuildRenderer).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalledWith(
+      expect.stringMatching(/Renderer rebuild failed/),
+    );
+  });
 });
 
 describe("context-loss trial window (trial invalidation)", () => {

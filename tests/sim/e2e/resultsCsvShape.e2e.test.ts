@@ -68,6 +68,12 @@ describe("simulate captures results CSV (unit)", () => {
       const parsed = Papa.parse(csv.replace(/^\ufeff/, ""), { header: true });
       expect(parsed.errors).toEqual([]);
       expect(parsed.data.length).toBeGreaterThan(0);
+      const warnings = (parsed.data as Record<string, string>[])
+        .map((row) => row.warning ?? "")
+        .join("\n");
+      expect(warnings).not.toMatch(
+        /WebGL context lost: all drawing has stopped|Renderer rebuild failed: no renderer to rebuild/,
+      );
 
       const durationHeader = parsed.meta.fields ?? [];
       for (const col of [

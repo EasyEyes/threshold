@@ -28,6 +28,12 @@ const loadPositioner = async () => {
   jest.doMock("../preprocess/phrases-loader", () => ({
     phrasesData: { version: "test", phrases: {} },
   }));
+  jest.doMock("../components/errorHandling.js", () => ({
+    warning: jest.fn(),
+  }));
+  jest.doMock("../components/skipTrialOrBlock.js", () => ({
+    skipTrial: jest.fn(),
+  }));
   return import("../components/trialCounter");
 };
 

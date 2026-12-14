@@ -56,6 +56,9 @@ interface ScenarioOutcome {
   completed: boolean;
   lossDispatched: boolean;
   rendererRebuilt: boolean;
+  invalidDistanceObserved: boolean;
+  validDistanceAfterInvalidObserved: boolean;
+  nonFiniteGeometryObserved: boolean;
   csv: string | null;
   consoleErrors: string[];
 }
@@ -67,6 +70,7 @@ async function runLossInvalidationScenario(
    * sync block of trialRoutineBegin (both run after
    * beginRendererLossWindow — either is deterministically in-window). */
   dispatchPhase: "response" | "reading" = "response",
+  distanceFailureStage?: "stimulus" | "instruction" | "trialBegin",
 ): Promise<ScenarioOutcome> {
   const port = simE2EPort("ctxLossInvalidation", 0);
   const stubPort = simE2EPort("ctxLossInvalidation", 1);
@@ -76,7 +80,16 @@ async function runLossInvalidationScenario(
   const stub = spawn(
     "node",
     ["tests/sim/e2e/helpers/backendStubServer.mjs", String(stubPort)],
-    { cwd: ROOT, detached: true, stdio: "ignore" },
+    {
+      cwd: ROOT,
+      detached: true,
+      stdio: "ignore",
+      env: {
+        ...process.env,
+        EE_PHRASES_CACHE: path.join(ROOT, "examples/.cache/phrases.json"),
+        EE_GLOSSARY_CACHE: path.join(ROOT, "examples/.cache/glossary.json"),
+      },
+    },
   );
   for (let i = 0; i < 30; i++) {
     try {
@@ -136,27 +149,134 @@ async function runLossInvalidationScenario(
     // Synthetic loss at the first dispatchPhase observation
     // (trialRoutineBegin publishes it after beginRendererLossWindow
     // opened the window).
-    await page.addInitScript((phaseName: string) => {
-      let fired = false;
-      const check = () => {
-        const ph =
-          document.getElementById("ee-state")?.getAttribute("data-phase") ?? "";
-        if (!fired && ph === phaseName) {
-          fired = true;
-          const w = window as any;
-          const view = w.__eePsychoJS?.window?._renderer?.view;
-          try {
-            view?.dispatchEvent(new Event("webglcontextlost"));
-            w.__lossDispatched = true;
-          } catch (e) {
-            w.__lossError = String(e);
+    await page.addInitScript(
+      ({
+        phaseName,
+        failureStage,
+      }: {
+        phaseName: string;
+        failureStage?: "stimulus" | "instruction" | "trialBegin";
+      }) => {
+        let fired = false;
+        const check = () => {
+          const ph =
+            document.getElementById("ee-state")?.getAttribute("data-phase") ??
+            "";
+          if (!fired && ph === phaseName) {
+            fired = true;
+            const w = window as any;
+            const view = w.__eePsychoJS?.window?._renderer?.view;
+            try {
+              view?.dispatchEvent(new Event("webglcontextlost"));
+              w.__lossDispatched = true;
+              if (failureStage) {
+                const observeGeometry = () => {
+                  const value = w.__getViewingDistanceCm?.();
+                  if (
+                    value !== undefined &&
+                    (typeof value !== "number" ||
+                      !Number.isFinite(value) ||
+                      value <= 0)
+                  )
+                    w.__nonFiniteGeometryObserved = true;
+                  setTimeout(observeGeometry, 10);
+                };
+                observeGeometry();
+
+                // The initial compatibility probe has already passed. Force
+                // only the rebuild's renderer creation to fall back to 2D,
+                // matching ShortBlackWhale077, while rebuildRenderer itself
+                // still runs for real.
+                const canvasPrototype = HTMLCanvasElement.prototype as any;
+                const originalGetContext = canvasPrototype.getContext;
+                canvasPrototype.getContext = function (
+                  type: string,
+                  ...args: any[]
+                ) {
+                  if (["webgl", "webgl2", "experimental-webgl"].includes(type))
+                    return null;
+                  return originalGetContext.call(this, type, ...args);
+                };
+
+                // Replay the field sequence: the NEXT trial sees a transient
+                // divergent RC frame, then later trials receive valid data.
+                const invalidTrial = Number(w.__getStatus().trial) + 1;
+                const rc = w.__rc;
+                if (failureStage === "trialBegin") {
+                  // _instructionSetup overwrites currentFunction before the
+                  // late distance read. Catch the synchronous state write
+                  // that marks entry to trialRoutineBegin instead.
+                  const originalSetAttribute = Element.prototype.setAttribute;
+                  Element.prototype.setAttribute = function (
+                    name: string,
+                    value: string,
+                  ) {
+                    if (
+                      this.id === "ee-state" &&
+                      name === "data-current-function" &&
+                      value === "trialRoutineBegin"
+                    )
+                      w.__trialBeginEntered = true;
+                    return originalSetAttribute.call(this, name, value);
+                  };
+                }
+                if (failureStage === "instruction") {
+                  const simulated = rc.calibrationSimulatedBool;
+                  Object.defineProperty(rc, "calibrationSimulatedBool", {
+                    configurable: true,
+                    get: () =>
+                      Number(w.__getStatus().trial) === invalidTrial
+                        ? false
+                        : simulated,
+                  });
+                }
+                const distance = (rc.viewingDistanceCm ??= { value: 45.6 });
+                const finiteDistance = Number.isFinite(distance.value)
+                  ? distance.value
+                  : 45.6;
+                Object.defineProperty(distance, "value", {
+                  configurable: true,
+                  get: () => {
+                    const trial = Number(w.__getStatus().trial);
+                    const lateTrialBegin =
+                      failureStage === "trialBegin" &&
+                      w.__trialBeginEntered === true;
+                    if (
+                      trial === invalidTrial &&
+                      (failureStage !== "trialBegin" || lateTrialBegin)
+                    ) {
+                      w.__invalidDistanceObserved = true;
+                      return Infinity;
+                    }
+                    if (trial > invalidTrial && w.__invalidDistanceObserved)
+                      w.__validDistanceAfterInvalidObserved = true;
+                    return finiteDistance;
+                  },
+                });
+                const tracking = (rc.improvedDistanceTrackingData ??= {});
+                const finiteNearest = tracking.nearestXYPx;
+                Object.defineProperty(tracking, "nearestXYPx", {
+                  configurable: true,
+                  get: () =>
+                    Number(w.__getStatus().trial) === invalidTrial
+                      ? null
+                      : finiteNearest,
+                });
+              }
+            } catch (e) {
+              w.__lossError = String(e);
+            }
+            return; // one-shot
           }
-          return; // one-shot
-        }
-        setTimeout(check, 100);
-      };
-      check();
-    }, dispatchPhase);
+          setTimeout(check, 100);
+        };
+        check();
+      },
+      {
+        phaseName: dispatchPhase,
+        failureStage: distanceFailureStage,
+      },
+    );
     await page.goto(
       experimentIndexUrl(port, spec.name, {
         "preview-deploy": `http://localhost:${stubPort}`,
@@ -182,6 +302,17 @@ async function runLossInvalidationScenario(
     const rendererRebuilt = await page
       .evaluate(() => (window as any).__rendererRebuilt === true)
       .catch(() => false);
+    const invalidDistanceObserved = await page
+      .evaluate(() => (window as any).__invalidDistanceObserved === true)
+      .catch(() => false);
+    const validDistanceAfterInvalidObserved = await page
+      .evaluate(
+        () => (window as any).__validDistanceAfterInvalidObserved === true,
+      )
+      .catch(() => false);
+    const nonFiniteGeometryObserved = await page
+      .evaluate(() => (window as any).__nonFiniteGeometryObserved === true)
+      .catch(() => false);
     for (let deadline = Date.now() + 90_000; ; ) {
       if (Date.now() > deadline) break;
       if (csvDownloads.length > 0) break;
@@ -191,6 +322,9 @@ async function runLossInvalidationScenario(
       completed,
       lossDispatched,
       rendererRebuilt,
+      invalidDistanceObserved,
+      validDistanceAfterInvalidObserved,
+      nonFiniteGeometryObserved,
       csv: csvDownloads.at(-1) ?? null,
       consoleErrors: consoleErrorsRaw.filter(
         (t) => !isSimConsoleNoise(t, shortIoFailures),
@@ -233,7 +367,9 @@ const assertInvalidation = (
   expect(nextIdx).toBeGreaterThan(-1);
   expect(questMean[nextIdx]).toBe(questMean[badIdx]);
   // Never silent: a warning names the invalidation.
-  expect(csvColumn(rows, "warning").join("\n")).toMatch(/stimulus window/i);
+  const warnings = csvColumn(rows, "warning").join("\n");
+  expect(warnings).toMatch(/stimulus window/i);
+  expect(warnings).not.toMatch(/Renderer rebuild failed/);
   expect(out.consoleErrors).toEqual([]);
   process.stdout.write(
     `CTXLOSS-INVALIDATION ${what} given=${JSON.stringify(given)} ` +
@@ -241,6 +377,48 @@ const assertInvalidation = (
       `consoleErrs=${out.consoleErrors.length}\n`,
   );
   return { rows, given, badIdx };
+};
+
+const invalidDistanceSpec: SimTableSpec = {
+  name: "rsvpReading-context-loss-distance-sim",
+  resources: [
+    {
+      from: "texts/short-reading.txt",
+      to: "texts/short-reading.txt",
+    },
+  ],
+};
+
+const assertInvalidDistanceReplay = (
+  out: ScenarioOutcome,
+  what: string,
+): void => {
+  const { rows, given, badIdx } = assertInvalidation(out, what);
+  expect(out.invalidDistanceObserved).toBe(true);
+  expect(out.validDistanceAfterInvalidObserved).toBe(true);
+  expect(out.nonFiniteGeometryObserved).toBe(false);
+  expect(given.filter((value) => value === "TRUE")).toHaveLength(3);
+  const predictedDistances = csvColumn(rows, "viewingDistancePredictedCm");
+  // The bad trial is retried, not silently served with desired/last-known cm.
+  expect(predictedDistances[badIdx + 1]).toBe("");
+  expect(csvColumn(rows, "canvasContextTypeAfterRebuild")).toContain("2d");
+  const savedDistances = predictedDistances.filter(Boolean).map(Number);
+  expect(savedDistances.length).toBeGreaterThan(0);
+  expect(
+    savedDistances.every((value) => Number.isFinite(value) && value > 0),
+  ).toBe(true);
+  const warnings = csvColumn(rows, "warning").join("\n");
+  expect(warnings).toMatch(/viewingDistanceCm.*Infinity/);
+  expect(warnings).toMatch(/skipping trial/i);
+  expect(warnings).toMatch(/nearestXYPx null/);
+  expect(csvColumn(rows, "error").join("\n")).not.toMatch(
+    /_crash|validatePositiveFinite/,
+  );
+  expect(
+    csvColumn(rows, "retryingThisTrialBool").some(
+      (value) => value.toUpperCase() === "TRUE",
+    ),
+  ).toBe(true);
 };
 
 (RUN_E2E ? describe : describe.skip)(
@@ -273,6 +451,33 @@ const assertInvalidation = (
         "reading",
       );
       assertInvalidation(out, "rsvpReading");
+    }, 420_000);
+
+    test("rsvpReading field replay: invalid RC distance at stimulus generation skips, then recovers", async () => {
+      const out = await runLossInvalidationScenario(
+        invalidDistanceSpec,
+        "reading",
+        "stimulus",
+      );
+      assertInvalidDistanceReplay(out, "rsvp-invalid-distance-stimulus");
+    }, 420_000);
+
+    test("rsvpReading adversarial: invalid RC distance first appearing at trialRoutineBegin must not poison geometry", async () => {
+      const out = await runLossInvalidationScenario(
+        invalidDistanceSpec,
+        "reading",
+        "trialBegin",
+      );
+      assertInvalidDistanceReplay(out, "rsvp-invalid-distance-trial-begin");
+    }, 420_000);
+
+    test("rsvpReading field replay: invalid RC distance at instruction setup skips, then recovers", async () => {
+      const out = await runLossInvalidationScenario(
+        invalidDistanceSpec,
+        "reading",
+        "instruction",
+      );
+      assertInvalidDistanceReplay(out, "rsvp-invalid-distance-instruction");
     }, 420_000);
   },
 );

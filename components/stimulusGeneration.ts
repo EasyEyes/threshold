@@ -12,7 +12,7 @@ import { generateRSVPReadingTargetSets } from "./rsvpReading";
 import { warning } from "./errorHandling";
 import { getTargetStim } from "./letter";
 import { beginAutoTrial, recordAutoRasterSec } from "./fontPreRenderAuto";
-import { readTargetTask } from "./utils";
+import { readTargetTask, requireValidViewingDistanceCm } from "./utils";
 import { isFontLTR, readFontDirection } from "./fontDirection.js";
 import { PsychoJS } from "../psychojs/src/core";
 import type { TextStim } from "./types";
@@ -63,11 +63,14 @@ export const getStimulus = (
       Math.log10(reader.readNumber("thresholdParameterMax", block_condition)),
     );
   }
-  viewingDistanceCm.current = rc.viewingDistanceCm
-    ? rc.viewingDistanceCm.value
-    : Math.min(viewingDistanceCm.desired, viewingDistanceCm.max);
-  Screens[0].viewingDistanceCm = viewingDistanceCm.current;
   updateNearestPointFromRc(0, rc);
+  const nextViewingDistanceCm = requireValidViewingDistanceCm(
+    rc.viewingDistanceCm,
+    viewingDistanceCm.desired,
+    viewingDistanceCm.max,
+  );
+  viewingDistanceCm.current = nextViewingDistanceCm;
+  Screens[0].viewingDistanceCm = nextViewingDistanceCm;
   switch (targetKind) {
     case "letter":
       return getLettersStimulus(

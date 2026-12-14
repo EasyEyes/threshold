@@ -1400,11 +1400,10 @@ export const lastConditionNamed = (conditions, name) => {
   return found;
 };
 
-// Current viewing distance: the measured RC value when available, else the
-// desired distance clamped to the allowed maximum. (Extracted from
-// threshold.js.)
-export const currentViewingDistanceCm = (rcViewingDistanceCm, desired, max) =>
-  rcViewingDistanceCm ? rcViewingDistanceCm.value : Math.min(desired, max);
+export {
+  currentViewingDistanceCm,
+  requireValidViewingDistanceCm,
+} from "./viewingDistance";
 
 export const getCursorLocation = () => {
   // Analog to [cX, cY] (see _takeFixationClick), as determined by psychojs
