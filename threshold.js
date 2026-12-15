@@ -58,7 +58,7 @@ import {
   totalEnabledTrialsThisBlock,
   maxViewingDistanceCmForScreenWidthDeg,
   lastConditionNamed,
-  currentViewingDistanceCm,
+  requireValidViewingDistanceCm,
 } from "./components/utils.js";
 import { easyEyesVersion } from "./components/easyEyesVersion.js";
 import {
@@ -1392,6 +1392,26 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     return Scheduler.Event.NEXT;
   }
 
+  // Non-stimulus-driving state updates (startup, recalibration completion,
+  // block start, and pure Q&A): accept a valid RC measurement; otherwise keep
+  // the previous finite value and warn. Stimulus-driving boundaries validate
+  // separately and skip the trial when the measurement is still invalid.
+  const syncViewingDistanceCmFromRc = () => {
+    try {
+      viewingDistanceCm.current = requireValidViewingDistanceCm(
+        rc.viewingDistanceCm,
+        viewingDistanceCm.desired,
+        viewingDistanceCm.max,
+      );
+    } catch (error) {
+      warning(
+        `Live viewing distance invalid; keeping previous finite value for non-stimulus layout; stimulus trials skip while invalid. Error: ${error}`,
+      );
+    }
+    Screens[0].viewingDistanceCm = viewingDistanceCm.current;
+    updateNearestPointFromRc(0, rc);
+  };
+
   // _screenColorCheckBool: scientist's ColorCAL test page for the
   // color pipeline (_needColorSpace/_needColorFloat16Bool/_screenDitherBool),
   // shown after camera choice and before RC size/distance calibration
@@ -2024,13 +2044,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         }
       },
       updateDistanceState: () => {
-        viewingDistanceCm.current = currentViewingDistanceCm(
-          rc.viewingDistanceCm,
-          viewingDistanceCm.desired,
-          viewingDistanceCm.max,
-        );
-        Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-        updateNearestPointFromRc(0, rc);
+        syncViewingDistanceCmFromRc();
       },
       hideVideo: () => rc.showVideo(false),
     });
@@ -2748,13 +2762,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       (p) => getGlossary()[p].type !== "obsolete",
     );
 
-    viewingDistanceCm.current = currentViewingDistanceCm(
-      rc.viewingDistanceCm,
-      viewingDistanceCm.desired,
-      viewingDistanceCm.max,
-    );
-    Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-    updateNearestPointFromRc(0, rc);
+    syncViewingDistanceCmFromRc();
     addApparatusInfoToData(Screens[0], rc, psychoJS);
 
     // Initialize components for Routine "trial"
@@ -4765,13 +4773,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         paramReader.read("needScreenWidthDeg", status.block)[0],
       );
 
-      viewingDistanceCm.current = currentViewingDistanceCm(
-        rc.viewingDistanceCm,
-        viewingDistanceCm.desired,
-        viewingDistanceCm.max,
-      );
-      Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-      updateNearestPointFromRc(0, rc);
+      syncViewingDistanceCmFromRc();
       /* -------------------------------------------------------------------------- */
       const getTotalTrialsThisBlock = () =>
         totalEnabledTrialsThisBlock(paramReader, status.block);
@@ -5958,14 +5960,21 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           );
         }
 
-        viewingDistanceCm.current = currentViewingDistanceCm(
-          rc.viewingDistanceCm,
-          viewingDistanceCm.desired,
-          viewingDistanceCm.max,
-        );
-        Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-
         updateNearestPointFromRc(0, rc);
+        try {
+          viewingDistanceCm.current = requireValidViewingDistanceCm(
+            rc.viewingDistanceCm,
+            viewingDistanceCm.desired,
+            viewingDistanceCm.max,
+          );
+          Screens[0].viewingDistanceCm = viewingDistanceCm.current;
+        } catch (error) {
+          warning(
+            `Failed to get viable stimulus (trialInstructionRoutineBegin viewing-distance validation failed), skipping trial. Error: ${error}`,
+          );
+          skipTrial();
+          return Scheduler.Event.NEXT;
+        }
 
         // The nudger covers the screen: give it this condition's colors.
         setNudgerColors(rc, paramReader, status.block_condition);
@@ -6728,6 +6737,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               characters: letterCharacters,
               viewingDistanceCm: viewingDistanceCm.current,
             });
+            return Scheduler.Event.NEXT;
           }
 
           fixation.update(
@@ -7315,6 +7325,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           /* -------------------------------------------------------------------------- */
         },
       });
+
+      // switchKind callbacks cannot return from this outer routine. Honor a
+      // failed-stimulus skip before shared geometry (especially getBackGrid)
+      // can consume the same invalid measurement and crash.
+      if (toShowCursor()) {
+        if (markingShowCursorBool.current) showCursor();
+        removeProceedButton();
+        return Scheduler.Event.NEXT;
+      }
 
       const customInstructions = getCustomInstructionText(
         "stimulus",
@@ -8240,6 +8259,27 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       }
       /* -------------------------------------------------------------------------- */
 
+      // Validate before any target setup consumes a reading page or launches
+      // asynchronous sound/image preparation. Pure Q&A returned above: its
+      // presentation does not depend on viewing distance.
+      if (ifTrue(paramReader.read("calibrateDistanceBool", status.block))) {
+        updateNearestPointFromRc(0, rc);
+        try {
+          viewingDistanceCm.current = requireValidViewingDistanceCm(
+            rc.viewingDistanceCm,
+            viewingDistanceCm.desired,
+            viewingDistanceCm.max,
+          );
+          Screens[0].viewingDistanceCm = viewingDistanceCm.current;
+        } catch (error) {
+          warning(
+            `Failed to get viable stimulus (trialRoutineBegin viewing-distance validation failed), skipping trial. Error: ${error}`,
+          );
+          skipTrial();
+          return Scheduler.Event.NEXT;
+        }
+      }
+
       // Any target kind with a stimulus; a pure questionAndAnswer page is
       // itself the response screen.
       void beginSoundBackground();
@@ -8729,17 +8769,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         },
       });
       /* -------------------------------------------------------------------------- */
-      // ! distance
-      if (ifTrue(paramReader.read("calibrateDistanceBool", status.block))) {
-        viewingDistanceCm.current = currentViewingDistanceCm(
-          rc.viewingDistanceCm,
-          viewingDistanceCm.desired,
-          viewingDistanceCm.max,
-        );
-        Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-        updateNearestPointFromRc(0, rc);
-      }
-
       // addApparatusInfoToData(Screens[0], rc, psychoJS, stimulusParameters);
 
       // ie time spent in `trialRoutineBegin`
@@ -10619,13 +10648,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             );
           }
 
-          viewingDistanceCm.current = currentViewingDistanceCm(
-            rc.viewingDistanceCm,
-            viewingDistanceCm.desired,
-            viewingDistanceCm.max,
-          );
-          Screens[0].viewingDistanceCm = viewingDistanceCm.current;
-          updateNearestPointFromRc(0, rc);
+          syncViewingDistanceCmFromRc();
 
           // The nudger covers the screen: give it this condition's colors.
           setNudgerColors(rc, paramReader, status.block_condition);
@@ -11316,6 +11339,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   // Reset block-scoped state so a recalibration-restarted block starts fresh.
   function resetBlockStateForRestart(blockConditions) {
     resetBlockScopedStatus();
+    // The rerun re-serves the same trial numbers; a skip consumed before the
+    // restart must not fire again.
+    skipTrialOrBlock.skipTrial = false;
     thresholdParacticeUntilCorrect.doneWithPractice.clear();
     if (imageAdjustState.active) stopImageAdjust();
     resetImageUsageForRestart(blockConditions);
@@ -11493,6 +11519,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         // flag can't survive into a later block).
         skipTrialOrBlock.skipBlock = false;
         skipTrialOrBlock.restartBlock = false;
+        // A consumed trial skip is matched by (trial, block) number, so it
+        // must not survive into a re-run of those numbers.
+        skipTrialOrBlock.skipTrial = false;
         // Stash THIS block's snapshot at block start so a mid-block
         // recalibration restart re-schedules the right block.
         currentBlockSnapshot = currentLoopSnapshot;

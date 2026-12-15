@@ -3628,25 +3628,96 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkViewMonitorsXYDeg,
 ];
 
+const checkProlificStudyDistribution = (t: ExperimentTable): Alert[] => {
+  const distribution = t.colBOrDefault("_prolific3StudyDistribution");
+  const country =
+    distribution === "Representative sample UK"
+      ? "UK"
+      : distribution === "Representative sample US"
+      ? "USA"
+      : undefined;
+  const location = t.colB("_prolific3Location") || t.colB("_online4Location");
+  let message = "";
+  if (distribution === "Representative sample") {
+    message = `${alertParameter("_prolific3StudyDistribution")} is ${alertValue(
+      distribution,
+    )}, which is retired. Select ${alertValue(
+      "Representative sample UK",
+    )} or ${alertValue("Representative sample US")}.`;
+  } else if (
+    country &&
+    location &&
+    location !== "All countries available" &&
+    location !== country
+  ) {
+    message = `${alertParameter("_prolific3StudyDistribution")} is ${alertValue(
+      distribution,
+    )}, but ${alertParameter("_prolific3Location")} is ${alertValue(
+      location,
+    )}. Enter ${alertValue(
+      country,
+    )}, leave the location blank, or use ${alertValue(
+      "All countries available",
+    )} to keep this representative sample. To sample another country, select ${alertValue(
+      country === "UK"
+        ? "Representative sample US"
+        : "Representative sample UK",
+    )}.`;
+  } else if (
+    distribution === "Balanced sample" &&
+    t.colB("_prolific2ScreenerSet")
+  ) {
+    message = `${alertParameter("_prolific3StudyDistribution")} is ${alertValue(
+      distribution,
+    )}, which requires inline Sex quotas. Clear ${alertParameter(
+      "_prolific2ScreenerSet",
+    )} or select ${alertValue("Standard sample")}.`;
+  }
+  if (!message && country) {
+    const places = Number(
+      t.colB("_online2Participants") || t.colB("_participantsHowMany"),
+    );
+    const maximum = country === "UK" ? 5000 : 4500;
+    if (!Number.isInteger(places) || places < 300 || places > maximum) {
+      message = `${alertParameter(
+        "_prolific3StudyDistribution",
+      )} is ${alertValue(distribution)}. Set ${alertParameter(
+        "_online2Participants",
+      )} to an integer from 300 to ${maximum} for this representative sample.`;
+    }
+  }
+  return message
+    ? [
+        makeAlert({
+          name: "Invalid Prolific study distribution",
+          message,
+          parameters: ["_prolific3StudyDistribution", "_prolific3Location"],
+        }),
+      ]
+    : [];
+};
+
 export const validateExperimentTable = (
   t: ExperimentTable,
   sourceTable?: ExperimentTable,
   validateProlific = true,
 ): Alert[] =>
-  TABLE_CHECKS.flatMap((check) => {
-    const alerts = runSafely(check, t, sourceTable);
-    if (validateProlific || check !== checkParameterTypes) return alerts;
-    return alerts.filter(
-      (alert) =>
-        !alert.parameters.every(
-          (parameter) =>
-            parameter.startsWith("_prolific") ||
-            parameter === "_online2ProlificProjectID",
-        ),
+  [...TABLE_CHECKS, checkProlificStudyDistribution]
+    .flatMap((check) => {
+      const alerts = runSafely(check, t, sourceTable);
+      if (validateProlific || check !== checkParameterTypes) return alerts;
+      return alerts.filter(
+        (alert) =>
+          !alert.parameters.every(
+            (parameter) =>
+              parameter.startsWith("_prolific") ||
+              parameter === "_online2ProlificProjectID",
+          ),
+      );
+    })
+    .sort((a, b) =>
+      // Tie order is snapshot-pinned — keep this exact comparator.
+      // parameters[0] may be undefined (compiler-bug errors); comparisons
+      // with undefined are false, so those sink deterministically.
+      a.parameters[0] > b.parameters[0] ? 1 : -1,
     );
-  }).sort((a, b) =>
-    // Tie order is snapshot-pinned — keep this exact comparator.
-    // parameters[0] may be undefined (compiler-bug errors); comparisons
-    // with undefined are false, so those sink deterministically.
-    a.parameters[0] > b.parameters[0] ? 1 : -1,
-  );

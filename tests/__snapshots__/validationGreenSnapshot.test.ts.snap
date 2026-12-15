@@ -229,6 +229,8 @@ exports[`Part A: example tables qa-instructions-font-sim.csv — error output is
 
 exports[`Part A: example tables qa-instructions-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables qa-invalid-distance-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables qa-multi-condition.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables qa-unequal-counts-sim.csv — error output is unchanged 1`] = `[]`;
@@ -255,6 +257,8 @@ exports[`Part A: example tables questionExperiment.csv — error output is uncha
 
 exports[`Part A: example tables reading-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables reading-invalid-block-distance-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables reading-keypad-questions.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables reading-qa-top-sim.csv — error output is unchanged 1`] = `[]`;
@@ -268,6 +272,8 @@ exports[`Part A: example tables renderer-rebuild-demo-sim.csv — error output i
 exports[`Part A: example tables repeatedLetters-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvp-feedback-colors.csv — error output is unchanged 1`] = `[]`;
+
+exports[`Part A: example tables rsvpReading-context-loss-distance-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables rsvpReading-identify-sim.csv — error output is unchanged 1`] = `[]`;
 

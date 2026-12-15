@@ -577,9 +577,9 @@ export const downloadCommonResources = async (
         if (!dlInnerClient) throw new Error("Not authenticated");
         const format = spreadsheetFormatOf(originalFileName);
 
-        // Pavlovia stores CSV and Numbers files byte-for-byte; Excel is stored
-        // as cell data and has to be rebuilt.
-        if (format === "csv" || format === "numbers") {
+        // Pavlovia stores CSV, Numbers, and ODS files byte-for-byte; Excel is
+        // stored as cell data and has to be rebuilt.
+        if (format === "csv" || format === "numbers" || format === "ods") {
           const content: string = await getBase64FileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
@@ -2307,8 +2307,9 @@ export const gatherUserUploadedFileActions = async (
 
   // add experiment file to root
   const experimentFile = repoFiles.experiment!;
-  if (spreadsheetFormatOf(experimentFile.name) === "numbers") {
-    // A .numbers document is binary; store it byte-for-byte.
+  const experimentFormat = spreadsheetFormatOf(experimentFile.name);
+  if (experimentFormat === "numbers" || experimentFormat === "ods") {
+    // Numbers and OpenDocument files are binary; store them byte-for-byte.
     commitActionList.push({
       action: "create",
       file_path: experimentFile.name,
@@ -2317,7 +2318,7 @@ export const gatherUserUploadedFileActions = async (
     });
   } else {
     let fileData = "";
-    if (experimentFile.name.includes(".csv")) {
+    if (experimentFormat === "csv") {
       fileData = await getFileTextData(experimentFile);
     } else {
       fileData = (await readXLSXFile(experimentFile)) as string;
@@ -2331,7 +2332,7 @@ export const gatherUserUploadedFileActions = async (
   }
   onFileReady?.();
 
-  if (repoFiles.experiment!.name.includes(".xlsx")) {
+  if (experimentFormat === "xlsx") {
     try {
       const sourceWorkbook = await getBase64Data(repoFiles.experiment!);
       commitActionList.push({
@@ -2709,7 +2710,10 @@ export const _createExperimentTask_uploadFiles = async (
     3 + // compatibility, duration, experimentLanguage
     (typekit.kitId !== "" ? 1 : 0) +
     1 + // experiment file
-    (userRepoFiles.experiment?.name.includes(".xlsx") ? 1 : 0) +
+    (userRepoFiles.experiment &&
+    spreadsheetFormatOf(userRepoFiles.experiment.name) === "xlsx"
+      ? 1
+      : 0) +
     userRepoFiles.blockFiles.length +
     userRepoFiles.requestedFonts.length +
     userRepoFiles.requestedForms.length +

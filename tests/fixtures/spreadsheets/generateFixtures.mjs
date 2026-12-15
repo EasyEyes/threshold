@@ -1,5 +1,7 @@
 // Regenerate the SheetJS-written fixtures from minimal.csv:
-//   node tests/fixtures/spreadsheets/generateFixtures.mjs
+//   node tests/fixtures/spreadsheets/generateFixtures.mjs [format ...]
+// With no arguments every format is written; name formats (e.g. "ods") to
+// leave the other fixtures' bytes alone.
 // Cells are typed (booleans, numbers) as a spreadsheet app would store them.
 import * as XLSX from "xlsx";
 import { readFileSync, writeFileSync } from "fs";
@@ -42,7 +44,9 @@ const book = (bookType, tableCount) => {
   return workbook;
 };
 
-for (const bookType of ["xlsx", "numbers"])
+const formats = ["xlsx", "numbers", "ods"];
+const requested = process.argv.slice(2);
+for (const bookType of requested.length ? requested : formats)
   for (const [suffix, tableCount] of [
     ["", 1],
     ["-two-tables", 2],

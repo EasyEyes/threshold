@@ -72,8 +72,9 @@ describe("threshold.js uses the extracted helpers", () => {
     );
   });
 
-  test("currentViewingDistanceCm replaces the 5 rc-distance clamps", () => {
-    expect(count("currentViewingDistanceCm(")).toBeGreaterThanOrEqual(5);
+  test("distance reads use the validating helper everywhere, no raw RC copy remains", () => {
+    expect(count("currentViewingDistanceCm(")).toBe(0);
+    expect(count("requireValidViewingDistanceCm(")).toBeGreaterThanOrEqual(3);
     expect(thresholdSrc).not.toMatch(
       /\? rc\.viewingDistanceCm\.value\s*\n\s*: Math\.min\(viewingDistanceCm\.desired/,
     );

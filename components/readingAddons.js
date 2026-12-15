@@ -328,14 +328,16 @@ export const getThisBlockPagesForAGivenCondition = (
  * @param {*} firstFewWords
  * @returns [readingUsedText, skippedWordsNum]
  */
-const getReadingUsedText = (allCorpus, firstFewWords) => {
+export const getReadingUsedText = (allCorpus, firstFewWords) => {
+  if (!firstFewWords) return [allCorpus, 0];
   const splitCorpusArray = allCorpus.split(firstFewWords);
 
-  if (splitCorpusArray.length === 1)
-    throw new Error(
-      `[READ] Cannot find readingFirstFewWords [${firstFewWords}] in the given corpus`,
+  if (splitCorpusArray.length === 1) {
+    warning(
+      `[READ] Cannot find readingFirstFewWords [${firstFewWords}] in the given corpus. Reading from the start of the corpus.`,
     );
-  else if (splitCorpusArray.length > 2) {
+    return [allCorpus, 0];
+  } else if (splitCorpusArray.length > 2) {
     const possibleInserts = splitCorpusArray.length - 1;
     const randomInsert = getRandomInt(1, possibleInserts);
     const readingUsedText = splitCorpusArray

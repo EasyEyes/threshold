@@ -64,6 +64,14 @@ describe("incrementTrial{Correct,Completed}ThisBlock — mirror invariant", () =
       __esModule: true,
       readi18nPhrases: () => "",
     }));
+    jest.doMock("../components/errorHandling.js", () => ({
+      __esModule: true,
+      warning: jest.fn(),
+    }));
+    jest.doMock("../components/skipTrialOrBlock.js", () => ({
+      __esModule: true,
+      skipTrial: jest.fn(),
+    }));
   });
 
   afterEach(() => {

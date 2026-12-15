@@ -108,6 +108,7 @@ import {
   colorRGBASnippetToRGBA,
   colorRGBSnippetToRGB,
   currentViewingDistanceCm,
+  requireValidViewingDistanceCm,
   cursorNearFixation,
   degreesToPixels,
   distance,
@@ -1301,5 +1302,40 @@ describe("currentViewingDistanceCm", () => {
   });
   test("rc signal present but value undefined → undefined propagates (current behavior)", () => {
     expect(currentViewingDistanceCm({} as any, 40, 100)).toBeUndefined();
+  });
+});
+
+describe("requireValidViewingDistanceCm", () => {
+  test("returns a positive finite RC measurement", () => {
+    expect(requireValidViewingDistanceCm({ value: 45.6 }, 40, 100)).toBe(45.6);
+  });
+
+  test.each([undefined, null])(
+    "keeps the established desired/max fallback when RC has no distance signal: %s",
+    (rc) => {
+      expect(requireValidViewingDistanceCm(rc, 120, 100)).toBe(100);
+    },
+  );
+
+  test.each([
+    ["missing value", {}],
+    ["undefined", { value: undefined }],
+    ["null", { value: null }],
+    ["NaN", { value: NaN }],
+    ["Infinity", { value: Infinity }],
+    ["-Infinity", { value: -Infinity }],
+    ["zero", { value: 0 }],
+    ["negative", { value: -1 }],
+    ["numeric string", { value: "50" }],
+  ])("rejects a present but invalid measurement: %s", (_label, rc) => {
+    expect(() => requireValidViewingDistanceCm(rc, 40, 100)).toThrow(
+      /viewingDistanceCm.*positive finite/,
+    );
+  });
+
+  test("does not silently substitute desired distance for a lost measurement", () => {
+    expect(() =>
+      requireValidViewingDistanceCm({ value: Infinity }, 40, 100),
+    ).toThrow(/Infinity/);
   });
 });

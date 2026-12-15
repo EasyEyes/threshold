@@ -1,9 +1,15 @@
 import { isAdjustmentCondition } from "./adjustmentKinds.ts";
+import { warning } from "./errorHandling.js";
 import { rc, status, viewingDistanceCm } from "./global.js";
 import { replacePlaceholders } from "./multiLang.js";
 import { Screens } from "./multiple-displays/globals.ts";
 import { updateNearestPointFromRc } from "./multiple-displays/utils.ts";
 import { readi18nPhrases } from "./readPhrases.js";
+import { requireValidViewingDistanceCm } from "./viewingDistance.ts";
+
+// One warning per trial while the live distance stays invalid; the counter
+// paints at 2 Hz and must not flood the trial's warning cell.
+let lastInvalidDistanceWarningKey = null;
 
 export function getTrialInfoStr(
   L,
@@ -41,18 +47,36 @@ export function getTrialInfoStr(
   }
 
   if (showViewingDistanceBool) {
-    viewingDistanceCm.current = rc.viewingDistanceCm
-      ? rc.viewingDistanceCm.value
-      : viewingDistanceCm.desired;
-    Screens[0].viewingDistanceCm = viewingDistanceCm.current;
     updateNearestPointFromRc(0, rc);
-
-    res +=
-      " " +
-      replacePlaceholders(
-        readi18nPhrases("T_counterCm", L),
-        viewingDistanceCm.current?.toFixed(1) || viewingDistanceCm.current,
-      );
+    try {
+      const nextViewingDistanceCm = rc.viewingDistanceCm
+        ? requireValidViewingDistanceCm(
+            rc.viewingDistanceCm,
+            viewingDistanceCm.desired,
+            viewingDistanceCm.max,
+          )
+        : viewingDistanceCm.desired;
+      viewingDistanceCm.current = nextViewingDistanceCm;
+      Screens[0].viewingDistanceCm = nextViewingDistanceCm;
+      res +=
+        " " +
+        replacePlaceholders(
+          readi18nPhrases("T_counterCm", L),
+          nextViewingDistanceCm?.toFixed(1) || nextViewingDistanceCm,
+        );
+      lastInvalidDistanceWarningKey = null;
+    } catch (error) {
+      // Display-only: the counter never ends a trial. Omit the distance text
+      // and keep the previous finite geometry. Skipping belongs to the
+      // stimulus-driving boundaries, which validate independently.
+      const key = `${status.block}:${status.trial}`;
+      if (key !== lastInvalidDistanceWarningKey) {
+        lastInvalidDistanceWarningKey = key;
+        warning(
+          `Live viewing distance invalid; distance display hidden. Error: ${error}`,
+        );
+      }
+    }
   }
 
   return res;
@@ -63,9 +87,11 @@ export function getTrialInfoStr(
 let lastUpdateMs = -Infinity;
 const periodMs = 500;
 
-// Force the next liveUpdateTrialCounter call to paint (call at block start).
+// Force the next liveUpdateTrialCounter call to paint (call at block start),
+// and start a fresh invalid-distance warning generation for that block attempt.
 export const resetTrialCounterThrottle = () => {
   lastUpdateMs = -Infinity;
+  lastInvalidDistanceWarningKey = null;
 };
 
 /** Y override when a bottom question section would cover the page-turn hint. */

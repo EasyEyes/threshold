@@ -14,7 +14,7 @@ const fixture = (name: string) =>
   );
 
 describe("preprocessExperimentFile spreadsheet formats", () => {
-  it.each(["numbers", "xlsx"])(
+  it.each(["numbers", "xlsx", "ods"])(
     "stops a .%s with two tables at a fatal alert",
     async (format) => {
       const errors: Alert[] = [];
@@ -48,7 +48,7 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
     const callback = jest.fn();
 
     await preprocessExperimentFile(
-      new File(["block,,1"], "experiment.ods"),
+      new File(["block,,1"], "experiment.rtf"),
       {},
       errors,
       {},
@@ -59,5 +59,28 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
     expect(callback.mock.calls[0][8]).toEqual([
       expect.objectContaining({ name: "Unsupported spreadsheet format" }),
     ]);
+  });
+
+  it("stops a CSV renamed to .ods at a fatal alert", async () => {
+    const errors: Alert[] = [];
+    const callback = jest.fn();
+
+    await preprocessExperimentFile(
+      new File(["block,,1\nconditionName,,A\n"], "experiment.ods"),
+      {},
+      errors,
+      {},
+      false,
+      callback,
+    );
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0][8]).toEqual([
+      expect.objectContaining({
+        name: "Cannot read spreadsheet",
+        kind: "error",
+      }),
+    ]);
+    expect(callback.mock.calls[0][7]).toEqual([]);
   });
 });

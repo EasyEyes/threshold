@@ -11,12 +11,15 @@ import {
 import {
   MULTIPLE_TABLES_MESSAGE,
   SpreadsheetError,
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
   isSpreadsheetFileName,
   validateFormat,
 } from "../preprocess/spreadsheet/validators";
 import { SPREADSHEET_REJECTED } from "../preprocess/alerts";
 import { isExpTableFile } from "../preprocess/utils";
 import { acceptableExtensions } from "../preprocess/constants";
+import { isAcceptableExtension } from "../preprocess/fileUtils";
 
 const fixtures = path.join(__dirname, "fixtures/spreadsheets");
 const bytesOf = (name: string) =>
@@ -34,7 +37,7 @@ const rejection = (run: () => unknown): SpreadsheetError => {
 };
 
 describe("experiment-file recognition", () => {
-  it.each(["a.csv", "a.xlsx", "a.numbers", "A.NUMBERS"])(
+  it.each(["a.csv", "a.xlsx", "a.numbers", "A.NUMBERS", "a.ods", "A.ODS"])(
     "recognizes %s",
     (name) => {
       expect(isSpreadsheetFileName(name)).toBe(true);
@@ -42,24 +45,39 @@ describe("experiment-file recognition", () => {
     },
   );
 
-  it.each(["a.ods", "a.rtf", "a.xls", "a.txt", "a.xlsx.zip", "numbers"])(
+  it.each(["a.rtf", "a.xls", "a.fods", "a.txt", "a.ods.zip", "ods"])(
     "rejects %s",
     (name) => {
       expect(isExpTableFile(new File([], name))).toBe(false);
       const error = rejection(() => validateFormat(name));
       expect(error.code).toBe("unsupportedFormat");
       expect(error.message).toBe(
-        "Choose a .csv, .xlsx, or .numbers spreadsheet.",
+        "Choose a .csv, .xlsx, .numbers, or .ods spreadsheet.",
       );
     },
   );
 
-  it("lets the dropzone accept .numbers files", () => {
+  it("lets Select file accept .numbers and .ods studies", () => {
     expect(acceptableExtensions.experiments).toEqual([
       "csv",
       "xlsx",
       "numbers",
+      "ods",
     ]);
+    expect(isAcceptableExtension("ods")).toBe(true);
+  });
+
+  it("keeps phrase and sound resource spreadsheets to their own formats", () => {
+    expect(acceptableExtensions.phrases).toEqual(["xlsx", "numbers"]);
+    for (const kind of [
+      "impulseResponses",
+      "frequencyResponses",
+      "targetSoundLists",
+    ] as const)
+      expect(acceptableExtensions[kind]).toEqual(["csv", "xlsx", "numbers"]);
+    expect(isPhraseSpreadsheetFileName("study.phrases.ods")).toBe(false);
+    expect(isSoundResourceSpreadsheet("mic.gainVTime.ods")).toBe(false);
+    expect(isSoundResourceSpreadsheet("mic.gainVTime.numbers")).toBe(true);
   });
 });
 
@@ -73,7 +91,7 @@ describe("parseSpreadsheetBytes", () => {
     expect(csvRows).toContainEqual(["targetEccentricityXDeg", "", "-10"]);
   });
 
-  it.each(["numbers", "xlsx"])(
+  it.each(["numbers", "xlsx", "ods"])(
     "reads a single-table .%s into the same rows as the CSV",
     (format) => {
       const result = parse(`minimal.${format}`);
@@ -83,13 +101,16 @@ describe("parseSpreadsheetBytes", () => {
     },
   );
 
-  it("keeps the original .numbers bytes untouched", () => {
-    const bytes = bytesOf("minimal.numbers");
-    const result = parseSpreadsheetBytes("minimal.numbers", bytes);
-    expect(Buffer.from(result.originalBytes)).toEqual(Buffer.from(bytes));
-  });
+  it.each(["numbers", "ods"])(
+    "keeps the original .%s bytes untouched",
+    (format) => {
+      const bytes = bytesOf(`minimal.${format}`);
+      const result = parseSpreadsheetBytes(`minimal.${format}`, bytes);
+      expect(Buffer.from(result.originalBytes)).toEqual(Buffer.from(bytes));
+    },
+  );
 
-  it.each(["numbers", "xlsx"])(
+  it.each(["numbers", "xlsx", "ods"])(
     "rejects a .%s with two tables, naming them",
     (format) => {
       const error = rejection(() => parse(`minimal-two-tables.${format}`));
@@ -110,6 +131,29 @@ describe("parseSpreadsheetBytes", () => {
     const error = rejection(() =>
       parseSpreadsheetBytes(
         "broken.numbers",
+        new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]),
+      ),
+    );
+    expect(error.code).toBe("unreadable");
+  });
+
+  it.each(["minimal.csv", "minimal.xlsx", "minimal-two-tables.xlsx"])(
+    "rejects %s renamed to .ods instead of guessing its format",
+    (source) => {
+      const error = rejection(() =>
+        parseSpreadsheetBytes("renamed.ods", bytesOf(source)),
+      );
+      expect(error.code).toBe("unreadable");
+      expect(error.message).toBe(
+        "renamed.ods is not an OpenDocument spreadsheet. Its name ends in .ods, but its contents are in another format.",
+      );
+    },
+  );
+
+  it("rejects a corrupt ODS file as unreadable", () => {
+    const error = rejection(() =>
+      parseSpreadsheetBytes(
+        "broken.ods",
         new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]),
       ),
     );

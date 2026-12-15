@@ -21,6 +21,7 @@ import {
   validateFontFeatureAnalysis,
   checkReadingCorpusLength,
   checkReadingFoils,
+  checkReadingFirstFewWords,
   checkPhraseFilePresence,
 } from "./experimentFileChecks";
 import { alertParameter, alertValue } from "./alertHtml";
@@ -662,8 +663,7 @@ export const prepareExperimentFileForThreshold = async (
     user.currentExperiment._prolific3ApprovalRate = table.colBOrDefault(
       "_prolific3ApprovalRate",
     );
-    fillCurrentExperiment(
-      "_prolific3StudyDistribution",
+    user.currentExperiment._prolific3StudyDistribution = table.colBOrDefault(
       "_prolific3StudyDistribution",
     );
     fillCurrentExperiment(
@@ -929,6 +929,10 @@ export const prepareExperimentFileForThreshold = async (
           easyeyesResources.textContents as Record<string, string>,
         ),
         ...checkReadingFoils(
+          dataframeFromPapaParsed(parsed),
+          easyeyesResources.textContents as Record<string, string>,
+        ),
+        ...checkReadingFirstFewWords(
           dataframeFromPapaParsed(parsed),
           easyeyesResources.textContents as Record<string, string>,
         ),

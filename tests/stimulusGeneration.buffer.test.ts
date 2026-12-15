@@ -65,6 +65,7 @@ let mockRasterMsPerStim = 0;
 jest.mock("../components/utils", () => ({
   logger: { debug() {}, info() {}, error() {}, warn() {} },
   readTargetTask: jest.fn(() => "identify"),
+  requireValidViewingDistanceCm: jest.fn(() => 50),
 }));
 jest.mock("../components/fontDirection.js", () => ({
   isFontLTR: jest.fn(() => true),

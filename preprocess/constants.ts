@@ -1,4 +1,5 @@
 import {
+  resourceSpreadsheetFormats,
   spreadsheetFormats,
   workbookSpreadsheetFormats,
 } from "./spreadsheet/validators";
@@ -43,9 +44,9 @@ export const acceptableExtensions: IUserFileTypes = {
   folders: ["zip"], // ?
   images: ["png", "jpg", "svg", "jpeg"],
   code: ["js"],
-  impulseResponses: [...spreadsheetFormats],
-  frequencyResponses: [...spreadsheetFormats],
-  targetSoundLists: [...spreadsheetFormats],
+  impulseResponses: [...resourceSpreadsheetFormats],
+  frequencyResponses: [...resourceSpreadsheetFormats],
+  targetSoundLists: [...resourceSpreadsheetFormats],
   phrases: [...workbookSpreadsheetFormats],
 };
 
