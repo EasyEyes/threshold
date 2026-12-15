@@ -747,6 +747,26 @@ export const READING_CORPUS_INSUFFICIENT_FOILS = (o: {
   });
 };
 
+export const READING_FIRST_FEW_WORDS_NOT_FOUND = (o: {
+  condition: number;
+  corpusFile: string;
+  firstFewWords: string;
+}): Alert =>
+  makeAlert({
+    name: `readingFirstFewWords not found in readingCorpus`,
+    message: `${alertParameter(
+      "readingFirstFewWords",
+    )} must occur in ${alertParameter(
+      "readingCorpus",
+    )} exactly, including case and punctuation.`,
+    hint: `The requested string ${alertValue(
+      o.firstFewWords,
+    )}, which does not occur in corpus ${alertValue(
+      o.corpusFile,
+    )}. (column ${blockIndexToColumnLabel(o.condition)}).`,
+    parameters: ["readingFirstFewWords", "readingCorpus"],
+  });
+
 export const IMPULSE_RESPONSE_FILES_MISSING = (
   parameter: string,
   missingFileNameList: string[],

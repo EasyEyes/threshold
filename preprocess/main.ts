@@ -21,6 +21,7 @@ import {
   validateFontFeatureAnalysis,
   checkReadingCorpusLength,
   checkReadingFoils,
+  checkReadingFirstFewWords,
   checkPhraseFilePresence,
 } from "./experimentFileChecks";
 import { alertParameter, alertValue } from "./alertHtml";
@@ -928,6 +929,10 @@ export const prepareExperimentFileForThreshold = async (
           easyeyesResources.textContents as Record<string, string>,
         ),
         ...checkReadingFoils(
+          dataframeFromPapaParsed(parsed),
+          easyeyesResources.textContents as Record<string, string>,
+        ),
+        ...checkReadingFirstFewWords(
           dataframeFromPapaParsed(parsed),
           easyeyesResources.textContents as Record<string, string>,
         ),

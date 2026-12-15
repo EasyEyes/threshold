@@ -29,6 +29,7 @@ import {
   TARGET_SOUND_LIST_FILES_MISSING,
   READING_CORPUS_TOO_SHORT,
   READING_CORPUS_INSUFFICIENT_FOILS,
+  READING_FIRST_FEW_WORDS_NOT_FOUND,
   RESOURCE_LISTING_UNAVAILABLE,
   FONT_NOT_VARIABLE,
   FONT_AXIS_NOT_FOUND,
@@ -819,6 +820,47 @@ export const checkReadingFoils = (
   }
 
   return offendingConditions.map((c) => READING_CORPUS_INSUFFICIENT_FOILS(c));
+};
+
+/**
+ * readingFirstFewWords must occur verbatim in readingCorpus (glossary:
+ * "The EasyEyes compiler flags an error if a nonempty string is not found in
+ * the corpus"). Without this the runtime throws at block start.
+ */
+export const checkReadingFirstFewWords = (
+  df: any,
+  corpusContents: Record<string, string> = {},
+): Alert[] => {
+  const targetKinds = getColumnValuesOrDefaults(df, "targetKind");
+  const readingCorpuses = getColumnValuesOrDefaults(df, "readingCorpus");
+  const firstFewWordsList = getColumnValuesOrDefaults(
+    df,
+    "readingFirstFewWords",
+  );
+  const offendingConditions: {
+    condition: number;
+    corpusFile: string;
+    firstFewWords: string;
+  }[] = [];
+
+  for (let i = 0; i < targetKinds.length; i++) {
+    if (!String(targetKinds[i]).includes("eading")) continue;
+    const corpus = readingCorpuses[i]?.trim();
+    if (!corpus) continue;
+    const firstFewWords = firstFewWordsList[i]?.trim();
+    if (!firstFewWords) continue;
+    const content = corpusContents[corpus];
+    if (content === undefined) continue;
+    if (!content.includes(firstFewWords)) {
+      offendingConditions.push({
+        condition: i,
+        corpusFile: corpus,
+        firstFewWords,
+      });
+    }
+  }
+
+  return offendingConditions.map((c) => READING_FIRST_FEW_WORDS_NOT_FOUND(c));
 };
 
 export const checkImpulseResponsePresence = (
