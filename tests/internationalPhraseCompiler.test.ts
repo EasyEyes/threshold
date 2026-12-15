@@ -268,7 +268,7 @@ it("does not skip the glossary audit for a nonblocking input warning", async () 
   const result = await compile("EE_Translator", "en", sourceIndex, {
     remoteGlossaryAudit: true,
     overrides: {
-      _screenFloat16Bool: "TRUE",
+      _needColorFloat16Bool: "TRUE",
       _screenMeasurePrecision: "test1Digit",
       _screenMeasurePrecisionBackground: "0.5",
     },

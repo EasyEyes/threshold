@@ -1,12 +1,12 @@
 _about,"early device requirement, browser and OS identity rejected"
 _authors,Test
 _needBrowser,"Chrome,Edge"
+_needColorFloat16Bool,FALSE
+_needColorSpace,srgb
 _needDeviceType,desktop
 _needMemoryGB,0
 _needOperatingSystem,macOS,
 _needProcessorCoresMinimum,2
-_screenColorSpace,srgb
-_screenFloat16Bool,FALSE
 block,,1
 calibrateDistanceBool,,TRUE
 conditionName,,letter

@@ -529,7 +529,7 @@ calibrateDistanceBool,,FALSE`,
 _screenDitherBool,TRUE,
 block,,1
 conditionName,,A`,
-      expectName: /_screenDitherBool=TRUE requires _screenFloat16Bool=TRUE/i,
+      expectName: /_screenDitherBool=TRUE requires _needColorFloat16Bool=TRUE/i,
     },
     {
       label: "screenMeasurePrecisionRequiresFloat16",
@@ -538,7 +538,7 @@ _screenMeasurePrecision,test1Digit,
 block,,1
 conditionName,,A`,
       expectName:
-        /_screenMeasurePrecision test requires _screenFloat16Bool=TRUE/i,
+        /_screenMeasurePrecision test requires _needColorFloat16Bool=TRUE/i,
     },
     {
       label: "screenMeasurePrecisionBackground",

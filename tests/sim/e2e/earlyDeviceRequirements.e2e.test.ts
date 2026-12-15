@@ -131,7 +131,7 @@ describe("e2e: every named device requirement rejects before manual setup", () =
         hardwareConcurrency: 8,
         float16Supported: false,
       });
-      expectEarlyRejection(result, "_screenFloat16Bool");
+      expectEarlyRejection(result, "_needColorFloat16Bool");
     },
     90_000,
   );

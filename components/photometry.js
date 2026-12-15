@@ -430,8 +430,8 @@ const readLuminance = async () => {
 // targetKind letter and reading: sample the photometer during the trial.
 //
 // These stimuli are drawn by the canvas pipeline, so — unlike the movie,
-// which plays in a <video> element — they exercise _screenColorSpace,
-// _screenFloat16Bool and _screenDitherBool. The trial has no frame series to
+// which plays in a <video> element — they exercise _needColorSpace,
+// _needColorFloat16Bool and _screenDitherBool. The trial has no frame series to
 // interleave, so the CSV has one row per reading:
 //   luminanceTimeSec  seconds since the requested target onset (negative
 //                     before it) when the reading was requested
@@ -442,7 +442,7 @@ const readLuminance = async () => {
 //                     when a phase boundary (or the end of the window, where
 //                     the response screen appears) fell inside the span
 //   luminanceNits     CIE Y in cd/m^2
-//   xChroma, yChroma  CIE 1931 chromaticity (verifies _screenColorSpace)
+//   xChroma, yChroma  CIE 1931 chromaticity (verifies _needColorSpace)
 // Time zero is the requested target onset: for letter,
 // markingOffsetBeforeTargetOnsetSecs after the trial starts (the results
 // CSV's measured lateness gives the render lag); for reading, the trial's

@@ -93,6 +93,8 @@ const capableColor = (): ScreenColorCapabilities => ({
   displayP3Gamut: true,
   canvasP3Supported: true,
   float16Supported: true,
+  iccProfileHonoredBool: true,
+  canvasColorConvertedBool: true,
 });
 
 const mkRc = (overrides: Rows = {}): any => ({
@@ -169,6 +171,9 @@ test("DEVICE_NEEDS is the complete active legacy result-token inventory", () => 
       "_calibrateDistanceAllowExternalCameraBool",
       "_needBrowser",
       "_needBrowserVersionMinimum",
+      "_needColorFloat16Bool",
+      "_needColorManagementBool",
+      "_needColorSpace",
       "_needDeviceType",
       "_needMemoryGB",
       "_needOperatingSystem",
@@ -605,6 +610,8 @@ test("aggregate needs preserve legacy order and promptRefresh requires screen-on
         displayP3Gamut: false,
         canvasP3Supported: false,
         float16Supported: false,
+        iccProfileHonoredBool: false,
+        canvasColorConvertedBool: false,
       }),
       getWebGLCapabilities: () => ({
         ...capableWebGL(),
@@ -637,4 +644,157 @@ test("aggregate needs preserve legacy order and promptRefresh requires screen-on
   expect(allFailed.unmetNeeds).toEqual(expected);
   expect(allFailed.promptRefresh).toBe(false);
   expectRequirementInvariant(allFailed);
+});
+
+// The two color needs that began as _screen* have _need* names now, and
+// there is a third, _needColorManagementBool. See NAMES in
+// components/screenColorRequirements.ts.
+describe("color needs under their _need* names", () => {
+  const incapableColor = (): ScreenColorCapabilities => ({
+    displayP3Gamut: false,
+    canvasP3Supported: false,
+    float16Supported: false,
+    iccProfileHonoredBool: false,
+    canvasColorConvertedBool: false,
+  });
+  const incapable = { getScreenColorCapabilities: incapableColor };
+
+  test("an unmet need is reported under the new name when the table uses it", () => {
+    const evaluation = evaluate(
+      {
+        rows: {
+          _needColorSpace: ["display-p3"],
+          _needColorFloat16Bool: [true],
+        },
+      },
+      mkRc(),
+      incapable,
+    );
+    expect(evaluation.unmetNeeds).toEqual([
+      "_needColorSpace",
+      "_needColorFloat16Bool",
+    ]);
+    expect(evaluation.requirements.screenColorSpace.need.colorSpace).toBe(
+      "display-p3",
+    );
+    expectRequirementInvariant(evaluation);
+  });
+
+  test("the old names still work, and are reported as the old names", () => {
+    const evaluation = evaluate(
+      {
+        rows: {
+          _screenColorSpace: ["display-p3"],
+          _screenFloat16Bool: [true],
+        },
+      },
+      mkRc(),
+      incapable,
+    );
+    expect(evaluation.unmetNeeds).toEqual([
+      "_screenColorSpace",
+      "_screenFloat16Bool",
+    ]);
+  });
+
+  test("a default under the new name does not cancel a request under the old", () => {
+    // A Glossary that knows both names supplies the default for the one the
+    // table leaves out.
+    const evaluation = evaluate(
+      {
+        rows: {
+          _needColorSpace: ["srgb"],
+          _screenColorSpace: ["display-p3"],
+          _needColorFloat16Bool: [false],
+          _screenFloat16Bool: [true],
+        },
+      },
+      mkRc(),
+      incapable,
+    );
+    expect(evaluation.unmetNeeds).toEqual([
+      "_screenColorSpace",
+      "_screenFloat16Bool",
+    ]);
+  });
+
+  test("the new names are met by a capable browser", () => {
+    const evaluation = evaluate({
+      rows: { _needColorSpace: ["display-p3"], _needColorFloat16Bool: [true] },
+    });
+    expect(evaluation.proceed).toBe(true);
+    expect(evaluation.requirements.screenColorSpace.requiredBool).toBe(true);
+    expect(evaluation.requirements.screenFloat16.requiredBool).toBe(true);
+  });
+
+  test("_needColorManagementBool rejects a browser that ignores ICC profiles", () => {
+    const evaluation = evaluate(
+      { rows: { _needColorManagementBool: [true] } },
+      mkRc(),
+      {
+        getScreenColorCapabilities: () => ({
+          ...capableColor(),
+          iccProfileHonoredBool: false,
+        }),
+      },
+    );
+    expect(evaluation.unmetNeeds).toEqual(["_needColorManagementBool"]);
+    expect(evaluation.proceed).toBe(false);
+    expect(evaluation.requirements.colorManagement.compatibleBool).toBe(false);
+    expectRequirementInvariant(evaluation);
+  });
+
+  // The Glossary's test is the ICC one. Firefox 137 honors ICC profiles but
+  // hands a Display-P3 WebGL canvas over unconverted: it must pass.
+  test("_needColorManagementBool does not depend on canvas conversion", () => {
+    const evaluation = evaluate(
+      { rows: { _needColorManagementBool: [true] } },
+      mkRc(),
+      {
+        getScreenColorCapabilities: () => ({
+          ...capableColor(),
+          canvasColorConvertedBool: false,
+        }),
+      },
+    );
+    expect(evaluation.unmetNeeds).toEqual([]);
+    expect(evaluation.proceed).toBe(true);
+  });
+
+  // On by default for every study: an inconclusive test (a blocked image,
+  // canvas noise from fingerprinting protection) must not reject anyone.
+  test("_needColorManagementBool does not reject when the test could not tell", () => {
+    const evaluation = evaluate(
+      { rows: { _needColorManagementBool: [true] } },
+      mkRc(),
+      {
+        getScreenColorCapabilities: () => ({
+          ...capableColor(),
+          iccProfileHonoredBool: null,
+        }),
+      },
+    );
+    expect(evaluation.unmetNeeds).toEqual([]);
+    expect(evaluation.proceed).toBe(true);
+    expectRequirementInvariant(evaluation);
+  });
+
+  test("_needColorManagementBool accepts a browser that does", () => {
+    const evaluation = evaluate({
+      rows: { _needColorManagementBool: [true] },
+    });
+    expect(evaluation.proceed).toBe(true);
+    expect(evaluation.requirements.colorManagement.requiredBool).toBe(true);
+    expect(evaluation.requirements.colorManagement.compatibleBool).toBe(true);
+  });
+
+  test("color management is not required, and not probed, unless asked for", () => {
+    const probe = jest.fn(incapableColor);
+    const evaluation = evaluate({}, mkRc(), {
+      getScreenColorCapabilities: probe,
+    });
+    expect(evaluation.proceed).toBe(true);
+    expect(evaluation.requirements.colorManagement.requiredBool).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
+  });
 });

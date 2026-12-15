@@ -433,7 +433,7 @@ describe("display precision test (source contracts)", () => {
       src.indexOf("async function colorPipelineTestPageRoutine"),
     );
     expect(routineBody).toMatch(/showDisplayPrecisionTest\(\{/);
-    expect(routineBody).toMatch(/logScreenColorPipelineReport\(psychoJS\)/);
+    expect(routineBody).toMatch(/logScreenColorPipelineReport\(psychoJS, rc\)/);
   });
 
   test("the test suspends dither, measures, sets the LSB, then resumes", () => {

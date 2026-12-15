@@ -1070,7 +1070,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   // EasyEyes color pipeline (color management / Display-P3 / float16 /
   // dither). Must be configured BEFORE the window (and its WebGL context)
   // is created. Governed by the experiment-wide glossary parameters
-  // _screenColorSpace, _screenFloat16Bool, and _screenDitherBool; URL
+  // _needColorSpace, _needColorFloat16Bool, and _screenDitherBool; URL
   // overrides for these exist only under ?colorPipelineProbe /
   // ?colorPipelineLog instrumentation. Inert by default.
   configureScreenColorPipeline(paramReader);
@@ -1101,7 +1101,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     });
   }
 
-  logScreenColorPipelineReport(psychoJS);
+  logScreenColorPipelineReport(psychoJS, rc);
 
   // _screenColorCheckBool: the in-app ColorCAL test page needs the
   // probe regardless of URL parameters.
@@ -1368,7 +1368,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   // re-recorded here because the boot-time logScreenColorPipelineReport
   // call precedes psychoJS.start() (no ExperimentHandler yet, so its
   // addData is skipped) and because the dither LSB may just have changed.
-  // Color-pipeline params (_screenColorSpace/_screenFloat16Bool/
+  // Color-pipeline params (_needColorSpace/_needColorFloat16Bool/
   // _screenDitherBool) are applied at openWindow, long before this point;
   // moving the test earlier does not change what the pipe measures.
   async function displayPrecisionTestRoutine() {
@@ -1388,12 +1388,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         flicker: resolveScreenMeasurePrecisionFlickerBool(paramReader),
         flickerHz: resolveScreenMeasurePrecisionFlickerHz(paramReader),
       });
-    logScreenColorPipelineReport(psychoJS);
+    logScreenColorPipelineReport(psychoJS, rc);
     return Scheduler.Event.NEXT;
   }
 
   // _screenColorCheckBool: scientist's ColorCAL test page for the
-  // color pipeline (_screenColorSpace/_screenFloat16Bool/_screenDitherBool),
+  // color pipeline (_needColorSpace/_needColorFloat16Bool/_screenDitherBool),
   // shown after camera choice and before RC size/distance calibration
   // (and after the display-precision test, so it sees the chosen dither
   // LSB). No-op for ordinary experiments. Pipeline was already configured

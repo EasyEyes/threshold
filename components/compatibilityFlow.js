@@ -58,6 +58,7 @@ import {
   simulateActive,
 } from "./simulatedState.ts";
 import { showTitlePage } from "./titlePage.js";
+import { prepareScreenColorCapabilities } from "./screenColorRequirements.ts";
 import { formCalibrationList } from "./useCalibration";
 import { renderMarkdown } from "./markdownInline.js";
 import { neededSoundOutputKinds } from "./soundOutput";
@@ -758,6 +759,12 @@ export const runDeviceCompatibilityFlow = async ({
     EasyEyesPeer,
     quitPsychoJS,
   };
+
+  // The ICC color-management test (_needColorManagementBool) decodes an
+  // image, and the device evaluation is synchronous so that a verdict is
+  // published the moment it is known. Finish the test here, before the
+  // first verdict. A few milliseconds; never rejects; at most 3 s.
+  await prepareScreenColorCapabilities(rc);
 
   // Record the initial verdict before any interactive step can be abandoned.
   // Decisive failures skip title/camera and go straight to the same

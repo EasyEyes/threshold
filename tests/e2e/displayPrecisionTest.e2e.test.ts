@@ -54,7 +54,7 @@ test.describe("visual display-precision test", () => {
     test.setTimeout(180000);
     const result = await runToResult(
       page,
-      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE",
+      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE",
     );
 
     expect(result.mode).toBe("test1Digit");
@@ -105,7 +105,7 @@ test.describe("visual display-precision test", () => {
     test.setTimeout(180000);
     const result = await runToResult(
       page,
-      "_screenMeasurePrecision=test2Digits&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE",
+      "_screenMeasurePrecision=test2Digits&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE",
     );
 
     expect(result.mode).toBe("test2Digits");
@@ -130,7 +130,7 @@ test.describe("visual display-precision test", () => {
     // float16(0.08) = 0.080017089844, and it is NOT on the 8-/10-bit grid.
     const result = await runToResult(
       page,
-      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE&_screenMeasurePrecisionBackground=0.08",
+      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&_screenMeasurePrecisionBackground=0.08",
     );
     expect(result.valid).toBe(true);
     expect(result.pedestal).toBeCloseTo(0.080017089844, 9);
@@ -146,7 +146,7 @@ test.describe("visual display-precision test", () => {
     test.setTimeout(180000);
     const result = await runToResult(
       page,
-      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE&_screenMeasurePrecisionFlickerBool=TRUE&_screenMeasurePrecisionFlickerHz=8",
+      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&_screenMeasurePrecisionFlickerBool=TRUE&_screenMeasurePrecisionFlickerHz=8",
     );
     expect(result.valid).toBe(true);
     expect(result.flicker.enabled).toBe(true);
@@ -168,7 +168,7 @@ test.describe("visual display-precision test", () => {
     test.setTimeout(180000);
     const result = await runToResult(
       page,
-      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE",
+      "_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE",
     );
     expect(result.flicker.enabled).toBe(false);
     expect(result.flicker.swaps).toBe(0);
@@ -205,7 +205,7 @@ test.describe("visual display-precision test", () => {
     // precision routine, so its appearance proves the routine ran and
     // declined even though dither is on.
     await page.goto(
-      `${EXPERIMENT}?_screenColorCheckBool=TRUE&_screenDitherBool=TRUE&_screenFloat16Bool=TRUE&seed=1`,
+      `${EXPERIMENT}?_screenColorCheckBool=TRUE&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&seed=1`,
     );
     await page
       .locator("[data-ee-color-pipeline-test-page]")

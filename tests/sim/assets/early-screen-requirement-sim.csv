@@ -1,11 +1,11 @@
 _about,"early device requirement, screen too small"
 _authors,Test
 _needBrowser,all
+_needColorFloat16Bool,FALSE
+_needColorSpace,srgb
 _needDeviceType,desktop
 _needMemoryGB,0
 _needProcessorCoresMinimum,0
-_screenColorSpace,srgb
-_screenFloat16Bool,FALSE
 block,,1
 calibrateDistanceBool,,TRUE
 conditionName,,letter

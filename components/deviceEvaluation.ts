@@ -44,6 +44,12 @@ export const DEVICE_NEEDS = [
   "_needScreenHeightDeg",
   "_screenColorSpace",
   "_screenFloat16Bool",
+  // The _need* names of the two above (see screenColorRequirements.ts),
+  // and the color-management need. An unmet color need is reported under
+  // the name the experiment used.
+  "_needColorSpace",
+  "_needColorFloat16Bool",
+  "_needColorManagementBool",
   "_needWebGL",
   "_needSoundOutput",
 ] as const;
@@ -59,6 +65,7 @@ export type DeviceRequirementKey =
   | "soundOutputSelectability"
   | "screenColorSpace"
   | "screenFloat16"
+  | "colorManagement"
   | "webgl"
   | "camera"
   | "headphoneCheck";
@@ -122,6 +129,9 @@ export interface ScreenColorNeed {
 export interface Float16Need {
   requestedBool: boolean;
 }
+export interface ColorManagementNeed {
+  requestedBool: boolean;
+}
 export type CameraIncorporation = "built-in" | "external" | "unknown" | "";
 export interface CameraValue {
   incorporation: CameraIncorporation;
@@ -157,6 +167,10 @@ export interface DeviceEvaluation {
     screenFloat16: DeviceRequirementEvaluation<
       ScreenColorCapabilities,
       Float16Need
+    >;
+    colorManagement: DeviceRequirementEvaluation<
+      ScreenColorCapabilities,
+      ColorManagementNeed
     >;
     webgl: DeviceRequirementEvaluation<WebGLCapabilities, WebGLNeed>;
     camera: DeviceRequirementEvaluation<CameraValue, CameraNeed>;
@@ -459,6 +473,7 @@ const aggregateDeviceNeeds = (
     ...requirementNeeds(requirements.screenResolution),
     ...requirementNeeds(requirements.screenColorSpace),
     ...requirementNeeds(requirements.screenFloat16),
+    ...requirementNeeds(requirements.colorManagement),
     ...requirementNeeds(requirements.webgl),
     ...requirementNeeds(requirements.headphoneCheck),
   ].filter((need, index, all) => all.indexOf(need) === index);
@@ -651,7 +666,10 @@ const evaluateDeviceRequirementsInner = (
   completedRequirements.soundOutputSelectability = soundOutputSelectability;
 
   const colorNeeds = readScreenColorNeeds(reader);
-  const anyColorNeed = colorNeeds.needsWideGamut || colorNeeds.needsFloat16;
+  const anyColorNeed =
+    colorNeeds.needsWideGamut ||
+    colorNeeds.needsFloat16 ||
+    colorNeeds.needsColorManagement;
   const colorCapabilities = anyColorNeed
     ? getCachedScreenColorCapabilities(rc, options.getScreenColorCapabilities)
     : null;
@@ -660,7 +678,7 @@ const evaluateDeviceRequirementsInner = (
       ? known(colorCapabilities)
       : unknown<ScreenColorCapabilities>(),
     need: {
-      colorSpace: stringValue(readIfKnown(reader, "_screenColorSpace"), "srgb"),
+      colorSpace: colorNeeds.needsWideGamut ? "display-p3" : "srgb",
     },
     requiredBool: colorNeeds.needsWideGamut,
     unmetNeeds:
@@ -668,7 +686,7 @@ const evaluateDeviceRequirementsInner = (
       !(
         colorCapabilities?.displayP3Gamut && colorCapabilities.canvasP3Supported
       )
-        ? ["_screenColorSpace"]
+        ? [colorNeeds.colorSpaceName as DeviceNeed]
         : [],
   });
   const screenFloat16 = makeRequirement({
@@ -679,9 +697,27 @@ const evaluateDeviceRequirementsInner = (
     requiredBool: colorNeeds.needsFloat16,
     unmetNeeds:
       colorNeeds.needsFloat16 && !colorCapabilities?.float16Supported
-        ? ["_screenFloat16Bool"]
+        ? [colorNeeds.float16Name as DeviceNeed]
         : [],
   });
+  // _needColorManagementBool: the browser must honor ICC color profiles
+  // (see ICC COLOR MANAGEMENT in screenColorRequirements.ts). Unmet only
+  // when the test saw the profile ignored. When the test could not tell
+  // (null), the computer is not rejected: this need is on by default for
+  // every study, and an inconclusive test is no evidence against a browser.
+  const colorManagement = makeRequirement({
+    value: colorCapabilities
+      ? known(colorCapabilities)
+      : unknown<ScreenColorCapabilities>(),
+    need: { requestedBool: colorNeeds.needsColorManagement },
+    requiredBool: colorNeeds.needsColorManagement,
+    unmetNeeds:
+      colorNeeds.needsColorManagement &&
+      colorCapabilities?.iccProfileHonoredBool === false
+        ? ["_needColorManagementBool"]
+        : [],
+  });
+  completedRequirements.colorManagement = colorManagement;
   completedRequirements.screenFloat16 = screenFloat16;
   completedRequirements.screenColorSpace = screenColorSpace;
 
@@ -776,6 +812,7 @@ const evaluateDeviceRequirementsInner = (
       soundOutputSelectability,
       screenColorSpace,
       screenFloat16,
+      colorManagement,
       webgl,
       camera,
       headphoneCheck,

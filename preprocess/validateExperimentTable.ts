@@ -53,6 +53,7 @@ import {
   questCriterionError,
 } from "../components/questMath";
 import { FONT_COLOR_NAME, isColorName } from "../components/colorVariables";
+import { FLOAT16_NAMES } from "../components/screenColorRequirements";
 import {
   hasLigatureContradiction,
   variantLigaturesToFeatureEntries,
@@ -498,27 +499,35 @@ const checkCalibrateDistanceCheckRequiresDistance = (
   ];
 };
 
+// The float16 need has a new name and an old one (see NAMES in
+// components/screenColorRequirements.ts). It is requested when either name
+// is TRUE, and messages use the name this Glossary knows (new name first).
+const float16Requested = (t: ExperimentTable): boolean =>
+  FLOAT16_NAMES.some((name) => t.colBOrDefault(name).toUpperCase() === "TRUE");
+const float16Name = (t: ExperimentTable): string =>
+  FLOAT16_NAMES.find((name) => t.glossary(name)) ??
+  FLOAT16_NAMES[FLOAT16_NAMES.length - 1];
+
 // Noisy-bit dithering (_screenDitherBool) needs the full-precision (float16)
-// drawing path (_screenFloat16Bool): dithering an image that has already been
+// drawing path (_needColorFloat16Bool): dithering an image that has already been
 // rounded to 8 bits adds visible noise without adding any precision, which is
 // worse than not dithering at all.
 const checkScreenDitherRequiresFloat16 = (t: ExperimentTable): Alert[] => {
   const wantsDither =
     t.colBOrDefault("_screenDitherBool").toUpperCase() === "TRUE";
   if (!wantsDither) return [];
-  const wantsFloat16 =
-    t.colBOrDefault("_screenFloat16Bool").toUpperCase() === "TRUE";
-  if (wantsFloat16) return [];
+  if (float16Requested(t)) return [];
+  const float16 = float16Name(t);
   return [
     makeAlert({
-      name: "_screenDitherBool=TRUE requires _screenFloat16Bool=TRUE",
+      name: `_screenDitherBool=TRUE requires ${float16}=TRUE`,
       message: `Noisy-bit dithering needs the full-precision (float16) drawing path. Dithering an image that has already been rounded to 8 bits adds visible noise without adding any precision, which is worse than not dithering at all.`,
-      hint: `Set ${alertParameter("_screenFloat16Bool")} to ${alertValue(
+      hint: `Set ${alertParameter(float16)} to ${alertValue(
         "TRUE",
       )} (needs Chrome or Edge version 122 or later), or set ${alertParameter(
         "_screenDitherBool",
       )} to ${alertValue("FALSE")}.`,
-      parameters: ["_screenDitherBool", "_screenFloat16Bool"],
+      parameters: ["_screenDitherBool", float16],
     }),
   ];
 };
@@ -526,7 +535,7 @@ const checkScreenDitherRequiresFloat16 = (t: ExperimentTable): Alert[] => {
 // The visual display-precision test (_screenMeasurePrecision = test1Digit |
 // test2Digits) presents digits at code increments smaller than one 8-bit step
 // and asks whether the DISPLAY resolves them. That only works with the
-// full-precision (float16) drawing path (_screenFloat16Bool): on an 8-bit
+// full-precision (float16) drawing path (_needColorFloat16Bool): on an 8-bit
 // buffer those increments are rounded off before they reach the display, so
 // the test would characterize the browser's own buffer, not the display, and
 // could never report more than 8 bits. (Tolerant of the singular/plural slip
@@ -538,19 +547,18 @@ const checkScreenMeasurePrecisionRequiresFloat16 = (
   const wantsTest =
     mode.startsWith("test1digit") || mode.startsWith("test2digit");
   if (!wantsTest) return [];
-  const wantsFloat16 =
-    t.colBOrDefault("_screenFloat16Bool").toUpperCase() === "TRUE";
-  if (wantsFloat16) return [];
+  if (float16Requested(t)) return [];
+  const float16 = float16Name(t);
   return [
     makeAlert({
-      name: "_screenMeasurePrecision test requires _screenFloat16Bool=TRUE",
+      name: `_screenMeasurePrecision test requires ${float16}=TRUE`,
       message: `The display-precision test presents digits at increments smaller than one 8-bit step and asks whether the display can show them. That needs the full-precision (float16) drawing path; on an 8-bit buffer the digits are rounded off before they reach the display, so the test would measure the browser's own buffer, not the display.`,
-      hint: `Set ${alertParameter("_screenFloat16Bool")} to ${alertValue(
+      hint: `Set ${alertParameter(float16)} to ${alertValue(
         "TRUE",
       )} (needs Chrome or Edge version 122 or later), or set ${alertParameter(
         "_screenMeasurePrecision",
       )} to ${alertValue("assume8Bit")}.`,
-      parameters: ["_screenMeasurePrecision", "_screenFloat16Bool"],
+      parameters: ["_screenMeasurePrecision", float16],
     }),
   ];
 };

@@ -140,7 +140,7 @@ def load_results_csv(folder: Path) -> dict:
             kind = (r.get("trialKind") or "").strip()
             if kind:
                 c["trialKinds"][kind] += 1
-            for key in ("_screenDitherBool", "_screenFloat16Bool", "_screenColorSpace", "screenDitherLsb", "displayPrecisionBits"):
+            for key in ("_screenDitherBool", "_needColorFloat16Bool", "_needColorSpace", "_screenFloat16Bool", "_screenColorSpace", "screenDitherLsb", "displayPrecisionBits"):
                 v = (r.get(key) or "").strip()
                 if v and key not in info["pipeline"]:
                     info["pipeline"][key] = v

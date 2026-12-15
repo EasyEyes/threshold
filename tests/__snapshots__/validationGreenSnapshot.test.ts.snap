@@ -192,10 +192,10 @@ exports[`Part A: example tables manual-recalibrate-test.csv — error output is 
 [
   {
     "context": "preprocessor",
-    "hint": "Use <span class="alert-parameter">needKeypadBeyondCm</span> instead.",
+    "hint": "All parameters are case-sensitive.",
     "kind": "error",
-    "message": "",
-    "name": "Parameter is obsolete",
+    "message": "This parameter is not defined in the Parameter Glossary. The closest supported parameter is <span class="alert-parameter">needKeypadBeyondCm</span> (needKeypadBeyondCm<span class="alert-deleted">EasyEyes</span>) &#8212 is that what you meant?",
+    "name": "Parameter is unrecognized",
     "parameters": [
       "needEasyEyesKeypadBeyondCm",
     ],
@@ -362,7 +362,7 @@ exports[`Part A: example tables test-many-errors.csv — error output is unchang
     "context": "preprocessor",
     "hint": "The erroneous value is:  <code class="alert-value">read</code> [column E]. ",
     "kind": "error",
-    "message": "All values for the parameter <span class="alert-parameter">targetTask</span> must be <code class="alert-value">categorical</code>. Valid categories are: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">adjust</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">questionAnswer</code>.",
+    "message": "All values for the parameter <span class="alert-parameter">targetTask</span> must be <code class="alert-value">categorical</code>. Valid categories are: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">adjust</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">questionAnswer</code>, <code class="alert-value">adjustToEquiluminance</code>, <code class="alert-value">adjustToUniqueRed</code>, <code class="alert-value">adjustToUniqueGreen</code>, <code class="alert-value">adjustToUniqueBlue</code>, <code class="alert-value">adjustToUniqueYellow</code>.",
     "name": "Parameter contains values of the wrong type",
     "parameters": [
       "targetTask",
@@ -1630,13 +1630,13 @@ exports[`Part B: per-check trigger scenarios screenDitherRequiresFloat16 — fir
 [
   {
     "context": "preprocessor",
-    "hint": "Set <span class="alert-parameter">_screenFloat16Bool</span> to <code class="alert-value">TRUE</code> (needs Chrome or Edge version 122 or later), or set <span class="alert-parameter">_screenDitherBool</span> to <code class="alert-value">FALSE</code>.",
+    "hint": "Set <span class="alert-parameter">_needColorFloat16Bool</span> to <code class="alert-value">TRUE</code> (needs Chrome or Edge version 122 or later), or set <span class="alert-parameter">_screenDitherBool</span> to <code class="alert-value">FALSE</code>.",
     "kind": "error",
     "message": "Noisy-bit dithering needs the full-precision (float16) drawing path. Dithering an image that has already been rounded to 8 bits adds visible noise without adding any precision, which is worse than not dithering at all.",
-    "name": "_screenDitherBool=TRUE requires _screenFloat16Bool=TRUE",
+    "name": "_screenDitherBool=TRUE requires _needColorFloat16Bool=TRUE",
     "parameters": [
       "_screenDitherBool",
-      "_screenFloat16Bool",
+      "_needColorFloat16Bool",
     ],
   },
   {
@@ -1706,13 +1706,13 @@ exports[`Part B: per-check trigger scenarios screenMeasurePrecisionRequiresFloat
 [
   {
     "context": "preprocessor",
-    "hint": "Set <span class="alert-parameter">_screenFloat16Bool</span> to <code class="alert-value">TRUE</code> (needs Chrome or Edge version 122 or later), or set <span class="alert-parameter">_screenMeasurePrecision</span> to <code class="alert-value">assume8Bit</code>.",
+    "hint": "Set <span class="alert-parameter">_needColorFloat16Bool</span> to <code class="alert-value">TRUE</code> (needs Chrome or Edge version 122 or later), or set <span class="alert-parameter">_screenMeasurePrecision</span> to <code class="alert-value">assume8Bit</code>.",
     "kind": "error",
     "message": "The display-precision test presents digits at increments smaller than one 8-bit step and asks whether the display can show them. That needs the full-precision (float16) drawing path; on an 8-bit buffer the digits are rounded off before they reach the display, so the test would measure the browser's own buffer, not the display.",
-    "name": "_screenMeasurePrecision test requires _screenFloat16Bool=TRUE",
+    "name": "_screenMeasurePrecision test requires _needColorFloat16Bool=TRUE",
     "parameters": [
       "_screenMeasurePrecision",
-      "_screenFloat16Bool",
+      "_needColorFloat16Bool",
     ],
   },
   {
@@ -2073,16 +2073,6 @@ exports[`Part B: per-check trigger scenarios uniqueHueScreenColor — fires its 
     "name": "screenColorRGBA is too dark or too light for a unique hue",
     "parameters": [
       "screenColorRGBA",
-    ],
-  },
-  {
-    "context": "preprocessor",
-    "hint": "The erroneous value is:  <code class="alert-value">adjustToUniqueRed</code> [column C]. ",
-    "kind": "error",
-    "message": "All values for the parameter <span class="alert-parameter">targetTask</span> must be <code class="alert-value">categorical</code>. Valid categories are: <code class="alert-value">identify</code>, <code class="alert-value">detect</code>, <code class="alert-value">adjust</code>, <code class="alert-value">questionAndAnswer</code>, <code class="alert-value">questionAnswer</code>.",
-    "name": "Parameter contains values of the wrong type",
-    "parameters": [
-      "targetTask",
     ],
   },
 ]

@@ -83,7 +83,7 @@ const GENERIC_INCOMPATIBLE_LABELS = new Set([
 /**
  * Route a termination reason to its results-CSV columns: `unmetNeeds` holds
  * ONLY true unmet needs — underscore glossary parameters (e.g.
- * _needMemoryGB, _screenColorSpace) that Shiny links to their glossary
+ * _needMemoryGB, _needColorSpace) that Shiny links to their glossary
  * entries — while every termination LABEL (fullscreenQuit,
  * participant:tabClosed:…, rc:…, _crash:…, and the one-word legacy codes)
  * goes to the `error` column, which Shiny links to the EasyEyes Error

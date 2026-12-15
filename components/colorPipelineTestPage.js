@@ -30,7 +30,7 @@
  *      CSV column.
  *
  * The tests exercise whatever pipeline the experiment booted with
- * (_screenColorSpace / _screenFloat16Bool / _screenDitherBool). Because the
+ * (_needColorSpace / _needColorFloat16Bool / _screenDitherBool). Because the
  * page implies instrumentation mode, those three are URL-overridable, so
  * control conditions (e.g. dither OFF) are one reload away — no recompile.
  * Method details: tests/e2e/COLOR_PIPELINE_PHOTOMETER_PROTOCOL.md.
@@ -800,7 +800,7 @@ const TESTS = [
       "plateaus; with _screenDitherBool=TRUE the same steps should form a " +
       "strictly increasing ramp. This run tests the pipeline configuration " +
       "the experiment booted with (shown above); for the dither-OFF " +
-      "control, reload with ?_screenDitherBool=FALSE&_screenFloat16Bool=FALSE " +
+      "control, reload with ?_screenDitherBool=FALSE&_needColorFloat16Bool=FALSE " +
       "appended to the URL and run again.",
     fields: [
       {
@@ -912,13 +912,13 @@ const TESTS = [
     title: "Chromatic pairs & color-space tagging",
     blurb:
       "Shows the text block in saturated colors and measures CIE chromaticity " +
-      "(x, y) with the ColorCAL. With _screenColorSpace=srgb, red should land " +
+      "(x, y) with the ColorCAL. With _needColorSpace=srgb, red should land " +
       "near sRGB red (x, y ≈ 0.640, 0.330); with display-p3 on a wide-gamut " +
       "display, near P3 red (≈ 0.680, 0.320) — green and blue shift " +
       "analogously, and white/grays must NOT move (the two spaces share the " +
       "white point). On an sRGB-limited panel both taggings land on the " +
       "panel's own primaries. Run once per tagging: reload with " +
-      "?_screenColorSpace=display-p3 (or =srgb) appended to the URL to switch.",
+      "?_needColorSpace=display-p3 (or =srgb) appended to the URL to switch.",
     fields: [
       {
         key: "colors",
@@ -1287,7 +1287,7 @@ const TESTS = [
         }; color space ${escapeHtml(String(pipelineReport.colorSpace))}.</p>` +
         (pipelineReport.float16Backbuffer
           ? ""
-          : `<p style="color:#b42318"><strong>Warning:</strong> the drawing buffer was not float16, so every code finer than 1/255 was quantized in the browser's own buffer before reaching the display. The sub-8-bit rows below characterize the buffer, not the panel. Reload with ?_screenFloat16Bool=TRUE (Chrome/Edge ≥ 122) for a valid run.</p>`);
+          : `<p style="color:#b42318"><strong>Warning:</strong> the drawing buffer was not float16, so every code finer than 1/255 was quantized in the browser's own buffer before reaching the display. The sub-8-bit rows below characterize the buffer, not the panel. Reload with ?_needColorFloat16Bool=TRUE (Chrome/Edge ≥ 122) for a valid run.</p>`);
 
       const transferHtml =
         transferPoints.length >= 2

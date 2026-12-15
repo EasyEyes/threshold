@@ -5,8 +5,11 @@
  * The pipeline is governed by experiment-wide (underscore) glossary
  * parameters, set by the scientist in the experiment spreadsheet:
  *
- *   _screenColorSpace        ("srgb" | "display-p3", default "srgb")
- *   _screenFloat16Bool       (default FALSE; Chromium-only, ignored elsewhere)
+ *   _needColorSpace          ("srgb" | "display-p3", default "srgb";
+ *                             formerly _screenColorSpace, still accepted)
+ *   _needColorFloat16Bool    (default FALSE; formerly _screenFloat16Bool,
+ *                             still accepted; needs a browser whose WebGL
+ *                             drawing buffer can hold float16)
  *   _screenDitherBool        (default FALSE; works in any browser with
  *                             renderable float16 textures)
  *   _screenMeasurePrecision  ("assume8Bit" | "test1Digit" | "test2Digits",
@@ -23,8 +26,8 @@
  *   _screenMeasurePrecisionFlickerHz
  *                            (0…30, default 8; complete cycles per second)
  *
- * URL query overrides (e.g. ?_screenColorSpace=display-p3&
- * _screenFloat16Bool=TRUE&_screenDitherBool=TRUE) are honored ONLY while
+ * URL query overrides (e.g. ?_needColorSpace=display-p3&
+ * _needColorFloat16Bool=TRUE&_screenDitherBool=TRUE) are honored ONLY while
  * the color instrumentation is active (?colorPipelineProbe or
  * ?colorPipelineLog): tests and manual probing need to exercise every
  * configuration against a single compiled experiment, but participant runs
@@ -35,7 +38,8 @@
  * window creation). After the window opens, logScreenColorPipelineReport()
  * records requested-vs-achieved state to the console, to
  * window.__EEcolorPipeline, and (when possible) to the results CSV as
- * `screenColorPipeline`.
+ * `screenColorPipeline`. Its `detected` entry holds what the browser can
+ * do (see detectedCapabilities).
  */
 
 import {
@@ -43,6 +47,12 @@ import {
   getColorPipelineReport,
 } from "../psychojs/src/util/ColorPipeline.js";
 import { getGlossary } from "../parameters/glossaryRegistry";
+import {
+  COLOR_SPACE_NAMES,
+  FLOAT16_NAMES,
+  getScreenColorCapabilities,
+  setColorReportRecorder,
+} from "./screenColorRequirements.ts";
 import {
   DEFAULT_FLICKER_HZ,
   PEDESTAL_CODE,
@@ -164,17 +174,51 @@ const resolveScreenParam = (paramReader, name, parser) => {
   return parsed;
 };
 
+/**
+ * Resolve a parameter that has a new name and an old one (see NAMES in
+ * screenColorRequirements.ts). A URL override under either name wins, as
+ * for any _screen* parameter. Otherwise the request is in force when ANY
+ * name asks for it (`asks`), since the Glossary an experiment was compiled
+ * against may know only one of the names and supplies a default for each
+ * name it knows.
+ */
+const resolveRenamedScreenParam = (paramReader, names, parser, asks) => {
+  const overridesAllowed =
+    instrumentationActive() || colorPipelineTestRequested(paramReader);
+  if (overridesAllowed)
+    for (const name of names) {
+      const fromUrl = urlParam(name);
+      if (typeof fromUrl === "undefined") continue;
+      const parsed = parser(fromUrl);
+      if (typeof parsed !== "undefined") {
+        console.warn(
+          `[EasyEyes color pipeline] ${name} = ${fromUrl} from URL override (instrumentation mode)`,
+        );
+        return parsed;
+      }
+      console.warn(
+        `[EasyEyes color pipeline] ignoring invalid URL override ${name} = ${fromUrl}`,
+      );
+    }
+  const values = names
+    .map((name) => parser(readGlobalParam(paramReader, name)))
+    .filter((value) => typeof value !== "undefined");
+  return values.find(asks) ?? values[0];
+};
+
 export const configureScreenColorPipeline = (paramReader) => {
   configureColorPipeline({
-    colorSpace: resolveScreenParam(
+    colorSpace: resolveRenamedScreenParam(
       paramReader,
-      "_screenColorSpace",
+      COLOR_SPACE_NAMES,
       parseColorSpace,
+      (value) => value === "display-p3",
     ),
-    float16Bool: resolveScreenParam(
+    float16Bool: resolveRenamedScreenParam(
       paramReader,
-      "_screenFloat16Bool",
+      FLOAT16_NAMES,
       parseBoolLike,
+      (value) => value === true,
     ),
     ditherBool: resolveScreenParam(
       paramReader,
@@ -251,8 +295,49 @@ export const resolveScreenMeasurePrecisionFlickerHz = (paramReader) =>
     parseFlickerHz,
   ) ?? DEFAULT_FLICKER_HZ;
 
-export const logScreenColorPipelineReport = (psychoJS) => {
-  const report = getColorPipelineReport();
+/**
+ * What this browser can do, whether or not the experiment asks for it:
+ * displayP3Gamut, canvasP3Supported, float16Supported, colorManagedBool
+ * (see detectScreenColorCapabilities). Recorded for every participant so
+ * the scientist can see what a color need would cost in rejected
+ * computers before demanding it. Probed once per session (cached on
+ * `sessionCache`, which the compatibility check shares).
+ */
+const detectedCapabilities = (sessionCache) => {
+  try {
+    return getScreenColorCapabilities(sessionCache ?? null);
+  } catch (e) {
+    return undefined;
+  }
+};
+
+/**
+ * The results column for each detected capability. Besides the JSON report,
+ * each capability gets a column of its own (TRUE/FALSE per session) so the
+ * scientist can count, in the Sessions table, how many computers could meet
+ * a color need:
+ *   screenColorGamutP3Bool    the screen reports a Display-P3 gamut
+ *   screenColorSpaceP3Bool    the browser can tag the canvas Display-P3
+ *     (_needColorSpace=display-p3 needs both of the above)
+ *   screenColorFloat16Bool    float16 rendering works (_needColorFloat16Bool)
+ *   screenColorManagementBool the browser honors ICC color profiles
+ *     (_needColorManagementBool); no value when the test could not tell
+ *   screenColorCanvasConversionBool the browser converts a Display-P3 WebGL
+ *     canvas to sRGB (recorded only; no need depends on it)
+ */
+export const DETECTED_COLOR_COLUMNS = {
+  displayP3Gamut: "screenColorGamutP3Bool",
+  canvasP3Supported: "screenColorSpaceP3Bool",
+  float16Supported: "screenColorFloat16Bool",
+  iccProfileHonoredBool: "screenColorManagementBool",
+  canvasColorConvertedBool: "screenColorCanvasConversionBool",
+};
+
+export const logScreenColorPipelineReport = (psychoJS, sessionCache) => {
+  const report = {
+    ...getColorPipelineReport(),
+    detected: detectedCapabilities(sessionCache),
+  };
   console.info("[EasyEyes color pipeline]", report);
   try {
     window.__EEcolorPipeline = report;
@@ -263,8 +348,17 @@ export const logScreenColorPipelineReport = (psychoJS) => {
     // Lands in the current results row when the ExperimentHandler exists;
     // silently skipped otherwise (report remains on window/console).
     psychoJS.experiment.addData("screenColorPipeline", JSON.stringify(report));
+    for (const [capability, column] of Object.entries(DETECTED_COLOR_COLUMNS)) {
+      const value = report.detected?.[capability];
+      if (typeof value === "boolean")
+        psychoJS.experiment.addData(column, value);
+    }
   } catch (e) {
     // experiment not started yet; ignore
   }
   return report;
 };
+
+// The compatibility check records this report with its verdict (see
+// RECORDING THE COLOR REPORT WITH THE VERDICT in screenColorRequirements.ts).
+setColorReportRecorder(logScreenColorPipelineReport);

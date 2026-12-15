@@ -133,12 +133,89 @@ describe("device capability probes run once per RC session", () => {
     expect(getContext.mock.calls.length).toBe(afterGate);
   });
 
-  test("float16 support is required only when the table requests it", () => {
-    getContext.mockReturnValue({
-      drawingBufferStorage: jest.fn(),
-      RGBA16F: 1,
+  // A WebGL2 context as the float16 probe sees it. `storageError` is what
+  // getError reports after drawingBufferStorage; `readBack` is the gray that
+  // comes back after the probe draws 0.5 + 1/1024.
+  const float16GL = ({
+    storageError = 0,
+    readBack = 0.5 + 1 / 1024,
+    drawingBufferFormat = 0x881a as number | undefined,
+  } = {}) => {
+    let pending = 0;
+    const gl: any = {
+      NO_ERROR: 0,
+      RGBA16F: 0x881a,
+      RGBA: 0x1908,
+      FLOAT: 0x1406,
+      COLOR_BUFFER_BIT: 0x4000,
+      drawingBufferFormat,
       getExtension: () => null,
-    });
+      getError: () => {
+        const error = pending;
+        pending = 0;
+        return error;
+      },
+      drawingBufferStorage: jest.fn(() => {
+        pending = storageError;
+      }),
+      clearColor: jest.fn(),
+      clear: jest.fn(),
+      readPixels: (
+        _x: number,
+        _y: number,
+        _w: number,
+        _h: number,
+        _format: number,
+        _type: number,
+        out: Float32Array,
+      ) => out.set([readBack, readBack, readBack, 1]),
+    };
+    return gl;
+  };
+  const float16Ok = (gl: any) => {
+    getContext.mockReturnValue(gl);
+    return getScreenColorPipelineNeeds(
+      mkReader({ _screenFloat16Bool: ["TRUE"] }),
+      {} as any,
+    ).float16Ok;
+  };
+
+  test("float16 is supported when the storage is granted and holds a sub-8-bit gray", () => {
+    const gl = float16GL();
+    expect(float16Ok(gl)).toBe(true);
+    expect(gl.drawingBufferStorage).toHaveBeenCalledWith(0x881a, 1, 1);
+  });
+
+  test("having the float16 function is not enough", () => {
+    // The check this replaces passed any context that had the function.
+    expect(
+      float16Ok({
+        drawingBufferStorage: jest.fn(),
+        RGBA16F: 1,
+        getExtension: () => null,
+      }),
+    ).toBe(false);
+  });
+
+  test("float16 is unsupported when the browser refuses the storage", () => {
+    expect(float16Ok(float16GL({ storageError: 0x0500 }))).toBe(false);
+  });
+
+  test("float16 is unsupported when the buffer reports another format", () => {
+    expect(float16Ok(float16GL({ drawingBufferFormat: 0x8058 }))).toBe(false);
+  });
+
+  test("float16 is unsupported when the gray comes back rounded to 8 bits", () => {
+    expect(float16Ok(float16GL({ readBack: 128 / 255 }))).toBe(false);
+    expect(float16Ok(float16GL({ readBack: 127 / 255 }))).toBe(false);
+  });
+
+  test("float16 is accepted from a browser that does not report the buffer format", () => {
+    expect(float16Ok(float16GL({ drawingBufferFormat: undefined }))).toBe(true);
+  });
+
+  test("float16 support is required only when the table requests it", () => {
+    getContext.mockReturnValue(float16GL());
     const supported = getScreenColorPipelineNeeds(
       mkReader({ _screenFloat16Bool: ["TRUE"] }),
       {} as any,
@@ -209,5 +286,72 @@ describe("device capability probes run once per RC session", () => {
 
     expect(second.meetsNeed).toBe(first.meetsNeed);
     expect(second.need).toEqual(first.need);
+  });
+});
+
+// _needColorManagementBool: the Glossary's ICC test. An image of gray 128
+// with a linear-sRGB profile reads back 188 if the browser honors the
+// profile and 128 if it ignores it.
+describe("ICC color management test", () => {
+  const {
+    classifyIccReading,
+    prepareScreenColorCapabilities,
+  } = require("../components/screenColorRequirements");
+
+  test("188 means the profile was honored", () => {
+    expect(classifyIccReading([188, 188, 188])).toBe(true);
+    expect(classifyIccReading([187, 189, 190])).toBe(true);
+  });
+
+  test("128 means the profile was ignored", () => {
+    expect(classifyIccReading([128, 128, 128])).toBe(false);
+    expect(classifyIccReading([127, 129, 130])).toBe(false);
+  });
+
+  test("anything else says nothing about color management", () => {
+    // e.g. the noise a browser returns to resist canvas fingerprinting
+    expect(classifyIccReading([255, 255, 255])).toBeNull();
+    expect(classifyIccReading([188, 128, 188])).toBeNull();
+    expect(classifyIccReading([160, 160, 160])).toBeNull();
+    expect(classifyIccReading(null)).toBeNull();
+    expect(classifyIccReading([188])).toBeNull();
+  });
+
+  const cacheWith = (icc: boolean | null) => ({
+    _eeScreenColorCapabilities: {
+      displayP3Gamut: false,
+      canvasP3Supported: false,
+      float16Supported: false,
+      iccProfileHonoredBool: icc,
+      canvasColorConvertedBool: false,
+    },
+  });
+
+  test("prepare fills in the ICC result on the session's capabilities", async () => {
+    const cache = cacheWith(null);
+    const capabilities = await prepareScreenColorCapabilities(
+      cache,
+      async () => true,
+    );
+    expect(capabilities).toBe(cache._eeScreenColorCapabilities);
+    expect(cache._eeScreenColorCapabilities.iccProfileHonoredBool).toBe(true);
+  });
+
+  test("prepare does not test again once the answer is known", async () => {
+    const probe = jest.fn(async () => true);
+    const cache = cacheWith(false);
+    await prepareScreenColorCapabilities(cache, probe);
+    expect(probe).not.toHaveBeenCalled();
+    expect(cache._eeScreenColorCapabilities.iccProfileHonoredBool).toBe(false);
+  });
+
+  test("prepare never rejects: a failed test leaves the answer unknown", async () => {
+    const cache = cacheWith(null);
+    await expect(
+      prepareScreenColorCapabilities(cache, async () => {
+        throw new Error("decode failed");
+      }),
+    ).resolves.toBeDefined();
+    expect(cache._eeScreenColorCapabilities.iccProfileHonoredBool).toBeNull();
   });
 });

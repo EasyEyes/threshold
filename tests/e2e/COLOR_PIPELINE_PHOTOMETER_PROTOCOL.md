@@ -1,7 +1,7 @@
 # EasyEyes color pipeline — photometer test protocol
 
 Scientific validation of the three screen color parameters —
-`_screenColorSpace`, `_screenFloat16Bool`, `_screenDitherBool` — with a
+`_needColorSpace`, `_needColorFloat16Bool`, `_screenDitherBool` — with a
 Cambridge Research Systems ColorCAL, oriented toward their intended use:
 **text legibility research** (effect of foreground and background color on
 legibility). Test 8 runs the same measurements from inside a real
@@ -59,7 +59,7 @@ only ground truth for _light_.
   - Note `devicePixelRatio`, refresh rate, and whether the panel is
     wide-gamut (`__EEcolorProbe.report()` gives `displayP3Gamut`).
 - **Browser**: Chrome or Edge. Web Serial requires Chromium. The float16
-  backbuffer (`_screenFloat16Bool`) requires Chromium ≥ 122; the probe's
+  backbuffer (`_needColorFloat16Bool`) requires Chromium ≥ 122; the probe's
   `report()` tells you truthfully whether each request was achieved.
 - **Launching an instrumented run**: compile any example, serve the repo,
   and open it with the probe plus the pipeline configuration under test.
@@ -75,7 +75,7 @@ only ground truth for _light_.
 Then open, e.g.:
 
 ```
-  http://localhost:5500/examples/generated/Test-colorLegibility/index.html?colorPipelineProbe=1&_screenFloat16Bool=TRUE&_screenDitherBool=TRUE
+  http://localhost:5500/examples/generated/Test-colorLegibility/index.html?colorPipelineProbe=1&_needColorFloat16Bool=TRUE&_screenDitherBool=TRUE
 ```
 
 Wait for the console line `[EasyEyes color pipeline] probe installed`,
@@ -137,8 +137,8 @@ visual display-precision test when that also runs). It:
 The page tests whatever pipeline the experiment booted with. Because the
 parameter implies instrumentation mode, the `_screen*` URL overrides are
 honored, so control configurations are one reload away, e.g.
-`?_screenDitherBool=FALSE&_screenFloat16Bool=FALSE` for Test 3's
-dither-OFF control, or `?_screenColorSpace=display-p3` for Test 6's
+`?_screenDitherBool=FALSE&_needColorFloat16Bool=FALSE` for Test 3's
+dither-OFF control, or `?_needColorSpace=display-p3` for Test 6's
 second tagging. New tests are added by appending to the `TESTS` registry
 in `colorPipelineTestPage.js`.
 
@@ -194,7 +194,7 @@ recorded, not assumed zero.
 
 ### Test 2 — Text-path transfer function
 
-Same URL, add `&_screenFloat16Bool=TRUE&_screenDitherBool=TRUE`. Sweep the
+Same URL, add `&_needColorFloat16Bool=TRUE&_screenDitherBool=TRUE`. Sweep the
 **foreground** of a solid text block over a fixed background:
 
 ```js
@@ -229,11 +229,11 @@ await __EEcolorProbe.measureTextWithColorCAL({
 });
 ```
 
-| Config (URL)                                     | Expectation                                                                  |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| none (8-bit baseline — THE negative control)     | staircase: ~4 flat plateaus with 1/255 jumps, at the codes rounding predicts |
-| `_screenFloat16Bool=TRUE` only                   | see Test 7                                                                   |
-| `_screenFloat16Bool=TRUE&_screenDitherBool=TRUE` | monotonic ramp through all 16 levels                                         |
+| Config (URL)                                        | Expectation                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| none (8-bit baseline — THE negative control)        | staircase: ~4 flat plateaus with 1/255 jumps, at the codes rounding predicts |
+| `_needColorFloat16Bool=TRUE` only                   | see Test 7                                                                   |
+| `_needColorFloat16Bool=TRUE&_screenDitherBool=TRUE` | monotonic ramp through all 16 levels                                         |
 
 The dither-off baseline is the decisive control: same requests, same
 session, same display. If it collapses to the code plateaus while the
@@ -316,7 +316,7 @@ at the buffer; this repeats it in light.
 
 ### Test 6 — Chromatic pairs and color-space tagging
 
-With the ColorCAL's XYZ output, verify `_screenColorSpace`:
+With the ColorCAL's XYZ output, verify `_needColorSpace`:
 
 ```js
 const primaries = [
@@ -324,7 +324,7 @@ const primaries = [
   { fg: [0, 1, 0], bg: 0 },
   { fg: [0, 0, 1], bg: 0 },
 ];
-// Run once with &_screenColorSpace=srgb and once with display-p3
+// Run once with &_needColorSpace=srgb and once with display-p3
 await __EEcolorProbe.measureTextWithColorCAL({
   pairs: primaries,
   samplesPerLevel: 3,
@@ -343,7 +343,7 @@ unaffected by the tag.
 
 ### Test 7 — Float16 alone: what does the compositor deliver?
 
-`_screenFloat16Bool=TRUE`, dither OFF, fine staircase from Test 3. The
+`_needColorFloat16Bool=TRUE`, dither OFF, fine staircase from Test 3. The
 buffer verifiably holds sub-LSB values (automated tests prove it; the
 CSV's `bufferMeanR` shows it). The open question is physical: does the OS
 compositor/scanout preserve more than 8 bits from an RGBA16F buffer?
@@ -386,7 +386,7 @@ float16 (RGBA16F) drawing buffer** and refuses to run without one (records
 the sub-8-bit digit steps would be quantized in the browser's own backbuffer
 before reaching the display, so the test would characterize the buffer, not
 the panel. That is enforced two ways — a compile-time check
-(`_screenMeasurePrecision` test modes require `_screenFloat16Bool=TRUE`) and
+(`_screenMeasurePrecision` test modes require `_needColorFloat16Bool=TRUE`) and
 the runtime guard (Safari/Firefox/old Chrome can request float16 but not
 achieve it). When it runs, with OUR dither suspended — it would synthesize
 the very steps being measured (you'd be re-running Test 3) — and float16
@@ -462,7 +462,7 @@ and `measureLuminanceHz` setting the first reading and the rate. It is
 implemented for `targetKind` `letter`, `reading`, and `movie`
 (`components/photometry.js`). Letter and reading are the ones that matter
 here: they are drawn by `visual.TextStim` through the canvas pipeline, so
-they exercise `_screenColorSpace`, `_screenFloat16Bool` and
+they exercise `_needColorSpace`, `_needColorFloat16Bool` and
 `_screenDitherBool` exactly as a legibility experiment does. The movie
 plays in an HTML `<video>` element that bypasses the pipeline (see
 Caveats), so its block is only a plumbing check.
@@ -522,7 +522,7 @@ at 1 Hz yield only one clean reading per phase. Each trial saves
 | `luminanceEndSec`  | when the reading returned; the ColorCAL integrated the screen from `luminanceTimeSec` to here                                                                                                        |
 | `phase`            | `beforeTarget`, `target`, `afterTarget` when the screen showed the same thing throughout; `mixed` when a boundary (or the end of the window, where the response screen appears) fell inside the span |
 | `luminanceNits`    | CIE Y, cd/m²                                                                                                                                                                                         |
-| `xChroma, yChroma` | CIE 1931 chromaticity — the `_screenColorSpace` check                                                                                                                                                |
+| `xChroma, yChroma` | CIE 1931 chromaticity — the `_needColorSpace` check                                                                                                                                                  |
 
 The results CSV's measured target lateness gives the render lag of the real
 onset behind the requested one (a frame or two — irrelevant at this time
@@ -587,14 +587,14 @@ readings at −7.6, −3.6, 0.4, 4.4, 8.4, 12.4 s, two clean ones per phase
   drift by more than a 1/1023 step between trials (a 1% jump between two
   states was seen in the second run), which absolute readings carry into
   the staircase and increments cancel. Regress the increments on k: dithered
-  (`_screenDitherBool=TRUE`, `_screenFloat16Bool=TRUE`, as compiled) the
+  (`_screenDitherBool=TRUE`, `_needColorFloat16Bool=TRUE`, as compiled) the
   five levels ascend monotonically with a slope equal to the display's
   luminance change per 1/1023 (predict it from the white and the 0.5
   background: `Y₀.₅·γ/(0.5·1023)` with `γ = log(Y₀.₅/Y_white)/log 0.5`; the
   first run gave 0.142 ± 0.007 vs 0.144 nits per step); the `afterTarget`
   rows give the 0.5 background itself. The undithered control needs no
   recompile: reload the same compiled experiment with
-  `?colorPipelineLog=1&_screenDitherBool=FALSE&_screenFloat16Bool=FALSE`
+  `?colorPipelineLog=1&_screenDitherBool=FALSE&_needColorFloat16Bool=FALSE`
   (`colorPipelineLog` switches on instrumentation mode, under which the
   `_screen*` URL overrides are honored) and expect the plateaus of Test 3's
   baseline row. Extend the staircase by adding columns.
@@ -602,7 +602,7 @@ readings at −7.6, −3.6, 0.4, 4.4, 8.4, 12.4 s, two clean ones per phase
   0.004 near-black background (pure black defeats blackout detection).
   Tagged `srgb`, the `target` rows' `xChroma, yChroma` land near the sRGB
   primaries (0.640, 0.330 / 0.300, 0.600 / 0.150, 0.060); reload with
-  `?colorPipelineLog=1&_screenColorSpace=display-p3` and on a wide-gamut
+  `?colorPipelineLog=1&_needColorSpace=display-p3` and on a wide-gamut
   panel red and green move toward P3 (0.680, 0.320 / 0.265, 0.690) while
   white does not move. On an sRGB-limited panel both taggings land on the
   panel's own primaries.
@@ -655,7 +655,7 @@ code 20.40 of 255 — mid-code); EasyEyes' dither **suspended** for the run
 3 readings per level; 5 s settling; about 5–6 min. Then change the OS
 display profile (macOS: System Settings → Displays → Color profile; try
 `Adobe RGB (1998)`), reload, and run again with that profile as the run
-label. The test requires the float16 backbuffer (`_screenFloat16Bool=TRUE`,
+label. The test requires the float16 backbuffer (`_needColorFloat16Bool=TRUE`,
 Chromium ≥ 122); without it the report carries a red warning, because the
 sub-8-bit codes would then be quantized in the browser's own buffer.
 
@@ -842,7 +842,7 @@ times the nominal one. CSV adds `mix` and `transparency` to the
 
 The compiled skeleton is `examples/tables/Test-colorLegibility.xlsx`
 (4 conditions: black-on-white, white-on-near-black, low-contrast gray,
-blue-on-yellow; `_screenFloat16Bool` and `_screenDitherBool` ON; near-black
+blue-on-yellow; `_needColorFloat16Bool` and `_screenDitherBool` ON; near-black
 0.004 instead of 0 because the compiler rightly refuses backgrounds that
 defeat blackout detection). Design notes for the real study:
 

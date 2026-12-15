@@ -134,15 +134,18 @@ export const renderPhraseHTML = (text) => {
 };
 
 // ---------------------------------------------------------------------------
-// Screen color-pipeline needs (_screenColorSpace, _screenFloat16Bool).
+// Screen color needs: _needColorSpace, _needColorFloat16Bool (formerly
+// _screenColorSpace, _screenFloat16Bool; both names are accepted) and
+// _needColorManagementBool.
 //
-// _screenColorSpace=display-p3 needs BOTH a browser that can tag the WebGL
+// _needColorSpace=display-p3 needs BOTH a browser that can tag the WebGL
 // canvas display-p3 (Chrome/Edge 104+, Safari 16.4+, Firefox 132+) AND a
 // wide-gamut display — on an sRGB panel the browser just maps the P3
 // coordinates back into sRGB, so the participant never sees the saturated
-// colors the study asks for. _screenFloat16Bool=TRUE needs the WebGL2
-// drawingBufferStorage API (Chrome/Edge 122+; Safari and Firefox do not
-// offer it). Shared by the ✓/✗ facts checklist (summarizeKnownDeviceFacts)
+// colors the study asks for. _needColorFloat16Bool=TRUE needs a WebGL
+// drawing buffer that holds float16 (found by trying it; today Chrome/Edge
+// 122+ offer it and Safari and Firefox do not). _needColorManagementBool
+// =TRUE needs a browser that converts the colors of the stimulus canvas. Shared by the ✓/✗ facts checklist (summarizeKnownDeviceFacts)
 // and the accept/reject gate (checkSystemCompatibility) so the two can
 // never disagree.
 // ---------------------------------------------------------------------------
@@ -672,6 +675,20 @@ export const summarizeKnownDeviceFacts = (evaluation, lang = "en") => {
       rawValue: browserValue,
       detailKey: "EE_compatibilityFactDetailStudyNeedsVersion",
       detailParams: { XX1: joinWithOr(["Chrome", "Edge"], lang), N11: 122 },
+    });
+  }
+  const colorManagementRequirement = requirements.colorManagement;
+  // No row when the test could not tell (null): nothing was established.
+  if (
+    colorManagementRequirement?.requiredBool &&
+    typeof colorManagementRequirement.value?.value?.iccProfileHonoredBool ===
+      "boolean"
+  ) {
+    facts.push({
+      ok: colorManagementRequirement.compatibleBool,
+      labelKey: "EE_screenColorManagement",
+      labelFallback: "Color management",
+      rawValue: browserValue,
     });
   }
 

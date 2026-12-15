@@ -22,6 +22,12 @@ import {
   DeviceEvaluationError,
   evaluateDeviceRequirements,
 } from "./deviceEvaluation.ts";
+import {
+  COLOR_MANAGEMENT_NAME,
+  COLOR_SPACE_NAMES,
+  FLOAT16_NAMES,
+  recordColorReport,
+} from "./screenColorRequirements.ts";
 import { getOptimalSharedFontSize } from "./fontSizeUtils.ts";
 import {
   buildKnownFactsList,
@@ -549,6 +555,20 @@ const displayBrowserNameInput = async (reader, Language, rc = null) => {
 export const shouldRejectEarlyCompatibility = (compMsg) =>
   Boolean(compMsg && !compMsg.proceed && !compMsg.promptRefresh);
 
+/**
+ * The rejection message for _needColorManagementBool. EE_needColorManagement
+ * names the participant's browser ([[BB]]), its integer version ([[VV]]),
+ * and the operating system ([[OS]]). English until the phrase arrives.
+ */
+export const colorManagementMessage = (phrase, browser, os) =>
+  (
+    phrase ||
+    "This study requires color management, which appears to be unavailable in your browser ([[BB]] [[VV]] on [[OS]]). Please try opening this study in the latest version of **Google Chrome** or **Microsoft Edge**."
+  )
+    .replace(/\[\[BB\]\]/g, browser?.rawName ?? "")
+    .replace(/\[\[VV\]\]/g, String(browser?.majorVersion ?? ""))
+    .replace(/\[\[OS\]\]/g, os === "Mac" ? "macOS" : os ?? "");
+
 export const checkSystemCompatibility = async (
   reader,
   lang,
@@ -627,10 +647,14 @@ export const checkSystemCompatibility = async (
     screenSizeMsg.push(ssMsg + ".\n\n");
   }
 
-  // Screen color-pipeline needs. _screenColorSpace=display-p3 requires
+  // Screen color needs (see NAMES in screenColorRequirements.ts for the old
+  // _screen* names, still accepted). _needColorSpace=display-p3 requires
   // wide-gamut (Display-P3) support — a browser that can tag the canvas
-  // display-p3 AND a wide-gamut display. _screenFloat16Bool=TRUE requires
-  // the WebGL2 drawingBufferStorage API (Chrome or Edge 122+). The ✓/✗
+  // display-p3 AND a wide-gamut display. _needColorFloat16Bool=TRUE requires
+  // a WebGL drawing buffer that can hold float16 (detected by trying it,
+  // not by browser version; today that is Chrome or Edge 122+).
+  // _needColorManagementBool=TRUE (the default) requires a browser that
+  // honors ICC color profiles. The ✓/✗
   // checklist (summarizeKnownDeviceFacts) shows the same verdicts; here we
   // enforce them. English fallbacks pending phrase keys (see
   // notes/hardcoded-english-strings-for-phrases.md in the website repo).
@@ -646,6 +670,15 @@ export const checkSystemCompatibility = async (
   }
   if (!evaluation.requirements.screenFloat16.compatibleBool) {
     screenColorMsg.push(tryReadPhrase("EE_needFloat16Browser", Language));
+  }
+  if (!evaluation.requirements.colorManagement.compatibleBool) {
+    screenColorMsg.push(
+      colorManagementMessage(
+        tryReadPhrase("EE_needColorManagement", Language),
+        evaluation.requirements.browser.value.value,
+        evaluation.requirements.operatingSystem.value.value,
+      ),
+    );
   }
 
   // WebGL minimums (_needWebGL): inclusive floors for version, textureSize,
@@ -718,6 +751,14 @@ export const checkSystemCompatibility = async (
   }
 
   status.compatibilityUnmetNeeds = currentUnmetNeeds;
+  // Record what this computer's colors can do (the color report and its
+  // screenColor*Bool columns) with the verdict, for every computer. A
+  // rejected computer never reaches the point where the experiment records
+  // it again (threshold.js, after the compatibility pages), and one that
+  // passes may still quit before then. The scientist counts all of them,
+  // and sees what each could do, including color needs this study did not
+  // ask for.
+  if (psychoJS) recordColorReport(psychoJS, rc);
   if (psychoJS && currentUnmetNeeds.length > 0) {
     const unmetNeedsString = currentUnmetNeeds.join(",");
     psychoJS.experiment.addData("unmetNeeds", unmetNeedsString);
@@ -898,6 +939,7 @@ export const getScientistCompatibilityRequirements = (
   const needMemoryGB = compatibilityInfo.needMemoryGB;
   const screenColorSpace = compatibilityInfo.screenColorSpace;
   const screenFloat16Bool = compatibilityInfo.screenFloat16Bool;
+  const colorManagementBool = compatibilityInfo.colorManagementBool;
   const msg = [];
   const browserCompatibilityType = compatibleBrowser[0].trim().slice(0, 3);
   const OSCompatibilityType = compatibleOS[0].trim().slice(0, 3);
@@ -1034,6 +1076,12 @@ export const getScientistCompatibilityRequirements = (
     )
       msg[0] +=
         " It also needs Chrome or Edge, version 122 or later, for high-precision (float16) color.";
+    if (
+      String(colorManagementBool ?? "")
+        .trim()
+        .toUpperCase() === "TRUE"
+    )
+      msg[0] += " It also needs a browser with color management.";
   }
 
   return {
@@ -2994,6 +3042,7 @@ export const getCompatibilityInfoForScientistPage = (parsed) => {
     online2Description: "",
     screenColorSpace: "",
     screenFloat16Bool: "",
+    colorManagementBool: "",
   };
   for (let i = 0; i < parsed.data.length; i++) {
     if (parsed.data[i][0] == "_needBrowser") {
@@ -3010,10 +3059,22 @@ export const getCompatibilityInfoForScientistPage = (parsed) => {
       compatibilityInfo.needMemoryGB = parsed.data[i][1];
     } else if (parsed.data[i][0] == "_language") {
       compatibilityInfo.language = parsed.data[i][1];
-    } else if (parsed.data[i][0] == "_screenColorSpace") {
-      compatibilityInfo.screenColorSpace = parsed.data[i][1];
-    } else if (parsed.data[i][0] == "_screenFloat16Bool") {
-      compatibilityInfo.screenFloat16Bool = parsed.data[i][1];
+    } else if (COLOR_SPACE_NAMES.includes(parsed.data[i][0])) {
+      // Old and new name (see NAMES in screenColorRequirements.ts): the
+      // need is declared when either row asks for it.
+      if (
+        String(compatibilityInfo.screenColorSpace).trim().toLowerCase() !==
+        "display-p3"
+      )
+        compatibilityInfo.screenColorSpace = parsed.data[i][1];
+    } else if (FLOAT16_NAMES.includes(parsed.data[i][0])) {
+      if (
+        String(compatibilityInfo.screenFloat16Bool).trim().toUpperCase() !==
+        "TRUE"
+      )
+        compatibilityInfo.screenFloat16Bool = parsed.data[i][1];
+    } else if (parsed.data[i][0] == COLOR_MANAGEMENT_NAME) {
+      compatibilityInfo.colorManagementBool = parsed.data[i][1];
     }
   }
 
@@ -3048,13 +3109,26 @@ export const getCompatibilityInfoForScientistPage = (parsed) => {
   }
   // Guarded (?.): these parameters may be missing from a glossary that
   // predates them.
+  const glossaryDefault = (names, fallback) =>
+    names.map((name) => getGlossary()[name]?.default).find((d) => d) ??
+    fallback;
   if (compatibilityInfo.screenColorSpace == "") {
-    compatibilityInfo.screenColorSpace =
-      getGlossary()["_screenColorSpace"]?.default ?? "srgb";
+    compatibilityInfo.screenColorSpace = glossaryDefault(
+      COLOR_SPACE_NAMES,
+      "srgb",
+    );
   }
   if (compatibilityInfo.screenFloat16Bool == "") {
-    compatibilityInfo.screenFloat16Bool =
-      getGlossary()["_screenFloat16Bool"]?.default ?? "FALSE";
+    compatibilityInfo.screenFloat16Bool = glossaryDefault(
+      FLOAT16_NAMES,
+      "FALSE",
+    );
+  }
+  if (compatibilityInfo.colorManagementBool == "") {
+    compatibilityInfo.colorManagementBool = glossaryDefault(
+      [COLOR_MANAGEMENT_NAME],
+      "FALSE",
+    );
   }
 
   //convert language to language code

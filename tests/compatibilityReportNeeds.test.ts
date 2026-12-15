@@ -78,6 +78,9 @@ import {
   getWebGLCapabilities,
 } from "../components/webglRequirements";
 import { getScreenColorCapabilities } from "../components/screenColorRequirements";
+// A running experiment loads the color pipeline, which registers the
+// recorder the compatibility check uses for its color report.
+import "../components/screenColorPipeline.js";
 
 const { status } = require("../components/status");
 
@@ -223,6 +226,62 @@ describe("checkSystemCompatibility returns the current evaluation's needs", () =
       "_needProcessorCoresMinimum",
     );
     expect(psychoJS.experiment.nextEntry).toHaveBeenCalled();
+  });
+
+  test("a rejected computer's row also records what its colors can do", async () => {
+    // A rejected computer never reaches the later point where the experiment
+    // records its color report, so the verdict row must carry it: the
+    // scientist counts rejected computers, and `detected` shows what each
+    // could do, including color needs this study did not ask for.
+    const psychoJS = {
+      experiment: { addData: jest.fn(), nextEntry: jest.fn() },
+    };
+    await checkSystemCompatibility(
+      mkReader(failingCores),
+      "en",
+      mkRc(),
+      true,
+      psychoJS as any,
+    );
+    const calls = psychoJS.experiment.addData.mock.calls;
+    const names = calls.map(([name]: [string]) => name);
+    expect(names).toContain("screenColorPipeline");
+    const report = JSON.parse(
+      calls.find(([name]: [string]) => name === "screenColorPipeline")[1],
+    );
+    // (This file stubs the capability probes; their real output is tested
+    // in compatibilityCapabilityCache.test.ts.)
+    expect(report.detected).toEqual(
+      expect.objectContaining({ float16Supported: expect.any(Boolean) }),
+    );
+    // In the verdict's own row: written before that row is committed.
+    const order = psychoJS.experiment.addData.mock.invocationCallOrder;
+    const commit = psychoJS.experiment.nextEntry.mock.invocationCallOrder[0];
+    expect(order[names.indexOf("screenColorPipeline")]).toBeLessThan(commit);
+    expect(order[names.indexOf("unmetNeeds")]).toBeLessThan(commit);
+  });
+
+  test("a computer that passes records its color report too, without a row of its own", async () => {
+    // One that passes may still quit before the experiment records the
+    // report again, and the scientist wants it for every computer.
+    const psychoJS = {
+      experiment: { addData: jest.fn(), nextEntry: jest.fn() },
+    };
+    const result = await checkSystemCompatibility(
+      mkReader(passingCores),
+      "en",
+      mkRc(),
+      true,
+      psychoJS as any,
+    );
+    expect(result.unmetNeeds).toEqual([]);
+    const names = psychoJS.experiment.addData.mock.calls.map(
+      ([name]: [string]) => name,
+    );
+    expect(names).toContain("screenColorPipeline");
+    expect(names).not.toContain("unmetNeeds");
+    // No verdict row to commit: the report rides in the current row.
+    expect(psychoJS.experiment.nextEntry).not.toHaveBeenCalled();
   });
 
   test("repeat evaluations do not duplicate needs", async () => {

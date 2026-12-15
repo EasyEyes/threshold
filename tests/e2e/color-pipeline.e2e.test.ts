@@ -75,7 +75,7 @@ test.describe("color pipeline", () => {
   });
 
   test("display-p3 tag is applied and reported", async ({ page }) => {
-    await boot(page, "_screenColorSpace=display-p3&seed=1");
+    await boot(page, "_needColorSpace=display-p3&seed=1");
     const r = await report(page);
 
     expect(r.applied).toBe(true);
@@ -106,7 +106,7 @@ test.describe("color pipeline", () => {
   test("float16 request either succeeds or explains itself", async ({
     page,
   }) => {
-    await boot(page, "_screenFloat16Bool=TRUE&seed=1");
+    await boot(page, "_needColorFloat16Bool=TRUE&seed=1");
     const r = await report(page);
 
     expect(r.applied).toBe(true);
@@ -130,11 +130,11 @@ test.describe("color pipeline", () => {
     // Participant-style run: pipeline URL switches present, but neither
     // ?colorPipelineProbe nor ?colorPipelineLog. The switches must NOT take
     // effect — participant runs are governed solely by the glossary
-    // parameters (_screenColorSpace / _screenFloat16Bool / _screenDitherBool).
+    // parameters (_needColorSpace / _needColorFloat16Bool / _screenDitherBool).
     // logScreenColorPipelineReport always publishes window.__EEcolorPipeline,
     // so the outcome is observable without the probe.
     await page.goto(
-      `${EXPERIMENT}?_screenDitherBool=TRUE&_screenFloat16Bool=TRUE&_screenColorSpace=display-p3&seed=1`,
+      `${EXPERIMENT}?_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&_needColorSpace=display-p3&seed=1`,
     );
     await page.waitForFunction(
       () => typeof (window as any).__EEcolorPipeline !== "undefined",
@@ -151,11 +151,11 @@ test.describe("color pipeline", () => {
     ).toBe(false);
     expect(
       r.requested.float16Bool,
-      "_screenFloat16Bool URL switch leaked into a non-instrumented run",
+      "_needColorFloat16Bool URL switch leaked into a non-instrumented run",
     ).toBe(false);
     expect(
       r.requested.colorSpace,
-      "_screenColorSpace URL switch leaked into a non-instrumented run",
+      "_needColorSpace URL switch leaked into a non-instrumented run",
     ).toBe("srgb");
     expect(r.applied).toBe(false);
   });
@@ -216,7 +216,7 @@ test.describe("color pipeline", () => {
   test("background: float16 preserves a sub-LSB color difference", async ({
     page,
   }) => {
-    await boot(page, "_screenFloat16Bool=TRUE&seed=1");
+    await boot(page, "_needColorFloat16Bool=TRUE&seed=1");
     const r = await report(page);
     test.skip(
       !r.float16Backbuffer,
@@ -247,7 +247,7 @@ test.describe("color pipeline", () => {
   test("text: float path carries sub-LSB color into the glyph", async ({
     page,
   }) => {
-    await boot(page, "_screenFloat16Bool=TRUE&seed=1");
+    await boot(page, "_needColorFloat16Bool=TRUE&seed=1");
     const r = await report(page);
     test.skip(
       !r.floatColorPath,
@@ -276,7 +276,7 @@ test.describe("color pipeline", () => {
   });
 
   test("text: white-rasterized glyphs are not left white", async ({ page }) => {
-    await boot(page, "_screenFloat16Bool=TRUE&seed=1");
+    await boot(page, "_needColorFloat16Bool=TRUE&seed=1");
     const r = await report(page);
     test.skip(!r.floatColorPath, "float color path inactive here");
 

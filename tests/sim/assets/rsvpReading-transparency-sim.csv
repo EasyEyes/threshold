@@ -1,8 +1,8 @@
 _about,"rsvpReading with fontTransparency, simulated, color management on. Block 1: QUEST on targetDurationSec at fixed fontTransparency 0.2. Block 2: QUEST on fontTransparency at fixed targetDurationSec. Block 3: fixed fontTransparency 0.1 with a color whose A is 0.5 (effective transparency 0.05), and targetContrast 0.5, which must have no effect on text. Uses tests/sim/assets/texts/short-reading.txt as corpus."
 _authors,Test
 _needBrowser,"all"
+_needColorFloat16Bool,TRUE
 _screenDitherBool,TRUE
-_screenFloat16Bool,TRUE
 block,,"1","2","3"
 calibrateDistanceBool,,"FALSE","FALSE","FALSE"
 conditionName,,"fixed transparency","QUEST transparency","fixed transparency times A"

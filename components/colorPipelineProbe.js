@@ -19,7 +19,7 @@
  *
  * Combine with the pipeline switches, e.g.
  *   ?colorPipelineProbe=1&_screenDitherBool=TRUE
- *   ?colorPipelineLog=1&_screenFloat16Bool=TRUE&_screenColorSpace=display-p3
+ *   ?colorPipelineLog=1&_needColorFloat16Bool=TRUE&_needColorSpace=display-p3
  *
  * Readbacks measure the DRAWING BUFFER, i.e. everything up to and including
  * the pipeline's own quantization. They cannot see what the OS compositor

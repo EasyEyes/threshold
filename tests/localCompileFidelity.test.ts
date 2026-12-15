@@ -413,7 +413,7 @@ describe("glossary usage compiler integration", () => {
           writeTable(
             "obsolete.csv",
             makeTable({
-              _online2PayCurrency: "USD",
+              _timeoutSec: "10",
               fontLeftToRightBool: "TRUE",
             }),
           ),
@@ -425,7 +425,7 @@ describe("glossary usage compiler integration", () => {
         expect(
           result.blockingErrors.map((e) => [e.name, e.parameters]),
         ).toEqual([
-          ["Parameter is obsolete", ["_online2PayCurrency"]],
+          ["Parameter is obsolete", ["_timeoutSec"]],
           ["Parameter is obsolete", ["fontLeftToRightBool"]],
         ]);
         expect(result.fileStringList).toEqual([]);

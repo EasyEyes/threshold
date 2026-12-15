@@ -749,7 +749,7 @@ export const showDisplayPrecisionTest = async ({
   // drawing buffer: without it, the sub-8-bit digit codes are quantized to
   // 8 bits in OUR backbuffer before they ever reach the display, so the
   // test would characterize the browser's buffer, not the panel — and any
-  // "precision" it reported would be an artifact. _screenFloat16Bool is
+  // "precision" it reported would be an artifact. _needColorFloat16Bool is
   // Chromium-122+ only, so Safari/Firefox/old Chrome land here even when the
   // scientist requested it. Refuse to run, keep the safe compiled dither
   // default, and record the reason — never publish a bogus measurement.
@@ -764,7 +764,7 @@ export const showDisplayPrecisionTest = async ({
       valid: false,
       float16Achieved: false,
       skippedReason:
-        "float16 drawing buffer unavailable (needs Chrome/Edge \u2265 122 with _screenFloat16Bool=TRUE); kept the default dither LSB",
+        "float16 drawing buffer unavailable (needs Chrome/Edge \u2265 122 with _needColorFloat16Bool=TRUE); kept the default dither LSB",
       hints,
       simulated: simulateActive === true,
       pipelineDuringTest: bootReport,

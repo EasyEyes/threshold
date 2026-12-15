@@ -25,7 +25,7 @@
  *   (cd examples && npx tsx buildExamples.ts rsvpReading-transparency-sim.csv --simulate)
  * (Tests skip themselves if it is absent, as elsewhere in tests/e2e/.)
  *
- * The table itself turns color management on (_screenFloat16Bool and
+ * The table itself turns color management on (_needColorFloat16Bool and
  * _screenDitherBool TRUE); the 8-bit runs switch it off by URL, which the
  * app honors only under ?colorPipelineProbe.
  */
@@ -40,8 +40,8 @@ const EXPERIMENT = `/${EXPERIMENT_DIR}/index.html`;
 const experimentExists = () =>
   fs.existsSync(path.join(__dirname, "..", "..", EXPERIMENT_DIR, "index.html"));
 
-const PIPELINE_OFF = "_screenFloat16Bool=FALSE&_screenDitherBool=FALSE";
-const FLOAT16_ONLY = "_screenFloat16Bool=TRUE&_screenDitherBool=FALSE";
+const PIPELINE_OFF = "_needColorFloat16Bool=FALSE&_screenDitherBool=FALSE";
+const FLOAT16_ONLY = "_needColorFloat16Bool=TRUE&_screenDitherBool=FALSE";
 
 const LSB = 1 / 255;
 
