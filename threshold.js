@@ -549,6 +549,8 @@ import {
   beginSoundBackground,
   endSoundBackground,
   preloadSoundBackgrounds,
+  scheduleSoundBackgroundPhase,
+  setSoundBackgroundPhase,
 } from "./components/soundBackground.js";
 import {
   constrainFontTransparencyLevel,
@@ -8368,6 +8370,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               showImageFileName === "" ? null : showImageFileName,
             );
           } else playAudioBuffer(trialSound);
+          setSoundBackgroundPhase("stimulus");
+          scheduleSoundBackgroundPhase("response", trialSound?.duration);
         },
 
         sound: async () => {
@@ -8528,6 +8532,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               showImageFileName === "" ? null : showImageFileName,
             );
           } else playAudioBuffer(trialSoundBuffer);
+          setSoundBackgroundPhase("stimulus");
+          scheduleSoundBackgroundPhase("response", trialSoundBuffer?.duration);
           showCursor();
         },
         image: async () => {
@@ -8758,6 +8764,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
           // AUTO DRAW
           readingParagraph.setAutoDraw(true);
+          setSoundBackgroundPhase("stimulus");
 
           readingPageIndex.current++;
           if (thisReadingPage === "") {
@@ -9654,10 +9661,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                   performance.now(),
                 );
                 video.play();
+                setSoundBackgroundPhase("stimulus");
                 video_flag = 0;
               }, delayBeforeMovieForLuminanceMeasuringMs);
             } else {
               video.play();
+              setSoundBackgroundPhase("stimulus");
               video_flag = 0;
             }
             logger(
@@ -9677,6 +9686,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
           video.onended = function () {
             // continueRoutine = false;
+            setSoundBackgroundPhase("response");
             video_flag = 1;
             videoblob = [];
             // loggerText("played");
@@ -9720,6 +9730,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             targetImage.setAutoDraw(false);
             targetImage.setImage(createTransparentImage());
             if (afterTargetOffsetBool) fixation.setAutoDraw(false);
+            setSoundBackgroundPhase("response");
             // continueRoutine = false;
           }
           break;
@@ -9749,6 +9760,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           vernier.tStart = t; // (not accounting for frame time here)
           vernier.frameNStart = frameN; // exact frame index
           vernier.setAutoDraw(true);
+          setSoundBackgroundPhase("stimulus");
           drawTimingBars(showTimingBarsBool.current, "TargetRequest", true);
         }
         if (
@@ -9775,6 +9787,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         }
         if (vernier.status === PsychoJS.Status.STARTED && t >= frameRemains) {
           vernier.setAutoDraw(false);
+          setSoundBackgroundPhase("response");
           drawTimingBars(showTimingBarsBool.current, "target", false);
           drawTimingBars(showTimingBarsBool.current, "TargetRequest", false);
           vernier.status = PsychoJS.Status.NOT_STARTED;
@@ -9794,6 +9807,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           targetImage.status === PsychoJS.Status.NOT_STARTED
         ) {
           targetImage.setAutoDraw(true);
+          setSoundBackgroundPhase("stimulus");
           // Record the frame at which the image first starts drawing. We use this
           // to guarantee the image has actually been flipped to screen at least
           // once before launching a simultaneous questionAndAnswer modal (whose
@@ -9885,6 +9899,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           // target.setAutoDraw(true);
           target.setOpacity(1);
           target.status = PsychoJS.Status.STARTED;
+          setSoundBackgroundPhase("stimulus");
 
           // FUTURE stimulus-drawn event/signal?
           if (paramReader.read("showBoundingBoxBool", status.block_condition)) {
@@ -9954,6 +9969,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
                 );
 
           target.setAutoDraw(false);
+          setSoundBackgroundPhase("response");
           letterTiming.targetFinishSec = performance.now() / 1000;
           endRendererLossWindow(); // stimulus over: latch the loss verdict
           drawTimingBars(showTimingBarsBool.current, "target", false);
@@ -10150,7 +10166,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             instructions.tSTart = t;
             instructions.frameNStart = frameN;
             instructions.setAutoDraw(true);
-            endSoundBackground();
+            setSoundBackgroundPhase("response");
           }
         },
         movie: () => {
@@ -10187,7 +10203,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             instructions.tSTart = t;
             instructions.frameNStart = frameN;
             instructions.setAutoDraw(true);
-            endSoundBackground();
+            setSoundBackgroundPhase("response");
           }
         },
         vernier: () => {
@@ -10220,7 +10236,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             instructions.tSTart = t;
             instructions.frameNStart = frameN;
             instructions.setAutoDraw(true);
-            endSoundBackground();
+            setSoundBackgroundPhase("response");
           }
         },
       });
@@ -10293,7 +10309,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               frameN >= targetImage.frameNStart + 60;
             if (paintedEnough || fallback) {
               showCursor();
-              endSoundBackground();
+              setSoundBackgroundPhase("response");
               parseImageQuestionAndAnswer(status.block_condition);
               key_resp.corr = await questionAndAnswerForImage(
                 status.block_condition,
@@ -10317,7 +10333,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             0.1
         ) {
           showCursor();
-          endSoundBackground();
+          setSoundBackgroundPhase("response");
           parseImageQuestionAndAnswer(status.block_condition);
           key_resp.corr = await questionAndAnswerForImage(
             status.block_condition,
@@ -10370,7 +10386,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               ? whereRaw
               : "top";
             showCursor();
-            endSoundBackground();
+            setSoundBackgroundPhase("response");
             parseImageQuestionAndAnswer(status.block_condition, {
               skipIdentify: true,
             });

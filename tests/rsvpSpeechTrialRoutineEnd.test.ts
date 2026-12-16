@@ -47,6 +47,7 @@ jest.mock("../components/showCharacterSet", () => ({}));
 jest.mock("../components/showTrialInformation", () => ({}));
 jest.mock("../components/soundBackground", () => ({
   endSoundBackground: jest.fn(),
+  setSoundBackgroundPhase: jest.fn(),
 }));
 jest.mock("../components/utils", () => ({
   addTrialStaircaseSummariesToData: jest.fn(),

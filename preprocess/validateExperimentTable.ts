@@ -144,6 +144,13 @@ const getCategoriesFromString = (str: string) =>
     .map((s) => s.trim())
     .filter((x) => x);
 
+// The runtime reads these categories ignoring case.
+const CASE_INSENSITIVE_CATEGORICAL = new Set(["soundBackgroundDuring"]);
+const isCategory = (g: GlossaryEntry, item: string) =>
+  CASE_INSENSITIVE_CATEGORICAL.has(g.name)
+    ? g.categories.some((c) => c.toLowerCase() === item.toLowerCase())
+    : g.categories.includes(item);
+
 /**
  * A value that failed category/boolean/number validation may be a valid
  * value corrupted by an invisible character (NBSP, zero-width, …) or a
@@ -198,7 +205,7 @@ const invisibleValueHints = (values: string[], g: GlossaryEntry): string => {
         );
     } else if (g.type === "categorical" || g.type === "multicategorical") {
       const badItems = getCategoriesFromString(value).filter(
-        (item) => !g.categories.includes(item),
+        (item) => !isCategory(g, item),
       );
       for (const item of badItems)
         for (const c of g.categories)
@@ -1232,8 +1239,7 @@ const _typeCheck = (g: GlossaryEntry): ((s: string) => boolean) => {
     case "categorical":
     case "multicategorical":
       return (s) =>
-        s === "" ||
-        getCategoriesFromString(s).every((c) => g.categories.includes(c));
+        s === "" || getCategoriesFromString(s).every((c) => isCategory(g, c));
     default:
       return () => true;
   }

@@ -24,6 +24,7 @@ jest.mock("../components/globalPsychoJS", () => ({
 }));
 jest.mock("../components/soundBackground", () => ({
   endSoundBackground: jest.fn(),
+  setSoundBackgroundPhase: jest.fn(),
 }));
 jest.mock("../components/trialCounter", () => ({}));
 jest.mock("../components/utils", () => ({

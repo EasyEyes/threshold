@@ -31,6 +31,24 @@ export const parseSoundBackground = (
   return { folder, file: trimmed };
 };
 
+export type SoundBackgroundPhase = "preStimulus" | "stimulus" | "response";
+
+const SOUND_BACKGROUND_PHASES: SoundBackgroundPhase[] = [
+  "preStimulus",
+  "stimulus",
+  "response",
+];
+export const DEFAULT_SOUND_BACKGROUND_DURING: SoundBackgroundPhase = "response";
+
+/** The trial phases that soundBackgroundDuring selects for playing. */
+export const parseSoundBackgroundDuring = (
+  value: unknown,
+): Set<SoundBackgroundPhase> => {
+  const wanted = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const phase = SOUND_BACKGROUND_PHASES.find((p) => p.toLowerCase() === wanted);
+  return new Set([phase ?? DEFAULT_SOUND_BACKGROUND_DURING]);
+};
+
 /**
  * dB to apply after the file is normalized to 0 dB RMS (the same convention
  * as other EasyEyes sounds). A calibrated computer supplies its full-scale
