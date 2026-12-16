@@ -3,15 +3,18 @@
  *
  *   bytes → SheetJS workbook → validate one table → CSV → Papa Parse → rows
  *
- * CSV skips the workbook step. The original bytes are returned untouched so
- * callers can preserve the file exactly as the scientist made it.
+ * CSV skips the workbook step, and RTF is read by ./rtf instead of SheetJS.
+ * The original bytes are returned untouched so callers can preserve the file
+ * exactly as the scientist made it.
  */
 import { read, utils } from "xlsx";
 import type { WorkBook } from "xlsx";
 import Papa from "papaparse";
 
+import { isRtf, readRtf } from "./rtf";
 import {
   SpreadsheetError,
+  validateDocumentTables,
   validateFormat,
   validateRows,
   validateWorkbook,
@@ -22,7 +25,7 @@ export interface ParsedSpreadsheet {
   fileName: string;
   format: SpreadsheetFormat;
   originalBytes: Uint8Array;
-  /** null for CSV, which has no named tables. */
+  /** null for CSV and RTF, whose tables have no names. */
   sheetName: string | null;
   csv: string;
   rows: string[][];
@@ -55,6 +58,19 @@ const verifyContentMatches = (
     );
 };
 
+const rtfTableAsCsv = (fileName: string, bytes: Uint8Array): string => {
+  if (!isRtf(bytes))
+    throw new SpreadsheetError(
+      "unreadable",
+      `${fileName} is not an RTF document. Its name ends in .rtf, but its contents are in another format.`,
+    );
+  const rows = validateDocumentTables(readRtf(bytes));
+  const width = Math.max(...rows.map((row) => row.length));
+  return Papa.unparse(
+    rows.map((row) => [...row, ...Array<string>(width - row.length).fill("")]),
+  );
+};
+
 export const parseSpreadsheetBytes = (
   fileName: string,
   originalBytes: Uint8Array,
@@ -65,6 +81,8 @@ export const parseSpreadsheetBytes = (
   let sheetName: string | null = null;
   if (format === "csv") {
     csv = new TextDecoder("utf-8").decode(originalBytes);
+  } else if (format === "rtf") {
+    csv = rtfTableAsCsv(fileName, originalBytes);
   } else {
     const workbook = readWorkbook(fileName, originalBytes);
     verifyContentMatches(fileName, format, workbook);

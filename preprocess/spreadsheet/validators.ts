@@ -1,4 +1,5 @@
 import type { WorkBook, WorkSheet } from "xlsx";
+import type { RtfDocument } from "./rtf";
 
 /** Workbook formats accepted for phrase and sound resource spreadsheets. */
 export const workbookSpreadsheetFormats = ["xlsx", "numbers"] as const;
@@ -13,6 +14,7 @@ export const resourceSpreadsheetFormats = [
 export const spreadsheetFormats = [
   ...resourceSpreadsheetFormats,
   "ods",
+  "rtf",
 ] as const;
 
 export type SpreadsheetFormat = (typeof spreadsheetFormats)[number];
@@ -92,7 +94,7 @@ export const isPhraseSpreadsheetFileName = (fileName: string): boolean => {
   );
 };
 
-/** ".csv, .xlsx, .numbers, or .ods" */
+/** ".csv, .xlsx, .numbers, .ods, or .rtf" */
 export const listSpreadsheetFormats = (): string => {
   const names = spreadsheetFormats.map((extension) => `.${extension}`);
   return `${names.slice(0, -1).join(", ")}, or ${names[names.length - 1]}`;
@@ -136,6 +138,28 @@ export const validateWorkbook = (
     );
 
   return { name, sheet };
+};
+
+/**
+ * The RTF counterpart of validateWorkbook. A document's tables are unnamed, so
+ * they are reported by position; a table nested in a cell is another table.
+ */
+export const validateDocumentTables = ({
+  tables,
+  hasNestedTables,
+}: RtfDocument): string[][] => {
+  if (tables.length > 1 || hasNestedTables)
+    throw new SpreadsheetError(
+      "multipleTables",
+      MULTIPLE_TABLES_MESSAGE,
+      tables.map((_, index) => `Table ${index + 1}`),
+    );
+  if (tables.length === 0)
+    throw new SpreadsheetError(
+      "noTables",
+      "The document contains no table. EasyEyes reads the study from a table in the RTF document.",
+    );
+  return tables[0];
 };
 
 export const validateRows = (rows: string[][]): void => {

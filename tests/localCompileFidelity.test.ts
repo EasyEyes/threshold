@@ -199,24 +199,50 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
     },
   );
 
-  it.each(["numbers", "xlsx", "ods"])(
-    "a %s with two tables is a blocking error",
-    async (format) => {
-      const result = await compile(
-        writeTable(
-          `two-tables.${format}`,
-          fs.readFileSync(
-            path.join(
-              __dirname,
-              `fixtures/spreadsheets/minimal-two-tables.${format}`,
-            ),
+  it.each(["textedit", "libreoffice"])(
+    "a one-table .rtf exported by %s compiles identically to the csv",
+    async (editor) => {
+      const csvPath = writeTable("minimal.csv", makeTable());
+      const rtfPath = writeTable(
+        "minimal.rtf",
+        fs.readFileSync(
+          path.join(
+            __dirname,
+            `fixtures/spreadsheets/rtf/${editor}/one-table.rtf`,
           ),
         ),
       );
-      expect(errorNames(result)).toEqual(["Spreadsheet has multiple tables"]);
-      expect(result.fileStringList).toEqual([]);
+      const fromCsv = await compile(csvPath);
+      const fromRtf = await compile(rtfPath);
+      expect(errorNames(fromCsv)).toEqual([]);
+      expect(errorNames(fromRtf)).toEqual([]);
+      expect(fromRtf.fileStringList.length).toBeGreaterThan(0);
+      const normalize = (files: string[][]) =>
+        JSON.stringify(files).replaceAll("minimal.rtf", "minimal.csv");
+      expect(normalize(fromRtf.fileStringList)).toEqual(
+        normalize(fromCsv.fileStringList),
+      );
     },
   );
+
+  it.each([
+    "minimal-two-tables.numbers",
+    "minimal-two-tables.xlsx",
+    "minimal-two-tables.ods",
+    "rtf/textedit/two-tables.rtf",
+    "rtf/libreoffice/two-tables.rtf",
+  ])("%s is a blocking error", async (fixturePath) => {
+    const result = await compile(
+      writeTable(
+        `two-tables${path.extname(fixturePath)}`,
+        fs.readFileSync(
+          path.join(__dirname, "fixtures/spreadsheets", fixturePath),
+        ),
+      ),
+    );
+    expect(errorNames(result)).toEqual(["Spreadsheet has multiple tables"]);
+    expect(result.fileStringList).toEqual([]);
+  });
 
   it("table with file font present locally → no missing-font error", async () => {
     const fontBytes = fs.readFileSync(
