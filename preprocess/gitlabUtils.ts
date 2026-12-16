@@ -1562,7 +1562,16 @@ const preprocessDataframe = (df: any) => {
 // read experiment data folder and return a list of dataframes
 
 // fetch data folder
-export const getdataFolder = async (user: User, project: any) => {
+type DataFolderOptions = {
+  /** Distinguish a failed listing from a genuinely empty data folder. */
+  throwOnError?: boolean;
+};
+
+export const getdataFolder = async (
+  user: User,
+  project: any,
+  options: DataFolderOptions = {},
+) => {
   const dataFolderClient = GitLabOAuthClient.loadFromStorage(
     getAuthConfig().clientId,
     getAuthConfig().redirectUri,
@@ -1575,18 +1584,22 @@ export const getdataFolder = async (user: User, project: any) => {
     dataFolderClient,
   ).catch((error: unknown) => {
     sentry.captureError(error, "Error fetching data:");
+    if (options.throwOnError) throw error;
     return [] as Response[];
   });
 
   const pages = await Promise.all(responses.map((r) => r.json()));
   const allData = pages.flat();
-  console.log(allData);
 
   return allData;
 };
 
-export const getDataFolderCsvLength = async (user: User, project: any) => {
-  let dataFolder = await getdataFolder(user, project);
+export const getDataFolderCsvLength = async (
+  user: User,
+  project: any,
+  options: DataFolderOptions = {},
+) => {
+  let dataFolder = await getdataFolder(user, project, options);
   // Use project.last_activity_at as the last date
   let latestDate: Date | false = false;
   if (project.last_activity_at) {
@@ -1649,8 +1662,9 @@ export const getDataFolderCsvLength = async (user: User, project: any) => {
     );
   }
 
-  dataFolder = dataFolder.filter((file: { name: string }) =>
-    file.name.includes("csv"),
+  dataFolder = dataFolder.filter(
+    (file: { name: string; type: string }) =>
+      file.type === "blob" && /\.csv$/i.test(file.name),
   );
   return dataFolder ? [dataFolder.length, formattedLatestDate] : [0, false];
 };
