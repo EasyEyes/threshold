@@ -675,8 +675,8 @@ export const prepareExperimentFileForThreshold = async (
       "_prolific3ParticipantInPreviousStudyInclude",
     );
     fillCurrentExperiment(
-      "_prolific3AllowCompletedExperiment",
-      "_prolific3AllowCompletedExperiment",
+      "_prolific3AllowCompletedStudies",
+      "_prolific3AllowCompletedStudies",
     );
     fillCurrentExperiment(
       "_prolific3AllowAfterHours",
@@ -766,12 +766,9 @@ export const prepareExperimentFileForThreshold = async (
       "_pavloviaPreferRunningModeBool",
     );
 
-    // _pavloviaNewExperimentBool is the old name of _pavloviaNewStudyBool.
-    user.currentExperiment._pavloviaNewStudyBool =
-      table.colB("_pavloviaNewStudyBool") === "" &&
-      table.colB("_pavloviaNewExperimentBool") !== ""
-        ? table.colBBool("_pavloviaNewExperimentBool")
-        : table.colBBool("_pavloviaNewStudyBool");
+    user.currentExperiment._pavloviaNewStudyBool = table.colBBool(
+      "_pavloviaNewStudyBool",
+    );
 
     // ! Validate requested fonts
     const requestedFontList: string[] = getFontNameListBySource(
