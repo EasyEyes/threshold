@@ -312,25 +312,29 @@ const detectedCapabilities = (sessionCache) => {
 };
 
 /**
- * The results column for each detected capability. Besides the JSON report,
- * each capability gets a column of its own (TRUE/FALSE per session) so the
- * scientist can count, in the Sessions table, how many computers could meet
- * a color need:
- *   screenColorGamutP3Bool    the screen reports a Display-P3 gamut
- *   screenColorSpaceP3Bool    the browser can tag the canvas Display-P3
- *     (_needColorSpace=display-p3 needs both of the above)
- *   screenColorFloat16Bool    float16 rendering works (_needColorFloat16Bool)
- *   screenColorManagementBool the browser honors ICC color profiles
- *     (_needColorManagementBool); no value when the test could not tell
- *   screenColorCanvasConversionBool the browser converts a Display-P3 WebGL
- *     canvas to sRGB (recorded only; no need depends on it)
+ * The results columns for what this computer can do. Besides the JSON
+ * report, three TRUE/FALSE columns per session let the scientist count, in
+ * the Sessions table, how many computers could meet each color need. The
+ * names are the ones Denis Pelli specified:
+ *   supportsICCInputBool          the browser honors ICC color profiles in
+ *     images (_needColorManagementBool); no value when the test could not
+ *     tell. "Input" because the test shows only the input side of color
+ *     management, not the conversion to the monitor.
+ *   supportsFloat16RenderingBool  float16 rendering works
+ *     (_needColorFloat16Bool)
+ *   supportsP3Bool                the screen reports a Display-P3 gamut AND
+ *     the browser can tag the canvas Display-P3: exactly what
+ *     _needColorSpace=display-p3 requires (see deviceEvaluation.ts)
+ * The finer detail (the two halves of P3, and whether the browser converts
+ * a Display-P3 WebGL canvas to sRGB) stays in the JSON report's `detected`.
  */
+const bothTrue = (a, b) =>
+  typeof a === "boolean" && typeof b === "boolean" ? a && b : undefined;
 export const DETECTED_COLOR_COLUMNS = {
-  displayP3Gamut: "screenColorGamutP3Bool",
-  canvasP3Supported: "screenColorSpaceP3Bool",
-  float16Supported: "screenColorFloat16Bool",
-  iccProfileHonoredBool: "screenColorManagementBool",
-  canvasColorConvertedBool: "screenColorCanvasConversionBool",
+  supportsICCInputBool: (detected) => detected.iccProfileHonoredBool,
+  supportsFloat16RenderingBool: (detected) => detected.float16Supported,
+  supportsP3Bool: (detected) =>
+    bothTrue(detected.displayP3Gamut, detected.canvasP3Supported),
 };
 
 export const logScreenColorPipelineReport = (psychoJS, sessionCache) => {
@@ -348,8 +352,8 @@ export const logScreenColorPipelineReport = (psychoJS, sessionCache) => {
     // Lands in the current results row when the ExperimentHandler exists;
     // silently skipped otherwise (report remains on window/console).
     psychoJS.experiment.addData("screenColorPipeline", JSON.stringify(report));
-    for (const [capability, column] of Object.entries(DETECTED_COLOR_COLUMNS)) {
-      const value = report.detected?.[capability];
+    for (const [column, read] of Object.entries(DETECTED_COLOR_COLUMNS)) {
+      const value = report.detected ? read(report.detected) : undefined;
       if (typeof value === "boolean")
         psychoJS.experiment.addData(column, value);
     }

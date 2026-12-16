@@ -343,29 +343,43 @@ describe("what each computer can do, as results columns", () => {
     return Object.fromEntries(addData.mock.calls);
   };
 
-  test("one TRUE/FALSE column per capability, beside the JSON report", () => {
+  test("three TRUE/FALSE columns, under the names Denis specified", () => {
     const row = record(capabilities);
-    expect(row.screenColorGamutP3Bool).toBe(false);
-    expect(row.screenColorSpaceP3Bool).toBe(true);
-    expect(row.screenColorFloat16Bool).toBe(true);
-    // The ICC test, which _needColorManagementBool requires ...
-    expect(row.screenColorManagementBool).toBe(true);
-    // ... and the canvas conversion, recorded beside it (Firefox 137
-    // passes the first and fails the second).
-    expect(row.screenColorCanvasConversionBool).toBe(false);
+    // The ICC test, which _needColorManagementBool requires.
+    expect(row.supportsICCInputBool).toBe(true);
+    expect(row.supportsFloat16RenderingBool).toBe(true);
+    // The browser accepts a P3 canvas, but the screen cannot show P3.
+    expect(row.supportsP3Bool).toBe(false);
+    expect(Object.keys(DETECTED_COLOR_COLUMNS)).toEqual([
+      "supportsICCInputBool",
+      "supportsFloat16RenderingBool",
+      "supportsP3Bool",
+    ]);
+  });
+
+  test("supportsP3Bool is TRUE only when both the screen and the browser do P3", () => {
+    const p3 = (displayP3Gamut: boolean, canvasP3Supported: boolean) =>
+      record({ ...capabilities, displayP3Gamut, canvasP3Supported })
+        .supportsP3Bool;
+    expect(p3(true, true)).toBe(true);
+    expect(p3(true, false)).toBe(false);
+    expect(p3(false, true)).toBe(false);
+    expect(p3(false, false)).toBe(false);
+  });
+
+  test("the finer detail stays in the JSON report", () => {
+    const row = record(capabilities);
     expect(JSON.parse(row.screenColorPipeline).detected).toEqual(capabilities);
+    // No column of its own for the halves of P3 or the canvas conversion.
+    expect(
+      Object.keys(row).filter((name) => /^screenColor.+Bool$/.test(name)),
+    ).toEqual([]);
   });
 
   test("no color-management value when the test could not tell", () => {
     const row = record({ ...capabilities, iccProfileHonoredBool: null });
-    expect("screenColorManagementBool" in row).toBe(false);
-    expect(row.screenColorFloat16Bool).toBe(true);
-  });
-
-  test("every detected capability has a column", () => {
-    expect(Object.keys(DETECTED_COLOR_COLUMNS).sort()).toEqual(
-      Object.keys(capabilities).sort(),
-    );
+    expect("supportsICCInputBool" in row).toBe(false);
+    expect(row.supportsFloat16RenderingBool).toBe(true);
   });
 });
 
@@ -455,6 +469,14 @@ describe("what the participant sees for _needColorManagementBool", () => {
         "Windows",
       ),
     ).toContain("(Edge 140 on Windows)");
+    // The detector's other name for a Mac, as real Chrome reports it.
+    expect(
+      colorManagementMessage(
+        phrase,
+        { rawName: "Chrome", majorVersion: 158 },
+        "OS X",
+      ),
+    ).toContain("(Chrome 158 on macOS)");
   });
 
   test("the message leaves no placeholder behind, even with nothing known", () => {

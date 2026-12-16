@@ -567,7 +567,12 @@ export const colorManagementMessage = (phrase, browser, os) =>
   )
     .replace(/\[\[BB\]\]/g, browser?.rawName ?? "")
     .replace(/\[\[VV\]\]/g, String(browser?.majorVersion ?? ""))
-    .replace(/\[\[OS\]\]/g, os === "Mac" ? "macOS" : os ?? "");
+    .replace(
+      /\[\[OS\]\]/g,
+      // The detector reports a Mac as "Mac" or "OS X"; say "macOS", as the
+      // compatibility page's own Operating system line does.
+      os === "Mac" || os === "OS X" ? "macOS" : os ?? "",
+    );
 
 export const checkSystemCompatibility = async (
   reader,
