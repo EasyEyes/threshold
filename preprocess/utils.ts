@@ -7,6 +7,11 @@ import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import JSZip from "jszip";
 import { doesFileNameContainIgnoreDirectory } from "./folderStructureCheck";
+import {
+  folderStructureRequestKey,
+  type FolderStructureRequest,
+  type VocoderConditionPair,
+} from "./folderStructureTypes";
 import { stripBlankEnds } from "./parameterName";
 import { _superMatching } from "./experimentFileChecks";
 import { parseSoundBackground } from "../components/soundBackgroundRef";
@@ -19,91 +24,108 @@ import {
 } from "./spreadsheet/validators";
 
 export const getFolderNames = (parsed: any): any => {
-  let maskedfolderList: string[] = [];
-  let targetfolderList: string[] = [];
-  let soundBackgroundList: string[] = [];
-  let targetTaskList: string[] = [];
-  let targetKindList: string[] = [];
-  for (let i = 0; i < parsed.data.length; i++) {
-    if (parsed.data[i][0] == "maskerSoundFolder") {
-      maskedfolderList = [...parsed.data[i]];
-    } else if (parsed.data[i][0] == "targetSoundFolder") {
-      targetfolderList = [...parsed.data[i]];
-    } else if (parsed.data[i][0] == "soundBackground") {
-      soundBackgroundList = [...parsed.data[i]];
-    } else if (parsed.data[i][0] == "targetTask") {
-      targetTaskList = [...parsed.data[i]];
-    } else if (parsed.data[i][0] == "targetKind") {
-      targetKindList = [...parsed.data[i]];
+  const rowsFor = (name: string): string[][] =>
+    parsed.data.filter((row: string[]) => row[0] === name);
+  const maskerFolderRows = rowsFor("maskerSoundFolder");
+  const targetFolderRows = rowsFor("targetSoundFolder");
+  const targetKindRows = rowsFor("targetKind");
+  const targetTaskRows = rowsFor("targetTask");
+  const targetPhraseRows = rowsFor("targetSoundPhrase");
+  const maskerPhraseRows = rowsFor("maskerSoundPhrase");
+  const soundBackgroundRows = rowsFor("soundBackground");
+  const conditionCount = Math.max(
+    0,
+    ...parsed.data.map((row: string[]) => row.length - 2),
+  );
+  const valuesAt = (rows: string[][], column: number): string[] =>
+    rows.map((row) => stripBlankEnds(row[column + 2] ?? ""));
+  const effectiveAt = (rows: string[][], column: number): string =>
+    valuesAt(rows, column).at(-1) ?? "";
+  const unique = (values: string[]) => [...new Set(values)];
+  const nonEmptyAt = (rows: string[][], column: number) =>
+    unique(valuesAt(rows, column)).filter(Boolean);
+  const phrasesAt = (rows: string[][], column: number) =>
+    rows.length ? unique(valuesAt(rows, column)) : [""];
+
+  const requests = new Map<string, FolderStructureRequest>();
+  const addRequest = (request: FolderStructureRequest) => {
+    if (request.folderName)
+      requests.set(folderStructureRequestKey(request), request);
+  };
+  const folderAndTargetKindObjectList: VocoderConditionPair[] = [];
+
+  for (let column = 0; column < conditionCount; column++) {
+    const targetFolders = nonEmptyAt(targetFolderRows, column);
+    const maskerFolders = nonEmptyAt(maskerFolderRows, column);
+    const targetPhrases = phrasesAt(targetPhraseRows, column);
+    const maskerPhrases = phrasesAt(maskerPhraseRows, column);
+    for (const targetKind of nonEmptyAt(targetKindRows, column)) {
+      if (targetKind !== "sound" && targetKind !== "vocoderPhrase") continue;
+      for (const folderName of targetFolders)
+        for (const phrase of targetKind === "vocoderPhrase"
+          ? targetPhrases
+          : [""])
+          addRequest({
+            parameter: "targetSoundFolder",
+            folderName,
+            targetKind,
+            phrase,
+          });
+      for (const folderName of maskerFolders)
+        for (const phrase of targetKind === "vocoderPhrase"
+          ? maskerPhrases
+          : [""])
+          addRequest({
+            parameter: "maskerSoundFolder",
+            folderName,
+            targetKind,
+            phrase,
+          });
     }
+
+    // Pair constraints use the effective condition; every shadowed value is
+    // still independently resource/content-checked above.
+    const targetKind = effectiveAt(targetKindRows, column);
+    if (targetKind !== "sound" && targetKind !== "vocoderPhrase") continue;
+    const targetSoundFolder = effectiveAt(targetFolderRows, column);
+    const maskerSoundFolder = effectiveAt(maskerFolderRows, column);
+    if (!targetSoundFolder && !maskerSoundFolder) continue;
+    folderAndTargetKindObjectList.push({
+      targetKind,
+      targetTask: effectiveAt(targetTaskRows, column),
+      targetSoundFolder,
+      maskerSoundFolder,
+      targetSoundPhrase:
+        targetKind === "vocoderPhrase"
+          ? effectiveAt(targetPhraseRows, column)
+          : "",
+      maskerSoundPhrase:
+        targetKind === "vocoderPhrase"
+          ? effectiveAt(maskerPhraseRows, column)
+          : "",
+    });
   }
 
-  maskedfolderList.shift();
-  targetfolderList.shift();
-  soundBackgroundList.shift();
-  targetTaskList.shift();
-  targetKindList.shift();
-
-  let folderAndTargetKindObjectList = [];
-
-  // targetKind:Sound and targetTask:Detect needs masker and target folders
-  if (maskedfolderList.length > 0 && targetfolderList.length > 0) {
-    for (let i = 0; i < maskedfolderList.length; i++) {
-      if (
-        // targetKindList[i] === "vocoderPhrase" ||
-        targetKindList[i] === "sound"
-      ) {
-        folderAndTargetKindObjectList.push({
-          maskerSoundFolder: maskedfolderList[i],
-          targetSoundFolder: targetfolderList[i],
-          targetTask: targetTaskList[i],
-          targetKind: targetKindList[i],
-        });
-      }
-    }
-  } else if (targetfolderList.length > 0) {
-    for (let i = 0; i < targetfolderList.length; i++) {
-      if (
-        targetKindList[i] === "vocoderPhrase" ||
-        targetKindList[i] === "sound"
-      ) {
-        folderAndTargetKindObjectList.push({
-          targetSoundFolder: targetfolderList[i],
-          targetTask: targetTaskList[i],
-          targetKind: targetKindList[i],
-        });
-      }
-    }
-  }
-
-  //targetKind:Sound and targetTask:Identify needs target folder
-
-  //remove duplicates
-  maskedfolderList = [...new Set(maskedfolderList)];
-  targetfolderList = [...new Set(targetfolderList)];
-
-  //remove empty strings from the lists
-  maskedfolderList = maskedfolderList.filter((item: string) => item !== "");
-  targetfolderList = targetfolderList.filter((item: string) => item !== "");
+  const allConditionValues = (rows: string[][]) =>
+    unique(
+      rows.flatMap((row) =>
+        row.slice(2).map((value) => stripBlankEnds(value ?? "")),
+      ),
+    ).filter(Boolean);
   const soundBackgroundFolder = [
     ...new Set(
-      soundBackgroundList
+      soundBackgroundRows
+        .flatMap((row) => row.slice(1))
         .map((value) => parseSoundBackground(value)?.folder)
         .filter((folder): folder is string => Boolean(folder)),
     ),
   ];
-
-  // let folderList: string[] = maskedfolderList.concat(targetfolderList);
-  // folderList = folderList.filter(
-  //   (item, pos) => folderList.indexOf(item) === pos
-  // );
-  // folderList = folderList.map((x) => x + ".zip");
-  // return folderList;
   return {
-    maskerSoundFolder: maskedfolderList,
-    targetSoundFolder: targetfolderList,
+    maskerSoundFolder: allConditionValues(maskerFolderRows),
+    targetSoundFolder: allConditionValues(targetFolderRows),
     soundBackgroundFolder,
-    folderAndTargetKindObjectList: folderAndTargetKindObjectList,
+    folderAndTargetKindObjectList,
+    folderStructureRequests: [...requests.values()],
   };
 };
 

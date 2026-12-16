@@ -16,6 +16,10 @@ import { flattenZipEntries } from "./zipUtils";
 import { acceptableExtensions } from "./constants";
 import { getFileExtensionFromFileName } from "./fileUtils";
 import { parsePhraseFile } from "./parsePhraseFile";
+import type {
+  FolderStructureRequest,
+  VocoderConditionPair,
+} from "./folderStructureTypes";
 
 import {
   isPhraseSpreadsheetFileName,
@@ -108,46 +112,18 @@ export const buildArchiveResources = async (
     getFrequencyResponseFiles: collectNamedBase64,
     getTargetSoundListFiles: collectNamedBase64,
 
-    // Mirrors getRequestedFoldersForStructureCheck (folderStructureCheck.ts):
-    // files carry name={name,targetKind}, base64 zip content, and parameter.
-    getFolderStructureFiles: async (folderAndTargetKindObjectList: any[]) => {
-      const seen = new Set<string>();
-      const files: any[] = [];
-      const push = async (
-        folderName: string,
-        targetKind: string,
-        parameter: string,
-      ) => {
-        if (!folderName) return;
-        const key = `${parameter}:${folderName}:${targetKind}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        const content = await readBase64(`${folderName}.zip`);
-        // Absent zip — the presence check has already reported it.
-        if (content === null) return;
-        files.push({
-          name: { name: folderName, targetKind },
-          file: content,
-          targetKind,
-          parameter,
-        });
-      };
-      for (const item of folderAndTargetKindObjectList) {
-        if (item.maskerSoundFolder)
-          await push(
-            item.maskerSoundFolder,
-            item.targetKind,
-            "maskerSoundFolder",
-          );
-        await push(
-          item.targetSoundFolder,
-          item.targetKind,
-          "targetSoundFolder",
-        );
-      }
-      const { folderStructureCheck } = await import("./folderStructureCheck");
-      const errors = await folderStructureCheck(files);
-      return { errors, files };
+    getFolderStructureFiles: async (
+      requests: FolderStructureRequest[],
+      conditionPairs: VocoderConditionPair[],
+    ) => {
+      const { checkFolderStructureRequests } = await import(
+        "./folderStructureCheck"
+      );
+      return checkFolderStructureRequests(
+        requests,
+        conditionPairs,
+        async (request) => readBase64(`${request.folderName}.zip`),
+      );
     },
 
     // Mirrors getImageFiles: attaches base64 zip content to each folder object.

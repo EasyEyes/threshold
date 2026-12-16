@@ -1077,15 +1077,15 @@ export const prepareExperimentFileForThreshold = async (
     if (list.length > 0) requestedTargetSoundLists.push(...new Set(list));
     if (
       validateResourcesBool &&
-      folderList.folderAndTargetKindObjectList.length > 0 &&
-      missingFolderErrors.length === 0 &&
-      errors.length === 0
+      folderList.folderStructureRequests.length > 0 &&
+      missingFolderErrors.length === 0
     ) {
       let folderStructureErrors: any[] = [];
       let folderStructureFiles: any[] = [];
       let _fscClient: any = null;
       if (localFetchers?.getFolderStructureFiles) {
         const r = await localFetchers.getFolderStructureFiles(
+          folderList.folderStructureRequests,
           folderList.folderAndTargetKindObjectList,
         );
         folderStructureErrors = r.errors;
@@ -1097,6 +1097,7 @@ export const prepareExperimentFileForThreshold = async (
         );
         if (!_fscClient) throw new Error("Not authenticated");
         const r = await getRequestedFoldersForStructureCheck(
+          folderList.folderStructureRequests,
           folderList.folderAndTargetKindObjectList,
           _fscClient,
         );

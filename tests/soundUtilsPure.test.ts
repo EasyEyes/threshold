@@ -406,10 +406,11 @@ describe("loadVocoderPhraseSoundFiles", () => {
       { block_condition: "1_1", targetSoundFolder: "voc" },
     ]);
     const t1 = target["1_1"]["T1"];
-    expect(t1["word"]["1000"].decodedFrom).toBe(2); // "w1"
-    expect(t1["alt"]["word"]["2000"].decodedFrom).toBe(2); // "w2"
-    expect(t1["other"]).toBeUndefined(); // wrong extension not stored
-    expect(target["1_1"]["T2"]).toEqual({}); // bare directory entry
+    expect(t1.words["word"]["1000"].decodedFrom).toBe(2); // "w1"
+    expect(t1.categories["alt"]["word"]["2000"].decodedFrom).toBe(2); // "w2"
+    expect(t1.words["other"]).toBeUndefined(); // wrong extension not stored
+    expect(target["1_1"]["T2"].words).toEqual({}); // bare directory entry
+    expect(target["1_1"]["T2"].categories).toEqual({});
     expect(maskerList["1_1"]).toEqual({}); // no masker folder configured
   });
 
@@ -427,7 +428,25 @@ describe("loadVocoderPhraseSoundFiles", () => {
     ]);
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(target["2_1"]).toBe(maskerList["2_1"]);
-    expect(target["2_1"]["T1"]["word"]["1000"]).toBeDefined();
+    expect(target["2_1"]["T1"].words["word"]["1000"]).toBeDefined();
+  });
+
+  it("keeps loose words and categories in separate prototype-safe namespaces", async () => {
+    const zip = await zipBlobOf((z) => {
+      for (const frequency of ["hi", "lo"]) {
+        z.file(`1_1/T1/Color.${frequency}.wav`, "loose");
+        z.file(`1_1/T1/Color/__proto__.${frequency}.wav`, "category");
+      }
+    });
+    stubFetch({ "folders/voc.zip": zip });
+    const { target } = await S.loadVocoderPhraseSoundFiles([
+      { block_condition: "1_1", targetSoundFolder: "voc" },
+    ]);
+    const talker = target["1_1"]["T1"];
+    expect(talker.words.Color.hi.decodedFrom).toBe(5); // "loose"
+    expect(talker.categories.Color.__proto__.hi.decodedFrom).toBe(8); // "category"
+    expect(Object.getPrototypeOf(talker.words)).toBeNull();
+    expect(Object.getPrototypeOf(talker.categories)).toBeNull();
   });
 });
 

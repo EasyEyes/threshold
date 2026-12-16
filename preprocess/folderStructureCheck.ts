@@ -58,6 +58,10 @@ import {
   IMAGE_FOLDER_INVALID_NUMBER_OF_FILES,
   IMAGE_FOLDER_INVALID_NUMBER_OF_OPTIONS,
   INVALID_FOLDER_STRUCTURE,
+  VOCODER_FOLDER_INVALID_STRUCTURE,
+  VOCODER_FOLDER_MISSING_PHRASE_CONTENT,
+  VOCODER_TALKER_COLLISION,
+  VOCODER_WORD_PAIR_COLLISION,
 } from "./alerts";
 import { getUserInfo } from "./user";
 import { tempAccessToken } from "./global";
@@ -65,11 +69,52 @@ import { getGlossary } from "../parameters/glossaryRegistry";
 import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
 import { searchProjectByName } from "./gitlabSearch";
 import { resourcesRepoName } from "./constants";
+import {
+  VOCODER_TARGET_PHRASE,
+  VOCODER_MASKER_PHRASE,
+  hasVocoderAudioExtension,
+  parseVocoderZipEntry,
+  resolveVocoderPhrase,
+  vocoderPhraseCategories,
+  vocoderWordPairOptions,
+} from "../components/vocoderPhraseScript";
+import {
+  folderStructureRequestKey,
+  type FolderStructureFile,
+  type FolderStructureRequest,
+  type VocoderConditionPair,
+} from "./folderStructureTypes";
+
+export type FolderStructureReader = (
+  request: FolderStructureRequest,
+) => Promise<any>;
+
+export const checkFolderStructureRequests = async (
+  requests: FolderStructureRequest[],
+  conditionPairs: VocoderConditionPair[],
+  readFile: FolderStructureReader,
+): Promise<{ errors: Alert[]; files: FolderStructureFile[] }> => {
+  const files: FolderStructureFile[] = [];
+  await Promise.all(
+    requests.map(async (request) => {
+      const file = await readFile(request);
+      if (file == null) return;
+      files.push({
+        ...request,
+        file,
+        name: { name: request.folderName, targetKind: request.targetKind },
+      });
+    }),
+  );
+  const errors = await folderStructureCheck(files, conditionPairs);
+  return { errors, files };
+};
 
 export const getRequestedFoldersForStructureCheck = async (
-  folderAndTargetKindObjectList: any[],
+  requests: FolderStructureRequest[],
+  conditionPairs: VocoderConditionPair[],
   gitlabOAuthClient: GitLabOAuthClient,
-): Promise<{ errors: any[]; files: any[] }> => {
+): Promise<{ errors: Alert[]; files: FolderStructureFile[] }> => {
   if (!tempAccessToken.t) {
     console.log("tempAccessToken is null", tempAccessToken);
     return { errors: [], files: [] };
@@ -85,68 +130,27 @@ export const getRequestedFoldersForStructureCheck = async (
     },
   });
 
-  const files: any[] = [];
-  const [user] = await getUserInfo(tempAccessToken.t);
-  const easyEyesResourcesRepo = await searchProjectByName(
-    user,
-    resourcesRepoName,
-  );
-  const repoID = parseInt(easyEyesResourcesRepo.id);
-
-  const maskers: any[] = [];
-  const targets: any[] = [];
-  for (let i = 0; i < folderAndTargetKindObjectList.length; i++) {
-    if (folderAndTargetKindObjectList[i].maskerSoundFolder) {
-      maskers.push({
-        name: folderAndTargetKindObjectList[i].maskerSoundFolder,
-        targetKind: folderAndTargetKindObjectList[i].targetKind,
-      });
-    }
-
-    targets.push({
-      name: folderAndTargetKindObjectList[i].targetSoundFolder,
-      targetKind: folderAndTargetKindObjectList[i].targetKind,
-    });
+  try {
+    const [user] = await getUserInfo(tempAccessToken.t);
+    const easyEyesResourcesRepo = await searchProjectByName(
+      user,
+      resourcesRepoName,
+    );
+    const repoID = parseInt(easyEyesResourcesRepo.id);
+    return await checkFolderStructureRequests(
+      requests,
+      conditionPairs,
+      async (request) => {
+        const encodedFilePath = processPath(request.folderName + ".zip");
+        const response = await gitlabOAuthClient.apiRequest(
+          `/projects/${repoID}/repository/files/${encodedFilePath}/?ref=master`,
+        );
+        return JSON.parse(await response.text()).content;
+      },
+    );
+  } finally {
+    Swal.close();
   }
-
-  const uniqueMaskers = removeDuplicatesFromArrayOFObjects(maskers);
-  const uniqueTargets = removeDuplicatesFromArrayOFObjects(targets);
-
-  await Promise.all(
-    uniqueMaskers.map(async (masker) => {
-      const encodedFilePath = processPath(masker.name + ".zip");
-      const response = await gitlabOAuthClient.apiRequest(
-        `/projects/${repoID}/repository/files/${encodedFilePath}/?ref=master`,
-      );
-      const content = JSON.parse(await response.text()).content;
-      files.push({
-        name: masker,
-        file: content,
-        targetKind: masker.targetKind,
-        parameter: "maskerSoundFolder",
-      });
-    }),
-  );
-
-  await Promise.all(
-    uniqueTargets.map(async (target) => {
-      const encodedFilePath = processPath(target.name + ".zip");
-      const response = await gitlabOAuthClient.apiRequest(
-        `/projects/${repoID}/repository/files/${encodedFilePath}/?ref=master`,
-      );
-      const content = JSON.parse(await response.text()).content;
-      files.push({
-        name: target,
-        file: content,
-        targetKind: target.targetKind,
-        parameter: "targetSoundFolder",
-      });
-    }),
-  );
-
-  const errors = await folderStructureCheck(files);
-  Swal.close();
-  return { errors, files };
 };
 
 export const getImageFiles = async (
@@ -210,8 +214,7 @@ export const getTargetSoundListFiles = async (
   );
   const repoID = parseInt(easyEyesResourcesRepo.id);
 
-  const uniqueTargetSoundListFiles =
-    removeDuplicatesFromArrayOFObjects(targetSoundListFiles);
+  const uniqueTargetSoundListFiles = [...new Set(targetSoundListFiles)];
   await Promise.all(
     uniqueTargetSoundListFiles.map(async (targetSoundListFile) => {
       const encodedFilePath = encodeGitlabFilePath(
@@ -656,70 +659,330 @@ export const getFontFilesForValidationLocal = async (
 
 //folders Object[]:  [{name: "", file: File}, {name: "", file: File}]
 export const folderStructureCheck = async (
-  folders: Object[],
+  folders: FolderStructureFile[],
+  vocoderConditions: VocoderConditionPair[] = [],
 ): Promise<Alert[]> => {
   const errors: any[] = [];
+  const inspections = new Map<string, VocoderFolderInspection>();
 
   await Promise.all(
-    folders.map(async (folder: any) => {
+    (folders as FolderStructureFile[]).map(async (folder) => {
       if (folder.targetKind === "sound") {
         const error = await folderStructureCheckSound(folder);
         if (error) errors.push(error);
-      } else if (folder.targetKind === "VocoderPhrase") {
-        const error = await folderStructureCheckVocoderPhrase(folder);
-        if (error) errors.push(error);
+      } else if (folder.targetKind === "vocoderPhrase") {
+        const inspection = await inspectVocoderFolder(folder);
+        inspections.set(
+          folderStructureRequestKey({
+            parameter: folder.parameter,
+            folderName: inspection.folderName,
+            targetKind: folder.targetKind,
+            phrase: folder.phrase ?? "",
+          }),
+          inspection,
+        );
+        errors.push(...inspection.alerts);
       }
     }),
   );
+  if (vocoderConditions.length)
+    errors.push(...checkVocoderConditionPairs(vocoderConditions, inspections));
 
   return Promise.resolve(errors);
 };
 
 export const folderStructureCheckSound = async (folder: any): Promise<any> => {
-  // const errors: Alert[] = [];
+  const folderName = folder.name?.name ?? String(folder.name ?? "");
+  try {
+    const zip = await new JSZip().loadAsync(folder.file, { base64: true });
+    const hasSoundFile = Object.keys(zip.files).some((fileName) => {
+      const isFileAtRoot = fileName.split("/").length === 1;
+      const isDirectory = zip.files[fileName].dir;
+      return isFileAtRoot && verifyFileNameExtension(fileName) && !isDirectory;
+    });
+    return hasSoundFile
+      ? null
+      : INVALID_FOLDER_STRUCTURE(folderName, folder.parameter);
+  } catch {
+    return INVALID_FOLDER_STRUCTURE(folderName, folder.parameter);
+  }
+};
 
-  // await Promise.all(
-  // folders.map(async (folder) => {
-  let Zip = new JSZip(); // Create a new JSZip instance
-  const error = await Zip.loadAsync(folder.file, { base64: true }).then(
-    async (zip) => {
-      if (
-        !Object.keys(zip.files).some((fileName) => {
-          const isfileLocationCorrect = fileName.split("/").length === 1;
-          const isFileExtensionCorrect = verifyFileNameExtension(fileName);
-          const isDirectory = zip.files[fileName].dir;
-          return (
-            isfileLocationCorrect && isFileExtensionCorrect && !isDirectory
-          );
-        })
-      ) {
-        return INVALID_FOLDER_STRUCTURE(folder.name.name, folder.parameter);
-      }
-      return null;
-    },
+interface VocoderTalkerContent {
+  /** Explicit phrase word -> set of frequencies present ("hi", "lo", …). */
+  words: Map<string, Set<string>>;
+  /** Category folder -> word name -> set of frequencies present. */
+  categories: Map<string, Map<string, Set<string>>>;
+}
+
+const newVocoderTalker = (): VocoderTalkerContent => ({
+  words: new Map(),
+  categories: new Map(),
+});
+
+const ensureVocoderCategory = (
+  talker: VocoderTalkerContent,
+  category: string,
+): Map<string, Set<string>> => {
+  if (!talker.categories.has(category))
+    talker.categories.set(category, new Map());
+  return talker.categories.get(category)!;
+};
+
+const addVocoderFrequency = (
+  byWord: Map<string, Set<string>>,
+  word: string,
+  frequency: string,
+) => {
+  if (!byWord.has(word)) byWord.set(word, new Set());
+  byWord.get(word)!.add(frequency);
+};
+
+const readVocoderTalkers = async (
+  folder: any,
+): Promise<Map<string, VocoderTalkerContent>> => {
+  const zip = new JSZip();
+  const loaded = await zip.loadAsync(folder.file, { base64: true });
+  const talkers = new Map<string, VocoderTalkerContent>();
+  const ensureTalker = (name: string): VocoderTalkerContent => {
+    if (!talkers.has(name)) talkers.set(name, newVocoderTalker());
+    return talkers.get(name)!;
+  };
+  for (const [rawName, entry] of Object.entries(loaded.files)) {
+    const parsed = parseVocoderZipEntry(rawName, (entry as any).dir);
+    if (!parsed) continue;
+    const talker = ensureTalker(parsed.talker);
+    if (parsed.kind === "directory") {
+      if (parsed.category) ensureVocoderCategory(talker, parsed.category);
+      continue;
+    }
+    const byWord =
+      parsed.category !== undefined
+        ? ensureVocoderCategory(talker, parsed.category)
+        : talker.words;
+    addVocoderFrequency(byWord, parsed.word, parsed.frequency);
+  }
+  return talkers;
+};
+
+interface VocoderFolderInspection {
+  folderName: string;
+  parameter: string;
+  talkers: Map<string, VocoderTalkerContent>;
+  alerts: Alert[];
+}
+
+const inspectVocoderFolder = async (
+  folder: any,
+): Promise<VocoderFolderInspection> => {
+  const folderName = folder.name?.name ?? String(folder.name ?? "");
+  const parameter = folder.parameter;
+  let talkers: Map<string, VocoderTalkerContent>;
+  try {
+    talkers = await readVocoderTalkers(folder);
+  } catch {
+    talkers = new Map();
+  }
+  if (talkers.size === 0)
+    return {
+      folderName,
+      parameter,
+      talkers,
+      alerts: [VOCODER_FOLDER_INVALID_STRUCTURE(folderName, parameter)],
+    };
+  const alerts: Alert[] = [];
+
+  const phrase = resolveVocoderPhrase(
+    folder.phrase,
+    parameter === "maskerSoundFolder"
+      ? VOCODER_MASKER_PHRASE
+      : VOCODER_TARGET_PHRASE,
   );
-  // if (error) errors.push(error);
-  // })
-  // );
-  return Promise.resolve(error);
+  const requiredWords = phrase.filter((entry) => !entry.startsWith("#"));
+  const requiredCategories = vocoderPhraseCategories(phrase);
+  const issues: { talker: string; item: string; requirement: string }[] = [];
+  const requiredFrequencies = ["hi", "lo"];
+  const frequencyRequirement = (freqs: Set<string> | undefined) => {
+    const missing = requiredFrequencies.filter((f) => !freqs?.has(f));
+    if (missing.length === 0) return null;
+    if (missing.length === requiredFrequencies.length)
+      return "is missing (needs both .hi and .lo audio files)";
+    return `is missing the ${missing
+      .map((f) => `.${f}`)
+      .join(" and ")} audio file`;
+  };
+
+  for (const [talkerName, content] of talkers) {
+    for (const word of requiredWords) {
+      const requirement = frequencyRequirement(content.words.get(word));
+      if (requirement)
+        issues.push({ talker: talkerName, item: `word ${word}`, requirement });
+    }
+    for (const category of requiredCategories) {
+      const words = content.categories.get(category);
+      if (!words || words.size === 0) {
+        issues.push({
+          talker: talkerName,
+          item: `category ${category}`,
+          requirement: "is missing or has no word files",
+        });
+        continue;
+      }
+      for (const [wordName, freqs] of words) {
+        const requirement = frequencyRequirement(freqs);
+        if (requirement)
+          issues.push({
+            talker: talkerName,
+            item: `category ${category}/${wordName}`,
+            requirement,
+          });
+      }
+    }
+  }
+
+  if (issues.length)
+    alerts.push(
+      VOCODER_FOLDER_MISSING_PHRASE_CONTENT({ folderName, parameter, issues }),
+    );
+  return { folderName, parameter, talkers, alerts };
 };
 
 export const folderStructureCheckVocoderPhrase = async (
   folder: any,
-): Promise<Alert[]> => {
-  const errors: Alert[] = [];
+): Promise<Alert[]> => (await inspectVocoderFolder(folder)).alerts;
 
-  return Promise.resolve(errors);
+const checkVocoderConditionPairs = (
+  conditions: VocoderConditionPair[],
+  inspections: Map<string, VocoderFolderInspection>,
+): Alert[] => {
+  const alerts: Alert[] = [];
+  const seen = new Set<string>();
+
+  for (const condition of conditions) {
+    if (condition.targetKind !== "vocoderPhrase") continue;
+    const targetFolder = condition.targetSoundFolder;
+    const maskerFolder = condition.maskerSoundFolder;
+    if (!targetFolder || !maskerFolder) continue;
+    const targetInspection = inspections.get(
+      folderStructureRequestKey({
+        parameter: "targetSoundFolder",
+        folderName: targetFolder,
+        targetKind: "vocoderPhrase",
+        phrase: condition.targetSoundPhrase,
+      }),
+    );
+    const maskerInspection = inspections.get(
+      folderStructureRequestKey({
+        parameter: "maskerSoundFolder",
+        folderName: maskerFolder,
+        targetKind: "vocoderPhrase",
+        phrase: condition.maskerSoundPhrase,
+      }),
+    );
+    if (!targetInspection || !maskerInspection) continue;
+    const targetTalkers = targetInspection.talkers;
+    const maskerTalkers = maskerInspection.talkers;
+    if (targetTalkers.size === 0 || maskerTalkers.size === 0) continue;
+    const targetNames = [...targetTalkers.keys()];
+    const maskerNames = [...maskerTalkers.keys()];
+
+    if (maskerNames.length === 1 && targetTalkers.has(maskerNames[0])) {
+      const key = JSON.stringify([
+        "talker",
+        targetFolder,
+        maskerFolder,
+        maskerNames[0],
+      ]);
+      if (!seen.has(key)) {
+        seen.add(key);
+        alerts.push(
+          VOCODER_TALKER_COLLISION({
+            targetSoundFolder: targetFolder,
+            maskerSoundFolder: maskerFolder,
+            talker: maskerNames[0],
+          }),
+        );
+      }
+    }
+
+    const targetPhrase = resolveVocoderPhrase(
+      condition.targetSoundPhrase,
+      VOCODER_TARGET_PHRASE,
+    );
+    const maskerPhrase = resolveVocoderPhrase(
+      condition.maskerSoundPhrase,
+      VOCODER_MASKER_PHRASE,
+    );
+    if (targetPhrase.length !== maskerPhrase.length) continue;
+    for (const targetName of targetNames) {
+      const targetTalker = targetTalkers.get(targetName)!;
+      for (const maskerName of maskerNames) {
+        if (maskerName === targetName) continue;
+        const maskerTalker = maskerTalkers.get(maskerName)!;
+        for (let index = 0; index < targetPhrase.length; index++) {
+          const targetToken = targetPhrase[index];
+          const maskerToken = maskerPhrase[index];
+          const targetCategoryWords = targetToken.startsWith("#")
+            ? [
+                ...(targetTalker.categories.get(targetToken.slice(1))?.keys() ??
+                  []),
+              ]
+            : [];
+          const maskerCategoryWords = maskerToken.startsWith("#")
+            ? [
+                ...(maskerTalker.categories.get(maskerToken.slice(1))?.keys() ??
+                  []),
+              ]
+            : [];
+          if (
+            (targetToken.startsWith("#") && targetCategoryWords.length === 0) ||
+            (maskerToken.startsWith("#") && maskerCategoryWords.length === 0)
+          )
+            continue; // Missing-content validation reports this.
+          const options = vocoderWordPairOptions(
+            targetToken,
+            maskerToken,
+            targetCategoryWords,
+            maskerCategoryWords,
+          );
+          if (options.length > 0) continue;
+          const key = JSON.stringify([
+            targetFolder,
+            maskerFolder,
+            targetName,
+            maskerName,
+            index,
+            targetToken,
+            maskerToken,
+          ]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          alerts.push(
+            VOCODER_WORD_PAIR_COLLISION({
+              targetSoundFolder: targetFolder,
+              maskerSoundFolder: maskerFolder,
+              targetTalker: targetName,
+              maskerTalker: maskerName,
+              position: index + 1,
+              targetToken,
+              maskerToken,
+              targetWords: targetToken.startsWith("#")
+                ? targetCategoryWords
+                : [targetToken],
+              maskerWords: maskerToken.startsWith("#")
+                ? maskerCategoryWords
+                : [maskerToken],
+            }),
+          );
+        }
+      }
+    }
+  }
+  return alerts;
 };
 
-export const verifyFileNameExtension = (name: string) => {
-  const nameSplited = name.split(".");
-  const ext = nameSplited[nameSplited.length - 1];
-  if (acceptableExtensions.includes(ext)) return true;
-  return false;
-};
-
-const acceptableExtensions = ["wav", "aac"];
+export const verifyFileNameExtension = (name: string) =>
+  hasVocoderAudioExtension(name);
 
 export const encodeGitlabFilePath = (filePath: string): string => {
   let res = "";
@@ -746,15 +1009,3 @@ function base64ToBuffer(str: any) {
   }
   return buffer;
 }
-
-const removeDuplicatesFromArrayOFObjects = (array: any[]) => {
-  return array.filter((value, index) => {
-    const _value = JSON.stringify(value);
-    return (
-      index ===
-      array.findIndex((obj) => {
-        return JSON.stringify(obj) === _value;
-      })
-    );
-  });
-};

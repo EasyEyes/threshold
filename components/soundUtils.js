@@ -20,6 +20,10 @@ import { readi18nPhrases } from "./readPhrases";
 import { paramReader } from "../parameters/paramReader.ts";
 import * as XLSX from "xlsx";
 import { isWorkbookSpreadsheetFileName } from "../preprocess/spreadsheet/validators";
+import {
+  hasVocoderAudioExtension,
+  parseVocoderZipEntry,
+} from "./vocoderPhraseScript.ts";
 
 export var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -514,98 +518,33 @@ export const initSoundFilesWithPromiseAll = async (trialsConditions) => {
 
   return { maskers: maskerList, target: targetList };
 };
-const ensureNestedStructure = (obj, path) => {
-  let current = obj;
-  for (const key of path) {
-    if (!current[key]) {
-      current[key] = {};
-    }
-    current = current[key];
-  }
-  return current;
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+const newVocoderTalker = () => ({
+  words: Object.create(null),
+  categories: Object.create(null),
+});
+
+const ensureVocoderTalker = (container, blockCondition, talkerName) => {
+  const condition = container[blockCondition];
+  if (!hasOwn(condition, talkerName))
+    condition[talkerName] = newVocoderTalker();
+  return condition[talkerName];
 };
 
-const storeAudioByFrequency = (
-  container,
-  pathKeys,
-  name,
-  frequency,
-  audioData,
-) => {
-  const target = ensureNestedStructure(container, pathKeys);
-
-  if (!target[name]) {
-    target[name] = {};
-  }
-  target[name][frequency] = audioData;
+const ensureVocoderCategory = (talker, categoryName) => {
+  if (!hasOwn(talker.categories, categoryName))
+    talker.categories[categoryName] = Object.create(null);
+  return talker.categories[categoryName];
 };
 
-const processThreeLevelFile = async (
-  filename,
-  zipEntry,
-  container,
-  blockCondition,
-) => {
-  const entryData = getEntryNameDataForFile(filename);
-
-  if (isDirectory(zipEntry)) {
-    ensureNestedStructure(container[blockCondition], [entryData.Talker]);
-    return;
-  }
-
-  const file = await processAudioDataForFile(filename, zipEntry);
-  if (file) {
-    storeAudioByFrequency(
-      container[blockCondition],
-      [entryData.Talker],
-      entryData.split.name,
-      entryData.split.freq,
-      file.audioData,
-    );
-  }
-};
-
-const processFourLevelFile = async (
-  filename,
-  zipEntry,
-  container,
-  blockCondition,
-) => {
-  const entryData = getEntryNameDataForFileInSubFolder(filename);
-
-  if (isDirectory(zipEntry)) {
-    ensureNestedStructure(container[blockCondition], [
-      entryData.Talker,
-      entryData.subFolder,
-    ]);
-    return;
-  }
-
-  const file = await processAudioDataForFileInSubFolder(filename, zipEntry);
-  if (file) {
-    storeAudioByFrequency(
-      container[blockCondition],
-      [entryData.Talker, entryData.subFolder],
-      entryData.split.name,
-      entryData.split.freq,
-      file.audioData,
-    );
-  }
-};
-
-const processVocoderFile = async (
-  filename,
-  zipEntry,
-  container,
-  blockCondition,
-) => {
-  const pathDepth = filename.split("/").length;
-
-  if (pathDepth === 3) {
-    await processThreeLevelFile(filename, zipEntry, container, blockCondition);
-  } else if (pathDepth === 4) {
-    await processFourLevelFile(filename, zipEntry, container, blockCondition);
-  }
+const storeVocoderAudio = (talker, category, word, frequency, audioData) => {
+  const byWord =
+    category === undefined
+      ? talker.words
+      : ensureVocoderCategory(talker, category);
+  if (!hasOwn(byWord, word)) byWord[word] = Object.create(null);
+  byWord[word][frequency] = audioData;
 };
 
 const loadVocoderSoundsFromZip = async (zipUrl, container, blockCondition) => {
@@ -614,15 +553,38 @@ const loadVocoderSoundsFromZip = async (zipUrl, container, blockCondition) => {
   const zip = new JSZip();
   const loadedZip = await zip.loadAsync(zipData);
 
-  container[blockCondition] = {};
+  container[blockCondition] = Object.create(null);
 
-  const filePromises = Object.keys(loadedZip.files).map((filename) =>
-    processVocoderFile(
-      filename,
-      loadedZip.files[filename],
-      container,
-      blockCondition,
-    ),
+  const filePromises = Object.entries(loadedZip.files).map(
+    async ([filename, zipEntry]) => {
+      const parsed = parseVocoderZipEntry(filename, zipEntry.dir);
+      if (!parsed) return;
+      if (parsed.kind === "directory") {
+        const talker = ensureVocoderTalker(
+          container,
+          blockCondition,
+          parsed.talker,
+        );
+        if (parsed.category !== undefined)
+          ensureVocoderCategory(talker, parsed.category);
+        return;
+      }
+      const audioData = await getAudioBufferFromArrayBuffer(
+        await zipEntry.async("arrayBuffer"),
+      );
+      const talker = ensureVocoderTalker(
+        container,
+        blockCondition,
+        parsed.talker,
+      );
+      storeVocoderAudio(
+        talker,
+        parsed.category,
+        parsed.word,
+        parsed.frequency,
+        audioData,
+      );
+    },
   );
 
   await Promise.all(filePromises);
@@ -630,8 +592,8 @@ const loadVocoderSoundsFromZip = async (zipUrl, container, blockCondition) => {
 
 const initializeVocoderCondition = async (condition) => {
   const blockCondition = condition.block_condition;
-  const maskerContainer = {};
-  const targetContainer = {};
+  const maskerContainer = Object.create(null);
+  const targetContainer = Object.create(null);
 
   if (condition.maskerSoundFolder) {
     await loadVocoderSoundsFromZip(
@@ -677,77 +639,7 @@ export const loadVocoderPhraseSoundFiles = async (trialsConditions) => {
   return { target: targetList, maskerList };
 };
 
-export const verifyFileNameExtension = (name) => {
-  name = name.split(".");
-  const ext = name[name.length - 1];
-  if (acceptableExtensions.includes(ext)) return true;
-  return false;
-};
-
-const acceptableExtensions = ["wav", "aac"];
-
-const isDirectory = (entry) => {
-  return entry.dir;
-};
-
-const getEntryNameDataForFile = (entry) => {
-  const entryName = entry.split("/");
-  const split = entryName[2].split(".");
-  return {
-    Talker: entryName[1],
-    fileName: entryName[2],
-    split: {
-      name: split[0],
-      freq: split[1],
-    },
-  };
-};
-
-const getEntryNameDataForFileInSubFolder = (entry) => {
-  const entryName = entry.split("/");
-  const split = entryName[3].split(".");
-  return {
-    Talker: entryName[1],
-    subFolder: entryName[2],
-    fileName: entryName[3],
-    split: {
-      name: split[0],
-      freq: split[1],
-    },
-  };
-};
-
-const processAudioDataForFile = async (fileName, zipEntry) => {
-  if (verifyFileNameExtension(fileName)) {
-    const audioData = await zipEntry
-      .async("arrayBuffer")
-      .then(async (fileData) => {
-        return await getAudioBufferFromArrayBuffer(fileData);
-      });
-    const filename = getEntryNameDataForFile(fileName);
-
-    return {
-      audioData: audioData,
-      fileName: filename,
-    };
-  } else return false;
-};
-
-const processAudioDataForFileInSubFolder = async (fileName, zipEntry) => {
-  if (verifyFileNameExtension(fileName)) {
-    const audioData = await zipEntry
-      .async("arrayBuffer")
-      .then(async (fileData) => {
-        return await getAudioBufferFromArrayBuffer(fileData);
-      });
-    const filename = getEntryNameDataForFileInSubFolder(fileName);
-
-    return {
-      audioData: audioData,
-      fileName: filename,
-    };
-  } else return false;
-};
+export const verifyFileNameExtension = (name) => hasVocoderAudioExtension(name);
 
 export const addTrialStaircaseSummariesToDataForSound = (
   currentLoop,

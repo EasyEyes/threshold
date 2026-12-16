@@ -255,6 +255,21 @@ exports[`Part A: example tables quest-flow-twocond-sim.csv — error output is u
 
 exports[`Part A: example tables questionExperiment.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables reading-color-sim.csv — error output is unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "All parameters are case-sensitive.",
+    "kind": "error",
+    "message": "This parameter is not defined in the Parameter Glossary. The closest supported parameter is <span class="alert-parameter">fontColorRGBA</span> (fontColor<span class="alert-inserted">RGBA</span><span class="alert-deleted">Name</span>) &#8212 is that what you meant?",
+    "name": "Parameter is unrecognized",
+    "parameters": [
+      "fontColorName",
+    ],
+  },
+]
+`;
+
 exports[`Part A: example tables reading-identify-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables reading-invalid-block-distance-sim.csv — error output is unchanged 1`] = `[]`;
@@ -1908,6 +1923,21 @@ exports[`Part B: per-check trigger scenarios targetKindRequired — fires its ch
 ]
 `;
 
+exports[`Part B: per-check trigger scenarios targetSoundChannelsRange — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "The offending value is: <code class="alert-value">17</code> (column C).",
+    "kind": "error",
+    "message": "<span class="alert-parameter">targetSoundChannels</span> must be a whole number from <code class="alert-value">1</code> to <code class="alert-value">16</code>, because a vocoder sound file has 16 channels and the target must use at least one.",
+    "name": "Out-of-range targetSoundChannels",
+    "parameters": [
+      "targetSoundChannels",
+    ],
+  },
+]
+`;
+
 exports[`Part B: per-check trigger scenarios targetTaskPresent — fires its check, output unchanged 1`] = `
 [
   {
@@ -2169,6 +2199,22 @@ exports[`Part B: per-check trigger scenarios viewMonitorsXYDegInvalid — fires 
     "name": "Invalid parameter value",
     "parameters": [
       "viewMonitorsXYDeg",
+    ],
+  },
+]
+`;
+
+exports[`Part B: per-check trigger scenarios vocoderTargetSoundPhraseCategories — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Add a #Category to <span class="alert-parameter">targetSoundPhrase</span> or clear it to use the default phrase. Offending: column C.",
+    "kind": "error",
+    "message": "When <span class="alert-parameter">targetKind</span> = <code class="alert-value">vocoderPhrase</code>, <span class="alert-parameter">targetSoundPhrase</span> must include at least one category (for example <code class="alert-value">#Color</code>), because the observer answers by selecting one word from each category column.",
+    "name": "targetSoundPhrase has no response category",
+    "parameters": [
+      "targetSoundPhrase",
+      "targetKind",
     ],
   },
 ]

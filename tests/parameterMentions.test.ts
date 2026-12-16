@@ -50,6 +50,40 @@ const FACTORY_ARGS: Record<string, unknown[]> = {
   LOGGING_REQUIRES_AUTHOR_EMAIL: [["_loggingBool"]],
   LOGGING_CAUTION: [["_loggingBool"], { used: 1, limit: 10 }],
   INVALID_FOLDER_STRUCTURE: ["myFolder", "maskerSoundFolder"],
+  VOCODER_FOLDER_INVALID_STRUCTURE: ["VocodedWord", "targetSoundFolder"],
+  VOCODER_TALKER_COLLISION: [
+    {
+      targetSoundFolder: "Target",
+      maskerSoundFolder: "Masker",
+      talker: "Talker11",
+    },
+  ],
+  VOCODER_WORD_PAIR_COLLISION: [
+    {
+      targetSoundFolder: "Target",
+      maskerSoundFolder: "Masker",
+      targetTalker: "Talker11",
+      maskerTalker: "Talker14",
+      position: 4,
+      targetToken: "#Color",
+      maskerToken: "#Color",
+      targetWords: ["Blue"],
+      maskerWords: ["Blue"],
+    },
+  ],
+  VOCODER_FOLDER_MISSING_PHRASE_CONTENT: [
+    {
+      folderName: "VocodedWord",
+      parameter: "targetSoundFolder",
+      issues: [
+        {
+          talker: "Talker11",
+          item: "word Ready",
+          requirement: "is missing the .lo audio file",
+        },
+      ],
+    },
+  ],
   RESOURCE_LISTING_UNAVAILABLE: ["fonts", ["Sloan.woff2"], ["font"]],
   FONT_FILES_MISSING: ["font", ["SomeFont.ttf"]],
   IMAGE_FILES_MISSING: ["targetImage", ["a.png"]],
@@ -78,6 +112,9 @@ const FACTORY_ARGS: Record<string, unknown[]> = {
     ["1", "1"],
   ],
   IMPROPER_GLOSSARY_FONT_PIXI_METRICS_STRING_DEFAULT: [["zz"], "en"],
+  READING_FIRST_FEW_WORDS_NOT_FOUND: [
+    { condition: 1, corpusFile: "corpus.txt", firstFewWords: "missing phrase" },
+  ],
   READING_CORPUS_TOO_SHORT: [
     {
       condition: 1,

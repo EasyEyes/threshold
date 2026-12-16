@@ -28,6 +28,7 @@ Renderer health logging not registered: no renderer view.	Renderer health teleme
 Unable to determine block routine from targetTask=	The block's task and stimulus kind did not map to a runnable routine, so the block was skipped. Check the compiled experiment table and targetKind configuration.
 Error when trying to change resolution in initInstructionRoutineBegin	Changing the display resolution before initial instructions failed; the error message follows. The experiment continued with the existing resolution.
 Reading corpus	The named reading corpus produced no usable pages, leaving that block with no trials. Check the corpus contents and reading-parameter selection.
+[READ] Cannot find readingFirstFewWords	The requested readingFirstFewWords text does not occur in the corpus, so EasyEyes started reading at the beginning of the corpus. Check the phrase and corpus; current experiment tables receive a compiler error instead of running with this fallback.
 Reading reached the end of the corpus. Showing	The corpus ended before the requested number of reading pages was reached, so EasyEyes showed the available pages instead.
 Error when trying to change resolution in trialInstructionRoutineBegin for reading	Changing display resolution before reading-trial instructions failed; the error message follows. The existing resolution remained in use.
 Trial (rsvpReading) skipped, due to finding no target words to display.	No target words were available for this RSVP-reading trial, so it was skipped. Check the corpus, target selection, and condition configuration.

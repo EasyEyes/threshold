@@ -258,6 +258,110 @@ export const INVALID_FOLDER_STRUCTURE = (
   });
 };
 
+export const VOCODER_FOLDER_INVALID_STRUCTURE = (
+  folderName: string,
+  parameter: string,
+): Alert => {
+  const folder = alertValue(folderName);
+  const parameterName = alertParameter(parameter);
+  const hiExample = alertValue("Ready.hi.wav");
+  const loExample = alertValue("Ready.lo.wav");
+  const categoryExample = alertValue("Color/Blue.hi.wav");
+  return makeAlert({
+    name: "Invalid vocoder sound folder structure",
+    message: `The zip file ${folder} specified by ${parameterName} does not contain any vocoder talkers.`,
+    hint: `The zip must contain a top-level folder, then a folder for each talker, with the phrase word files (for example ${hiExample} and ${loExample}) directly in the talker folder, and word-category subfolders (for example ${categoryExample}). Use WAV or AAC files.`,
+    parameters: [parameter],
+  });
+};
+
+export const VOCODER_TALKER_COLLISION = (o: {
+  targetSoundFolder: string;
+  maskerSoundFolder: string;
+  talker: string;
+}): Alert => {
+  const target = alertValue(o.targetSoundFolder);
+  const masker = alertValue(o.maskerSoundFolder);
+  const talker = alertValue(o.talker);
+  return makeAlert({
+    name: "Vocoder target and masker have no different talker",
+    message: `When ${alertParameter("targetKind")} = ${alertValue(
+      "vocoderPhrase",
+    )}, target and masker must use different talkers on every trial, but ${alertParameter(
+      "maskerSoundFolder",
+    )} ${masker} has only talker ${talker}, which is also available in ${alertParameter(
+      "targetSoundFolder",
+    )} ${target}.`,
+    hint: `Add another talker to ${masker} so the masker always has a talker different from ${talker}.`,
+    parameters: ["targetKind", "maskerSoundFolder", "targetSoundFolder"],
+  });
+};
+
+export const VOCODER_WORD_PAIR_COLLISION = (o: {
+  targetSoundFolder: string;
+  maskerSoundFolder: string;
+  targetTalker: string;
+  maskerTalker: string;
+  position: number;
+  targetToken: string;
+  maskerToken: string;
+  targetWords: string[];
+  maskerWords: string[];
+}): Alert => {
+  const masker = alertValue(o.maskerSoundFolder);
+  const addMaskerWord = o.maskerToken.startsWith("#");
+  const advice = addMaskerWord
+    ? `Add another word to the ${alertValue(
+        o.maskerToken,
+      )} category in ${masker}.`
+    : o.targetToken.startsWith("#")
+    ? `Add another word to the ${alertValue(
+        o.targetToken,
+      )} category in ${alertValue(
+        o.targetSoundFolder,
+      )}, or change the explicit masker word ${alertValue(o.maskerToken)}.`
+    : `Change the phrase words at this position.`;
+  return makeAlert({
+    name: "Vocoder target and masker cannot choose different words",
+    message: `When ${alertParameter("targetKind")} = ${alertValue(
+      "vocoderPhrase",
+    )}, target and masker words must differ whenever either is drawn from a category. At phrase position ${
+      o.position
+    }, target ${alertValue(o.targetToken)} from talker ${alertValue(
+      o.targetTalker,
+    )} and masker ${alertValue(o.maskerToken)} from talker ${alertValue(
+      o.maskerTalker,
+    )} have no different word pair.`,
+    hint: `${advice} Available target words: ${alertValues(
+      o.targetWords,
+    )}; masker words: ${alertValues(o.maskerWords)}.`,
+    parameters: ["targetKind", "maskerSoundFolder", "targetSoundFolder"],
+  });
+};
+
+export const VOCODER_FOLDER_MISSING_PHRASE_CONTENT = (o: {
+  folderName: string;
+  parameter: string;
+  issues: { talker: string; item: string; requirement: string }[];
+}): Alert => {
+  const bullets = o.issues
+    .map(
+      ({ talker, item, requirement }) =>
+        `<li>${alertValue(talker)}: ${alertValue(item)} ${escapeAlertHtml(
+          requirement,
+        )}</li>`,
+    )
+    .join("");
+  const folder = alertValue(o.folderName);
+  const parameterName = alertParameter(o.parameter);
+  return makeAlert({
+    name: "Vocoder sound folder is missing required phrase content",
+    message: `The zip file ${folder} specified by ${parameterName} cannot supply every vocoder phrase word and category.`,
+    hint: `Every talker folder must contain the required phrase words and word categories, with both a .hi and a .lo WAV or AAC audio file for every word. Problems found:<ul>${bullets}</ul>`,
+    parameters: [o.parameter],
+  });
+};
+
 // TODO Too much duplicated code for similar file missing errors!
 export const RESOURCE_LISTING_UNAVAILABLE = (
   resourceType: string,

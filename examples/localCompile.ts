@@ -26,6 +26,10 @@ import type { Alert } from "../preprocess/alerts";
 import { parseSpreadsheetBytes } from "../preprocess/spreadsheet/spreadsheet";
 import { SpreadsheetError } from "../preprocess/spreadsheet/validators";
 import type { PhraseSourceIndex } from "../preprocess/phrasePathAnalysis";
+import type {
+  FolderStructureRequest,
+  VocoderConditionPair,
+} from "../preprocess/folderStructureTypes";
 
 import type { GlossaryCompilerAudit } from "../preprocess/glossaryAudit";
 import { loadLocalAnalysisIndex } from "./localAnalysisIndex";
@@ -114,41 +118,27 @@ const makeLocalFetchers = (resourcesRoot: string) => ({
       file: readAsBase64(resourcesRoot, `targetSoundLists/${name}`),
     })),
 
-  // Mirrors getRequestedFoldersForStructureCheck (folderStructureCheck.ts):
-  // files carry name={name,targetKind}, base64 zip content, and parameter.
-  getFolderStructureFiles: async (folderAndTargetKindObjectList: any[]) => {
-    const seen = new Set<string>();
-    const files: any[] = [];
-    const push = (
-      folderName: string,
-      targetKind: string,
-      parameter: string,
-    ) => {
-      if (!folderName) return;
-      const key = `${parameter}:${folderName}:${targetKind}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      try {
-        files.push({
-          name: { name: folderName, targetKind },
-          file: readAsBase64(resourcesRoot, `folders/${folderName}.zip`),
-          targetKind,
-          parameter,
-        });
-      } catch {
-        // Unreadable zip — presence check has already run; skip content check.
-      }
-    };
-    for (const item of folderAndTargetKindObjectList) {
-      if (item.maskerSoundFolder)
-        push(item.maskerSoundFolder, item.targetKind, "maskerSoundFolder");
-      push(item.targetSoundFolder, item.targetKind, "targetSoundFolder");
-    }
-    const { folderStructureCheck } = await import(
+  getFolderStructureFiles: async (
+    requests: FolderStructureRequest[],
+    conditionPairs: VocoderConditionPair[],
+  ) => {
+    const { checkFolderStructureRequests } = await import(
       "../preprocess/folderStructureCheck"
     );
-    const errors = await folderStructureCheck(files);
-    return { errors, files };
+    return checkFolderStructureRequests(
+      requests,
+      conditionPairs,
+      async (request) => {
+        try {
+          return readAsBase64(
+            resourcesRoot,
+            `folders/${request.folderName}.zip`,
+          );
+        } catch {
+          return null; // Presence validation reports the absent local file.
+        }
+      },
+    );
   },
 
   // Mirrors getImageFiles: attaches base64 zip content to each folder object.

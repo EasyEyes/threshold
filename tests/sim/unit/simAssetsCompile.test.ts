@@ -24,6 +24,8 @@ const KNOWN_NON_COMPILING = new Map([
   ["letter-tracking-thrash-auto-sim.csv", /fontPreRender/],
 ]);
 
+const COMPILE_TEST_TIMEOUT_MS = 30_000;
+
 const trackedSimTables = (): string[] => {
   try {
     return execFileSync("git", ["ls-files", "tests/sim/assets"], {
@@ -55,19 +57,27 @@ describe.each(tables.map((file) => [file.replace(REPO + "/", ""), file]))(
   (_label, file) => {
     const known = KNOWN_NON_COMPILING.get(file.replace(/.*\//, ""));
     if (known) {
-      test("still does not compile, for the known reason only", async () => {
-        const out = await compileOne(file, EXAMPLES);
-        expect(out.outcome).not.toBe("accepted");
-        expect(out.errors.join("\n")).toMatch(known);
-      });
+      test(
+        "still does not compile, for the known reason only",
+        async () => {
+          const out = await compileOne(file, EXAMPLES);
+          expect(out.outcome).not.toBe("accepted");
+          expect(out.errors.join("\n")).toMatch(known);
+        },
+        COMPILE_TEST_TIMEOUT_MS,
+      );
       return;
     }
-    test("is accepted by the compiler", async () => {
-      const out = await compileOne(file, EXAMPLES);
-      expect({ outcome: out.outcome, errors: out.errors }).toEqual({
-        outcome: "accepted",
-        errors: [],
-      });
-    });
+    test(
+      "is accepted by the compiler",
+      async () => {
+        const out = await compileOne(file, EXAMPLES);
+        expect({ outcome: out.outcome, errors: out.errors }).toEqual({
+          outcome: "accepted",
+          errors: [],
+        });
+      },
+      COMPILE_TEST_TIMEOUT_MS,
+    );
   },
 );

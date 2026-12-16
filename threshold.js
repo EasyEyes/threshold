@@ -522,6 +522,12 @@ import {
   vocoderPhraseSetupClickableCategory,
 } from "./components/vocoderPhrase.js";
 import {
+  VOCODER_TARGET_PHRASE,
+  VOCODER_MASKER_PHRASE,
+  VOCODER_TARGET_DISPLAY,
+  resolveVocoderPhraseSpec,
+} from "./components/vocoderPhraseScript.ts";
+import {
   readTrialLevelLetterParams,
   getStimulusReuseCount,
   resetStimulusReuseCount,
@@ -8286,12 +8292,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
       switchKind(targetKind.current, {
         vocoderPhrase: async () => {
-          //get trial phrase
-          //change hardcoded value
-          vocoderPhrases.targetPhrase =
-            "Ready Baron GoTo #Color #Number Now".split(" ");
-          vocoderPhrases.maskerPhrase =
-            "Ready #CallSign GoTo #Color #Number Now".split(" ");
+          vocoderPhrases.target = resolveVocoderPhraseSpec(
+            paramReader.read("targetSoundPhrase", status.block_condition),
+            VOCODER_TARGET_PHRASE,
+            VOCODER_TARGET_DISPLAY,
+          );
+          vocoderPhrases.masker = resolveVocoderPhraseSpec(
+            paramReader.read("maskerSoundPhrase", status.block_condition),
+            VOCODER_MASKER_PHRASE,
+          );
           // temporary: get ProposedVolumeLevelFromQuest.current from the file if tresholdParameter is not "targetSoundDBSPL"
           if (
             paramReader.read("thresholdParameter", status.block_condition) !==
@@ -8309,8 +8318,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             allCategories,
             targetVolumeDbSPL,
           } = await getVocoderPhraseTrialData(
-            vocoderPhrases.targetPhrase,
-            vocoderPhrases.maskerPhrase,
+            vocoderPhrases.target.words,
+            vocoderPhrases.masker.words,
             status.condition.block_condition,
             ProposedVolumeLevelFromQuest.current,
             whiteNoiseLevel.current,
@@ -10071,6 +10080,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             vocoderPhraseSetupClickableCategory(
               vocoderPhraseCategories,
               showCharacterSetResponse,
+              vocoderPhrases.target.display,
             );
           }
         },

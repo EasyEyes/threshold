@@ -68,6 +68,13 @@ import {
   parseVectorType,
 } from "./vectors";
 import { parseVectorElement } from "../components/vectorParsing";
+import {
+  VOCODER_TARGET_PHRASE,
+  VOCODER_MASKER_PHRASE,
+  resolveVocoderPhrase,
+  validateVocoderPhrase,
+  type VocoderPhraseProblem,
+} from "../components/vocoderPhraseScript";
 import { _superMatching } from "./experimentFileChecks";
 import {
   annotateInvisibleCharacters,
@@ -107,6 +114,29 @@ export const valueAtColumn = (
 /** "abc (column C) and 5 (column E)" */
 export const valuesAtColumns = (pairs: [string | number, number][]): string =>
   verballyEnumerate(pairs.map(([v, i]) => valueAtColumn(v, i)));
+
+type ConditionParameterCell = {
+  value: string;
+  column: number;
+  instance?: number;
+};
+
+/** All instances of a condition parameter, including shadowed duplicates. */
+const conditionParameterCells = (
+  t: ExperimentTable,
+  name: string,
+): ConditionParameterCell[] => {
+  if (!t.isDuplicate(name))
+    return t.effectiveValues(name).map((value, column) => ({ value, column }));
+  const defaultValue = (t.glossary(name)?.default as string) ?? "";
+  return t.allRawRows(name).flatMap((row, rowIndex) =>
+    Array.from({ length: t.conditionCount }, (_, column) => ({
+      value: stripBlankEnds(row[column + 2] ?? "") || defaultValue,
+      column,
+      instance: rowIndex + 1,
+    })),
+  );
+};
 
 const getCategoriesFromString = (str: string) =>
   str
@@ -2095,26 +2125,88 @@ const checkThresholdParameterForDetectOrIdentify = (
     : [];
 };
 const checkSoundFolderForSoundKind = (t: ExperimentTable): Alert[] => {
-  const tk = t.effectiveValues("targetKind");
-  const off: number[] = [];
-  for (let i = 0; i < t.conditionCount; i++) {
-    if (tk[i] !== "sound") continue;
-    if (t.effectiveValue("targetSoundFolder", i).trim() === "") off.push(i);
+  const targetKindCells = conditionParameterCells(t, "targetKind");
+  const kindsAt = (column: number) =>
+    new Set(
+      targetKindCells
+        .filter((cell) => cell.column === column)
+        .map((cell) => cell.value),
+    );
+  const soundOff: ConditionParameterCell[] = [];
+  const vocoderTargetOff: ConditionParameterCell[] = [];
+  const vocoderMaskerOff: ConditionParameterCell[] = [];
+  for (const cell of conditionParameterCells(t, "targetSoundFolder")) {
+    if (cell.value.trim() !== "") continue;
+    const kinds = kindsAt(cell.column);
+    if (kinds.has("sound")) soundOff.push(cell);
+    if (kinds.has("vocoderPhrase")) vocoderTargetOff.push(cell);
   }
-  return off.length
-    ? [
-        makeAlert({
-          name: "Sound target requires targetSoundFolder",
-          message: `When ${alertParameter("targetKind")} = ${alertValue(
-            "sound",
-          )}, ${alertParameter(
-            "targetSoundFolder",
-          )} must name the zip archive of sound files: it is the only source of the sounds played in a sound experiment.`,
-          hint: columnsHint(off) + ".",
-          parameters: ["targetKind", "targetSoundFolder"],
-        }),
-      ]
-    : [];
+  // Glossary targetKind=vocoderPhrase: "The targetSoundFolder and
+  // maskerSoundFolder each contain a hierarchy of folders containing
+  // 16-channel sound files"; every trial mixes target and masker talkers.
+  for (const cell of conditionParameterCells(t, "maskerSoundFolder")) {
+    if (kindsAt(cell.column).has("vocoderPhrase") && cell.value.trim() === "")
+      vocoderMaskerOff.push(cell);
+  }
+  const columnsOf = (cells: ConditionParameterCell[]) => [
+    ...new Set(cells.map((cell) => cell.column)),
+  ];
+  const hintFor = (cells: ConditionParameterCell[]) => {
+    if (!cells.some((cell) => cell.instance))
+      return columnsHint(columnsOf(cells)) + ".";
+    const locations = [
+      ...new Set(
+        cells.map(
+          (cell) =>
+            `column ${conditionIndexToColumnName(cell.column)}${
+              cell.instance ? ` (instance ${cell.instance})` : ""
+            }`,
+        ),
+      ),
+    ];
+    return `Check ${verballyEnumerate(locations)}.`;
+  };
+  const alerts: Alert[] = [];
+  if (soundOff.length)
+    alerts.push(
+      makeAlert({
+        name: "Sound target requires targetSoundFolder",
+        message: `When ${alertParameter("targetKind")} = ${alertValue(
+          "sound",
+        )}, ${alertParameter(
+          "targetSoundFolder",
+        )} must name the zip archive of sound files: it is the only source of the sounds played in a sound experiment.`,
+        hint: hintFor(soundOff),
+        parameters: ["targetKind", "targetSoundFolder"],
+      }),
+    );
+  if (vocoderTargetOff.length)
+    alerts.push(
+      makeAlert({
+        name: "vocoderPhrase target requires targetSoundFolder",
+        message: `When ${alertParameter("targetKind")} = ${alertValue(
+          "vocoderPhrase",
+        )}, ${alertParameter(
+          "targetSoundFolder",
+        )} must name the zip archive of target talker files: every trial plays a target phrase drawn from it.`,
+        hint: hintFor(vocoderTargetOff),
+        parameters: ["targetKind", "targetSoundFolder"],
+      }),
+    );
+  if (vocoderMaskerOff.length)
+    alerts.push(
+      makeAlert({
+        name: "vocoderPhrase masker requires maskerSoundFolder",
+        message: `When ${alertParameter("targetKind")} = ${alertValue(
+          "vocoderPhrase",
+        )}, ${alertParameter(
+          "maskerSoundFolder",
+        )} must name the zip archive of masker talker files: every trial plays a masker phrase from it alongside the target.`,
+        hint: hintFor(vocoderMaskerOff),
+        parameters: ["targetKind", "maskerSoundFolder"],
+      }),
+    );
+  return alerts;
 };
 const checkTargetTaskPresent = (t: ExperimentTable): Alert[] => {
   const tt = t.effectiveValues("targetTask");
@@ -2737,6 +2829,195 @@ const checkQuestParametersValid = (t: ExperimentTable): Alert[] =>
       bad: (n) => n <= 0 || n >= 1,
     },
   ]);
+
+/** The vocoder response screen renders one forced-choice column per
+ *  #Category in targetSoundPhrase; with none, the participant can never
+ *  answer. */
+const checkTargetSoundPhraseCategories = (t: ExperimentTable): Alert[] => {
+  const alerts: Alert[] = [];
+  const targetKindCells = conditionParameterCells(t, "targetKind");
+  const isVocoderColumn = (column: number) =>
+    targetKindCells.some(
+      (cell) => cell.column === column && cell.value === "vocoderPhrase",
+    );
+  const offender = ({ column, instance }: ConditionParameterCell) =>
+    `column ${conditionIndexToColumnName(column)}${
+      instance ? ` (instance ${instance})` : ""
+    }`;
+  for (const { param, fallback, requireCategory } of [
+    {
+      param: "targetSoundPhrase",
+      fallback: VOCODER_TARGET_PHRASE,
+      requireCategory: true,
+    },
+    {
+      param: "maskerSoundPhrase",
+      fallback: VOCODER_MASKER_PHRASE,
+      requireCategory: false,
+    },
+  ]) {
+    if (!t.params.includes(param)) continue;
+    const groups = new Map<
+      string,
+      { problem: VocoderPhraseProblem; cells: ConditionParameterCell[] }
+    >();
+    for (const cell of conditionParameterCells(t, param)) {
+      if (!isVocoderColumn(cell.column)) continue;
+      const phrase = resolveVocoderPhrase(cell.value, fallback);
+      for (const problem of validateVocoderPhrase(phrase, {
+        requireCategory,
+      })) {
+        const key = `${problem.kind}:${"name" in problem ? problem.name : ""}`;
+        const group = groups.get(key) ?? { problem, cells: [] };
+        group.cells.push(cell);
+        groups.set(key, group);
+      }
+    }
+    for (const { problem, cells } of groups.values()) {
+      const offending = verballyEnumerate(cells.map(offender));
+      if (problem.kind === "empty-phrase") {
+        alerts.push(
+          makeAlert({
+            name: "Vocoder phrase has no audio words",
+            message: `${alertParameter(
+              param,
+            )} contains formatting but no spoken words.`,
+            hint: `Provide at least one word in ${alertParameter(
+              param,
+            )}, or clear it to use the default phrase. Offending: ${offending}.`,
+            parameters: [param, "targetKind"],
+          }),
+        );
+      } else if (problem.kind === "no-category") {
+        alerts.push(
+          makeAlert({
+            name: "targetSoundPhrase has no response category",
+            message: `When ${alertParameter("targetKind")} = ${alertValue(
+              "vocoderPhrase",
+            )}, ${alertParameter(
+              "targetSoundPhrase",
+            )} must include at least one category (for example ${alertValue(
+              "#Color",
+            )}), because the observer answers by selecting one word from each category column.`,
+            hint: `Add a #Category to ${alertParameter(
+              "targetSoundPhrase",
+            )} or clear it to use the default phrase. Offending: ${offending}.`,
+            parameters: ["targetSoundPhrase", "targetKind"],
+          }),
+        );
+      } else if (problem.kind === "empty-category") {
+        alerts.push(
+          makeAlert({
+            name: "Vocoder phrase has an empty category",
+            message: `${alertParameter(
+              param,
+            )} contains a bare # with no category name.`,
+            hint: `Give every #Category a name in ${alertParameter(
+              param,
+            )}. Offending: ${offending}.`,
+            parameters: [param, "targetKind"],
+          }),
+        );
+      } else {
+        alerts.push(
+          makeAlert({
+            name: "Vocoder phrase repeats a category",
+            message: `When ${alertParameter("targetKind")} = ${alertValue(
+              "vocoderPhrase",
+            )}, ${alertParameter(param)} repeats the ${alertValue(
+              `#${problem.name}`,
+            )} category. Each category may appear only once because the response screen has one column per category name.`,
+            hint: `Keep one occurrence of ${alertValue(
+              `#${problem.name}`,
+            )} in ${alertParameter(param)}. Offending: ${offending}.`,
+            parameters: [param, "targetKind"],
+          }),
+        );
+      }
+    }
+  }
+  const lengthMismatches: string[] = [];
+  const targetCells = conditionParameterCells(t, "targetSoundPhrase");
+  const maskerCells = conditionParameterCells(t, "maskerSoundPhrase");
+  for (let column = 0; column < t.conditionCount; column++) {
+    if (!isVocoderColumn(column)) continue;
+    for (const target of targetCells.filter((cell) => cell.column === column))
+      for (const masker of maskerCells.filter(
+        (cell) => cell.column === column,
+      )) {
+        const targetLength = resolveVocoderPhrase(
+          target.value,
+          VOCODER_TARGET_PHRASE,
+        ).length;
+        const maskerLength = resolveVocoderPhrase(
+          masker.value,
+          VOCODER_MASKER_PHRASE,
+        ).length;
+        if (targetLength === maskerLength) continue;
+        lengthMismatches.push(
+          `${alertParameter("targetSoundPhrase")} ${offender(
+            target,
+          )}, ${alertParameter("maskerSoundPhrase")} ${offender(
+            masker,
+          )}: ${alertValue(targetLength)} target words versus ${alertValue(
+            maskerLength,
+          )} masker words`,
+        );
+      }
+  }
+  if (lengthMismatches.length)
+    alerts.push(
+      makeAlert({
+        name: "Vocoder phrases have different lengths",
+        message: `${alertParameter("targetSoundPhrase")} and ${alertParameter(
+          "maskerSoundPhrase",
+        )} must contain the same number of words so EasyEyes can align each target-masker word pair.`,
+        hint: `Make the phrases equal in length. ${verballyEnumerate(
+          lengthMismatches,
+        )}.`,
+        parameters: ["targetSoundPhrase", "maskerSoundPhrase", "targetKind"],
+      }),
+    );
+  return alerts;
+};
+/** vocoderPhrase draws targetSoundChannels unique channels from the 16
+ *  channels in each sound file. Values outside 1..16 hang or crash the
+ *  runtime channel selection. */
+const checkTargetSoundChannelsValid = (t: ExperimentTable): Alert[] => {
+  if (!t.params.includes("targetSoundChannels")) return [];
+  const targetKindCells = conditionParameterCells(t, "targetKind");
+  const isVocoderColumn = (column: number) =>
+    targetKindCells.some(
+      (cell) => cell.column === column && cell.value === "vocoderPhrase",
+    );
+  const off = conditionParameterCells(t, "targetSoundChannels").filter(
+    ({ value, column }) => {
+      if (!isVocoderColumn(column)) return false;
+      if (!isNumeric(value)) return false;
+      const n = Number(value);
+      return !Number.isInteger(n) || n < 1 || n > 16;
+    },
+  );
+  if (!off.length) return [];
+  const offender = ({ value, column, instance }: ConditionParameterCell) =>
+    `${alertValue(value)} (column ${conditionIndexToColumnName(column)}${
+      instance ? `, instance ${instance}` : ""
+    })`;
+  return [
+    makeAlert({
+      name: "Out-of-range targetSoundChannels",
+      message: `${alertParameter(
+        "targetSoundChannels",
+      )} must be a whole number from ${alertValue(1)} to ${alertValue(
+        16,
+      )}, because a vocoder sound file has 16 channels and the target must use at least one.`,
+      hint: `The offending ${
+        off.length > 1 ? "values are" : "value is"
+      }: ${verballyEnumerate(off.map(offender))}.`,
+      parameters: ["targetSoundChannels"],
+    }),
+  ];
+};
 
 /** Individually-valid probabilities can still describe a psychometric
  * function with no requested threshold. Check the same equation as the
@@ -3584,6 +3865,8 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkThresholdParameterForRsvpReading,
   checkThresholdParameterForDetectOrIdentify,
   checkSoundFolderForSoundKind,
+  checkTargetSoundPhraseCategories,
+  checkTargetSoundChannelsValid,
   checkTargetTaskPresent,
   checkTargetKindPresent,
   checkRsvpReadingWordsMultiple,

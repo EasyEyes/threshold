@@ -629,6 +629,34 @@ thresholdParameter,,targetSoundDBSPL`,
       expectName: /targetSoundFolder/i,
     },
     {
+      label: "targetSoundChannelsRange",
+      // vocoderPhrase selects targetSoundChannels unique channels from the 16
+      // channels in each sound file; >16 hangs the channel selection and a
+      // negative value crashes Array(n).
+      csv: `${BASE}
+maskerSoundFolder,,Masker
+targetKind,,vocoderPhrase
+targetSoundChannels,,17
+targetSoundFolder,,Target
+targetTask,,identify
+thresholdParameter,,targetSoundDBSPL`,
+      expectName: /Out-of-range targetSoundChannels/i,
+    },
+    {
+      label: "vocoderTargetSoundPhraseCategories",
+      // The vocoder response screen renders one column per #Category; with no
+      // category in targetSoundPhrase the participant can never answer.
+      csv: `${BASE}
+maskerSoundFolder,,Masker
+maskerSoundPhrase,,Ready GoTo Now
+targetKind,,vocoderPhrase
+targetSoundFolder,,Target
+targetSoundPhrase,,Ready GoTo Now
+targetTask,,identify
+thresholdParameter,,targetSoundDBSPL`,
+      expectName: /targetSoundPhrase has no response category/i,
+    },
+    {
       label: "questParameterRange",
       // QUEST takes the log of the guess; a zero or negative guess, a zero
       // prior SD or steepness crash the block mid-run (jsQUEST "extrapolation

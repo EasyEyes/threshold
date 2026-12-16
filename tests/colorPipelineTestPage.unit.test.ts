@@ -131,9 +131,9 @@ describe("color pipeline test page (source contracts)", () => {
     expect(
       read(path.join("components", "transparencyLinearity.js")),
     ).not.toMatch(/^import /m);
-    // Defaults: white text on a black screen at tenths, control off.
+    // Defaults: white text on black, sampling the sRGB knee and tenths.
     expect(src).toMatch(
-      /default: "0; 0\.1; 0\.2; 0\.3; 0\.4; 0\.5; 0\.6; 0\.7; 0\.8; 0\.9; 1"/,
+      /default:\s*"0; 0\.0005; 0\.001; 0\.002; 0\.003; 0\.0031308; 0\.004; 0\.005; 0\.01; 0\.02; 0\.05; 0\.1; 0\.2; 0\.3; 0\.4; 0\.5; 0\.6; 0\.7; 0\.8; 0\.9; 1"/,
     );
     expect(src).toMatch(/parse: parseTransparencies/);
     // The three plots, with categories placed at their transparencies:

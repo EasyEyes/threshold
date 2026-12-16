@@ -40,6 +40,9 @@ jest.mock("../components/globalPsychoJS.js", () => ({
 jest.mock("../components/readPhrases.js", () => ({
   readi18nPhrases: jest.fn((key: string) => `t:${key}`),
 }));
+jest.mock("../components/rsvpSpeech/rsvpSpeechPhrases.ts", () => ({
+  readRsvpSpeechPhrase: jest.fn((key: string) => `t:${key}`),
+}));
 jest.mock("../components/photometry.js", () => ({
   colorCALReadyForBlock: jest.fn(async () => true),
 }));
@@ -445,10 +448,10 @@ describe("instructionsText blocks", () => {
 
   it("rsvpReadingAutomaticSpeech begin/response", () => {
     expect(instructionsText.rsvpReadingAutomaticSpeechResponse("en")).toBe(
-      "t:T_speakRsvpReading\n\n",
+      "t:T_rsvpSpeechReadingInstruction\n\n",
     );
     const begin = instructionsText.rsvpReadingAutomaticSpeechBegin("en", 1);
-    expect(begin).toContain("t:T_speakRsvpReading");
+    expect(begin).toContain("t:T_rsvpSpeechReadingInstruction");
     expect(begin).toContain("t:T_continueClickProceed");
   });
 });

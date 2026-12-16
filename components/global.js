@@ -587,8 +587,8 @@ export const speechInNoiseTargetList = { current: undefined };
 // TEMP
 export const speechInNoiseShowClickable = { current: true };
 export const vocoderPhrases = {
-  targetPhrase: undefined,
-  maskerPhrase: undefined,
+  target: undefined,
+  masker: undefined,
 };
 export const actualSamplingRate = { current: "" };
 export const actualBitsPerSample = { current: "" };

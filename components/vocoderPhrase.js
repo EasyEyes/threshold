@@ -1,4 +1,5 @@
 import { random } from "./rng";
+import { renderPhraseMarkdown } from "./markdownInline";
 import mergeBuffers from "merge-audio-buffers";
 import { soundCalibrationResults } from "./global";
 import {
@@ -12,8 +13,13 @@ import {
   loadVocoderPhraseSoundFiles,
   setWaveFormToZeroDbSPL,
 } from "./soundUtils";
+import {
+  VOCODER_TARGET_DISPLAY,
+  escapeVocoderMarkdownLiteral,
+  validateVocoderPhrase,
+  vocoderWordPairOptions,
+} from "./vocoderPhraseScript.ts";
 
-const vocoderPhrase = "Ready Baron, go to {Color} {Number} now";
 var targetList = {};
 var maskerList = {};
 var whiteNoise;
@@ -46,40 +52,79 @@ export const getVocoderPhraseTrialData = async (
   maskerVolumeDbSPL = 10,
   numberOfChannels = 9,
 ) => {
-  //populate target and masker channel indices
-  var targetChannels = populateTargetIndices(numberOfChannels);
-  var maskerChannels = populateMaskerIndices(targetChannels);
-  var targetKeys = Object.keys(targetList[blockCondition]);
-  const { targetSentenceAudio, talker, categoriesChosen, allCategories } =
-    getTargetSentenceAudio(
-      targetKeys,
-      targetPhrase,
-      targetChannels,
-      targetList[blockCondition],
+  const phraseError = (param, problems) => {
+    const problem = problems[0];
+    const detail =
+      problem.kind === "empty-phrase"
+        ? "it contains no audio words"
+        : problem.kind === "no-category"
+        ? "it must include at least one #Category response column"
+        : problem.kind === "empty-category"
+        ? "it contains a bare # with no category name"
+        : `category #${problem.name} is repeated`;
+    return new Error(
+      `Invalid vocoder ${param} for condition "${blockCondition}": ${detail}.`,
     );
-  // console.log("categoriesChosen", categoriesChosen);
-  var maskerKeys = Object.keys(maskerList[blockCondition]);
-  const maskerIsGiven = maskerKeys.length > 0 ? true : false;
-  const maskerSentenceAudio = maskerIsGiven
-    ? getMaskerSentenceAudio(
-        maskerKeys,
-        maskerPhrase,
-        maskerChannels,
-        maskerList[blockCondition],
-        talker,
-        categoriesChosen,
-      )
-    : null;
+  };
+  const targetPhraseProblems = validateVocoderPhrase(targetPhrase, {
+    requireCategory: true,
+  });
+  if (targetPhraseProblems.length)
+    throw phraseError("targetSoundPhrase", targetPhraseProblems);
+  const maskerPhraseProblems = validateVocoderPhrase(maskerPhrase, {
+    requireCategory: false,
+  });
+  if (maskerPhraseProblems.length)
+    throw phraseError("maskerSoundPhrase", maskerPhraseProblems);
+  if (targetPhrase.length !== maskerPhrase.length)
+    throw new Error(
+      `Invalid vocoder phrases for condition "${blockCondition}": targetSoundPhrase and maskerSoundPhrase must contain the same number of words for temporal alignment.`,
+    );
+  // A block whose targetSoundFolder yielded no talker files has no stimuli:
+  // fail once with the condition name instead of indexing undefined.
+  const conditionTargets = targetList[blockCondition];
+  const targetKeys = conditionTargets ? Object.keys(conditionTargets) : [];
+  if (targetKeys.length === 0)
+    throw new Error(
+      `No vocoder target sounds for condition "${blockCondition}": targetSoundFolder must name a zip archive of wav or aac files.`,
+    );
+  const channelCount = Number(numberOfChannels);
+  if (!Number.isInteger(channelCount) || channelCount < 1 || channelCount > 16)
+    throw new Error(
+      `Invalid vocoder targetSoundChannels for condition "${blockCondition}": expected a whole number from 1 to 16, got ${numberOfChannels}.`,
+    );
+  //populate target and masker channel indices
+  var targetChannels = populateTargetIndices(channelCount);
+  var maskerChannels = populateMaskerIndices(targetChannels);
+  const maskerKeys = Object.keys(maskerList[blockCondition] || {});
+  if (maskerKeys.length === 0)
+    throw new Error(
+      `No vocoder masker sounds for condition "${blockCondition}": maskerSoundFolder must name a zip archive of wav or aac files.`,
+    );
+  const {
+    targetSentenceAudio,
+    maskerSentenceAudio,
+    categoriesChosen,
+    allCategories,
+  } = getVocoderSentencePairAudio(
+    targetKeys,
+    maskerKeys,
+    targetPhrase,
+    maskerPhrase,
+    targetChannels,
+    maskerChannels,
+    conditionTargets,
+    maskerList[blockCondition],
+    blockCondition,
+  );
   // align target and masker audio buffers
   const { targetAudioBuffersAligned, maskerAudioBuffersAligned } =
     alignTargetAndMaskerAudioBuffers(targetSentenceAudio, maskerSentenceAudio);
 
   const targetAudio = combineAudioBuffers(targetAudioBuffersAligned, audioCtx);
-  const maskerAudio = maskerIsGiven
-    ? combineAudioBuffers(maskerAudioBuffersAligned, audioCtx)
-    : null;
+  const maskerAudio = combineAudioBuffers(maskerAudioBuffersAligned, audioCtx);
   const targetAudioData = targetAudio.getChannelData(0);
-  const maskerAudioData = maskerIsGiven ? maskerAudio.getChannelData(0) : null;
+  const maskerAudioData = maskerAudio.getChannelData(0);
   //add white noise
   const whiteNoise = audioCtx.createBuffer(
     1,
@@ -92,7 +137,7 @@ export const getVocoderPhraseTrialData = async (
   }
 
   setWaveFormToZeroDbSPL(targetAudioData);
-  if (maskerIsGiven) setWaveFormToZeroDbSPL(maskerAudioData);
+  setWaveFormToZeroDbSPL(maskerAudioData);
   setWaveFormToZeroDbSPL(whiteNoiseData);
   // check noise and masker levels
   const noiseDB = whiteNoiseLevel - soundGainDBSPL;
@@ -103,9 +148,8 @@ export const getVocoderPhraseTrialData = async (
   if (noiseMaxOverRms * noiseGain > 1) {
     // throw "The noise level given is too high to play without distortion";
   }
-  const maskerMaxOverRms = maskerIsGiven
-    ? getMaxValueOfAbsoluteValueOfBuffer(maskerAudioData) / 1
-    : 0;
+  const maskerMaxOverRms =
+    getMaxValueOfAbsoluteValueOfBuffer(maskerAudioData) / 1;
   const maskerDB = maskerVolumeDbSPL - soundGainDBSPL;
   const maskerGain = getGainValue(maskerDB);
   if (maskerMaxOverRms * maskerGain > 1) {
@@ -117,7 +161,7 @@ export const getVocoderPhraseTrialData = async (
 
   //adjust masker volume and white noise volumes
   adjustSoundDbSPL(whiteNoiseData, noiseDB);
-  if (maskerIsGiven) adjustSoundDbSPL(maskerAudioData, maskerDB);
+  adjustSoundDbSPL(maskerAudioData, maskerDB);
 
   // adjust target volume
   // const parameters = soundCalibrationResults.current.parameters;
@@ -132,10 +176,9 @@ export const getVocoderPhraseTrialData = async (
   adjustSoundDbSPL(targetAudioData, correctedValuesForTarget.inDB);
 
   return {
-    trialSound:
-      maskerChannels.length && maskerIsGiven
-        ? mergeBuffers([targetAudio, maskerAudio, whiteNoise], audioCtx)
-        : mergeBuffers([targetAudio, whiteNoise], audioCtx),
+    trialSound: maskerChannels.length
+      ? mergeBuffers([targetAudio, maskerAudio, whiteNoise], audioCtx)
+      : mergeBuffers([targetAudio, whiteNoise], audioCtx),
     categoriesChosen: categoriesChosen,
     allCategories: allCategories,
     targetVolumeDbSPL: correctedValuesForTarget.correctedSoundDBSPL,
@@ -335,6 +378,10 @@ const getTrialAudioBufferNewImplementation = (
   audioData,
   audioContext,
 ) => {
+  if (!audioData || !audioData["hi"] || !audioData["lo"])
+    throw new Error(
+      "Vocoder sound file is missing its .hi or .lo audio channel.",
+    );
   const newAudioBuffer = audioContext.createBuffer(
     1,
     audioData["hi"].length,
@@ -356,130 +403,139 @@ const getTrialAudioBufferNewImplementation = (
   return newAudioBuffer;
 };
 
-const getTargetSentenceAudio = (
+const getVocoderSentencePairAudio = (
   targetKeys,
-  targetPhrase,
-  targetChannels,
-  targetList_,
-) => {
-  var targetSentenceAudio = [];
-  const randTargetIndex = Math.floor(random("stimuli") * targetKeys.length);
-  const targetTalker = targetKeys[randTargetIndex];
-  const categoriesChosen = {}; //keep track of categories chosen
-  const allCategories = {}; //keep track of all categories
-  targetPhrase.map(async (elem) => {
-    if (elem[0] === "#") {
-      const withoutHashtag = elem.substring(1);
-      const categoryKeys = Object.keys(
-        targetList_[targetTalker][withoutHashtag],
-      );
-      const randCategoryIndex = Math.floor(
-        random("stimuli") * categoryKeys.length,
-      );
-      const categoryItem = categoryKeys[randCategoryIndex];
-
-      // const trialWordData = getTrialAudioBuffer(
-      //   targetChannels,
-      //   targetList_[targetTalker][withoutHashtag][categoryItem],
-      //   audioCtx
-      // );
-
-      const trialWordData = getTrialAudioBufferNewImplementation(
-        targetChannels,
-        targetList_[targetTalker][withoutHashtag][categoryItem],
-        audioCtx,
-      );
-
-      allCategories[withoutHashtag] = Object.keys(
-        targetList_[targetTalker][withoutHashtag],
-      );
-      categoriesChosen[withoutHashtag] = categoryItem;
-      targetSentenceAudio.push(trialWordData);
-    } else {
-      const word = targetList_[targetTalker][elem];
-      // const trialWordData = getTrialAudioBuffer(targetChannels, word, audioCtx);
-      const trialWordData = getTrialAudioBufferNewImplementation(
-        targetChannels,
-        word,
-        audioCtx,
-      );
-
-      targetSentenceAudio.push(trialWordData);
-    }
-  });
-  // console.log("allCategories", allCategories);
-  return {
-    targetSentenceAudio: targetSentenceAudio,
-    talker: targetTalker,
-    categoriesChosen: categoriesChosen,
-    allCategories: allCategories,
-  };
-};
-
-const getMaskerSentenceAudio = (
   maskerKeys,
+  targetPhrase,
   maskerPhrase,
+  targetChannels,
   maskerChannels,
+  targetList_,
   maskerList_,
-  targetTalker,
-  categoriesChosen,
+  blockCondition,
 ) => {
-  // console.log("categoriesChosen", categoriesChosen);
-  var maskerSentenceAudio = [];
-  //console.log(maskerKeys)
-  const randMaskerIndex = { t: undefined };
-  const maskerTalker = { t: targetTalker };
-  while (maskerTalker.t === targetTalker) {
-    randMaskerIndex.t = Math.floor(random("stimuli") * maskerKeys.length);
-    maskerTalker.t = maskerKeys[randMaskerIndex.t];
-  }
-  maskerPhrase.map((elem) => {
-    if (elem[0] === "#") {
-      const withoutHashtag = elem.substring(1);
-      const categoryKeys = Object.keys(
-        maskerList_[maskerTalker.t][withoutHashtag],
-      );
-      //choose a random category from the list of categories not chosen by the target
-      const randCategoryIndex = { t: undefined };
-      const categoryItem = { t: categoriesChosen[withoutHashtag] };
-      while (categoryItem.t === categoriesChosen[withoutHashtag]) {
-        randCategoryIndex.t = Math.floor(
-          random("stimuli") * categoryKeys.length,
-        );
-        categoryItem.t = categoryKeys[randCategoryIndex.t];
-      }
+  const targetTalker =
+    targetKeys[Math.floor(random("stimuli") * targetKeys.length)];
+  const maskerTalkerCandidates = maskerKeys.filter(
+    (name) => name !== targetTalker,
+  );
+  if (maskerTalkerCandidates.length === 0)
+    throw new Error(
+      `No vocoder masker sounds for condition "${blockCondition}": target talker "${targetTalker}" has no different masker talker available.`,
+    );
+  const maskerTalker =
+    maskerTalkerCandidates[
+      Math.floor(random("stimuli") * maskerTalkerCandidates.length)
+    ];
+  const targetTalkerData = targetList_[targetTalker];
+  const maskerTalkerData = maskerList_[maskerTalker];
+  if (!targetTalkerData)
+    throw new Error(
+      `No vocoder target sounds for condition "${blockCondition}": talker "${targetTalker}" has no sound files.`,
+    );
+  if (!maskerTalkerData)
+    throw new Error(
+      `No vocoder masker sounds for condition "${blockCondition}": talker "${maskerTalker}" has no sound files.`,
+    );
 
-      // const trialWordData = getTrialAudioBuffer(
-      //   maskerChannels,
-      //   maskerList_[maskerTalker.t][withoutHashtag][categoryItem.t],
-      //   audioCtx
-      // );
+  const categoryWords = (side, talker, talkerData, token) => {
+    const category = token.slice(1);
+    const categoryData = talkerData.categories?.[category];
+    const words = Object.keys(categoryData || {});
+    if (words.length === 0)
+      throw new Error(
+        `No vocoder ${side} sounds for condition "${blockCondition}": talker "${talker}" is missing the "${category}" category.`,
+      );
+    return words;
+  };
+  const wordAudio = (side, talker, talkerData, token, word) => {
+    const audio = token.startsWith("#")
+      ? talkerData.categories?.[token.slice(1)]?.[word]
+      : talkerData.words?.[word];
+    if (!audio)
+      throw new Error(
+        `No vocoder ${side} sounds for condition "${blockCondition}": talker "${talker}" is missing the word "${word}".`,
+      );
+    return audio;
+  };
 
-      const trialWordData = getTrialAudioBufferNewImplementation(
-        maskerChannels,
-        maskerList_[maskerTalker.t][withoutHashtag][categoryItem.t],
-        audioCtx,
+  const targetSentenceAudio = [];
+  const maskerSentenceAudio = [];
+  const categoriesChosen = Object.create(null);
+  const allCategories = Object.create(null);
+  targetPhrase.forEach((targetToken, index) => {
+    const maskerToken = maskerPhrase[index];
+    const targetCategoryWords = targetToken.startsWith("#")
+      ? categoryWords("target", targetTalker, targetTalkerData, targetToken)
+      : [];
+    const maskerCategoryWords = maskerToken.startsWith("#")
+      ? categoryWords("masker", maskerTalker, maskerTalkerData, maskerToken)
+      : [];
+    const options = vocoderWordPairOptions(
+      targetToken,
+      maskerToken,
+      targetCategoryWords,
+      maskerCategoryWords,
+    );
+    if (options.length === 0)
+      throw new Error(
+        `No vocoder word pair for condition "${blockCondition}", position ${
+          index + 1
+        }: target "${targetToken}" and masker "${maskerToken}" have no different words available.`,
       );
-      maskerSentenceAudio.push(trialWordData);
-    } else {
-      const word = maskerList_[maskerTalker.t][elem];
-      // console.log(word, elem);
-      // const trialWordData = getTrialAudioBuffer(maskerChannels, word, audioCtx);
-      const trialWordData = getTrialAudioBufferNewImplementation(
-        maskerChannels,
-        word,
-        audioCtx,
-      );
-      maskerSentenceAudio.push(trialWordData);
+    const targetOptions = [...new Set(options.map((option) => option.target))];
+    const target =
+      targetOptions[Math.floor(random("stimuli") * targetOptions.length)];
+    const maskerOptions = options
+      .filter((option) => option.target === target)
+      .map((option) => option.masker);
+    const masker =
+      maskerOptions[Math.floor(random("stimuli") * maskerOptions.length)];
+
+    if (targetToken.startsWith("#")) {
+      const category = targetToken.slice(1);
+      allCategories[category] = targetCategoryWords;
+      categoriesChosen[category] = target;
     }
+    targetSentenceAudio.push(
+      getTrialAudioBufferNewImplementation(
+        targetChannels,
+        wordAudio(
+          "target",
+          targetTalker,
+          targetTalkerData,
+          targetToken,
+          target,
+        ),
+        audioCtx,
+      ),
+    );
+    maskerSentenceAudio.push(
+      getTrialAudioBufferNewImplementation(
+        maskerChannels,
+        wordAudio(
+          "masker",
+          maskerTalker,
+          maskerTalkerData,
+          maskerToken,
+          masker,
+        ),
+        audioCtx,
+      ),
+    );
   });
-
-  return maskerSentenceAudio;
+  return {
+    targetSentenceAudio,
+    maskerSentenceAudio,
+    categoriesChosen,
+    allCategories,
+  };
 };
 
 export const vocoderPhraseSetupClickableCategory = (
   categories,
   responseRegister,
+  displayPhrase = VOCODER_TARGET_DISPLAY,
 ) => {
   const responseScreen = document.createElement("div");
   responseScreen.id = "responseScreen";
@@ -488,7 +544,7 @@ export const vocoderPhraseSetupClickableCategory = (
   const phrase = document.createElement("div");
   phrase.classList.add("vocoder-phrase-header");
   phrase.id = "vocoder-phrase-header";
-  phrase.innerHTML = vocoderPhrase;
+  phrase.innerHTML = renderPhraseMarkdown(displayPhrase);
 
   responseScreen.appendChild(phrase);
 
@@ -502,7 +558,7 @@ export const vocoderPhraseSetupClickableCategory = (
 
   const categoryKeys = Object.keys(allCategories);
   const categoryLength = categoryKeys.length;
-  const response = {};
+  const response = Object.create(null);
   categoryKeys.forEach((elem, ind, arr) => {
     const categoryContainer = document.createElement("div");
     categoryContainer.classList.add("vocoder-phrase-category-container");
@@ -512,7 +568,9 @@ export const vocoderPhraseSetupClickableCategory = (
     const categoryTitle = document.createElement("div");
     categoryTitle.classList.add("vocoder-phrase-category-title");
     categoryTitle.id = "vocoder-phrase-category-title";
-    categoryTitle.innerHTML = elem;
+    categoryTitle.innerHTML = renderPhraseMarkdown(
+      escapeVocoderMarkdownLiteral(String(elem)),
+    );
 
     const categoryList = document.createElement("div");
     categoryList.classList.add("vocoder-phrase-category-list");
@@ -523,23 +581,24 @@ export const vocoderPhraseSetupClickableCategory = (
     allCategories[elem].forEach((elem2, ind2, arr2) => {
       const categoryItem = document.createElement("div");
       categoryItem.className = "vocoder-phrase-category-item";
-      categoryItem.innerHTML = elem2;
+      categoryItem.dataset.value = String(elem2);
+      categoryItem.innerHTML = renderPhraseMarkdown(
+        escapeVocoderMarkdownLiteral(String(elem2)),
+      );
       categoryItem.onclick = () => {
         response[elem] = elem2;
 
         const headerPhrase = document.getElementById("vocoder-phrase-header");
-        headerPhrase.innerHTML = vocoderPhrase;
-        headerPhrase.innerHTML = headerPhrase.innerHTML.replace(
-          "{" + elem + "}",
-          elem2,
-        );
-        // console.log("elem2", elem2);
-        // console.log("elem", elem)
-        // console.log("response", response);
-        //make more efficient after deadline
+        let headerText = displayPhrase;
+        for (const [category, selected] of Object.entries(response)) {
+          const placeholder = `{${escapeVocoderMarkdownLiteral(category)}}`;
+          const label = escapeVocoderMarkdownLiteral(String(selected));
+          headerText = headerText.split(placeholder).join(label);
+        }
+        headerPhrase.innerHTML = renderPhraseMarkdown(headerText);
         const items = categoryList.children;
         for (let i = 0; i < items.length; i++) {
-          if (items[i].innerHTML === elem2) {
+          if (items[i].dataset.value === String(elem2)) {
             items[i].classList.add("vocoder-phrase-item-selected");
           } else {
             items[i].classList.remove("vocoder-phrase-item-selected");

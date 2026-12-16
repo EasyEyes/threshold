@@ -221,10 +221,23 @@ describe("buildArchiveResources — localFetchers", () => {
 
     // targetKind "image" has no sound-structure rules, so no errors; the
     // point here is the {name, file, targetKind, parameter} shape.
-    const { errors, files } = await localFetchers.getFolderStructureFiles([
-      { targetSoundFolder: "myFolder", targetKind: "image" },
-      { targetSoundFolder: "absentFolder", targetKind: "image" },
-    ]);
+    const { errors, files } = await localFetchers.getFolderStructureFiles(
+      [
+        {
+          parameter: "targetSoundFolder" as const,
+          folderName: "myFolder",
+          targetKind: "image",
+          phrase: "",
+        },
+        {
+          parameter: "targetSoundFolder" as const,
+          folderName: "absentFolder",
+          targetKind: "image",
+          phrase: "",
+        },
+      ],
+      [],
+    );
     expect(errors).toEqual([]);
     expect(files).toHaveLength(1);
     expect(files[0]).toMatchObject({
