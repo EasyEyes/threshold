@@ -6760,7 +6760,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
           showCharacterSet.setPos([0, 0]);
           showCharacterSet.setText("");
-          updateColor(showCharacterSet, "marking", status.block_condition);
           // showCharacterSet.setText(getCharacterSetShowText(validAns))
 
           trialComponents.push(key_resp);
@@ -7296,7 +7295,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           trialCounter.setAutoDraw(showCounterBool);
 
           // Update showCharacterSet
-          updateColor(showCharacterSet, "marking", status.block_condition);
           showCharacterSet.setPos([0, 0]);
           showCharacterSet.setText("");
 

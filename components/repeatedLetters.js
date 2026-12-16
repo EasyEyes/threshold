@@ -8,7 +8,12 @@ import {
   status,
 } from "./global";
 import { psychoJS } from "./globalPsychoJS";
-import { logger, sampleWithoutReplacement, Rectangle } from "./utils";
+import {
+  colorRGBASnippetToRGBA,
+  logger,
+  sampleWithoutReplacement,
+  Rectangle,
+} from "./utils";
 import { getLargestBoundsRatio } from "./bounding";
 import {
   incrementTrialCompletedThisBlock,
@@ -16,7 +21,6 @@ import {
 } from "./trialCounter.js";
 import { TextStim } from "../psychojs/src/visual";
 import { Color } from "../psychojs/src/util";
-import { updateColor } from "./color";
 import { Screens } from "./multiple-displays/globals.ts";
 import { XYDegOfPx, XYPxOfDeg } from "./multiple-displays/utils.ts";
 import { readFontMetricsCharacterSet } from "../preprocess/fontPixiMetricsStringDefault";
@@ -43,6 +47,11 @@ export const generateRepeatedLettersStims = (stimulusParameters) => {
     paramReader,
     status.block_condition,
   );
+  // Every letter, target and border alike, is drawn in fontColorRGBA, like
+  // the letters of every other targetKind. (markingColorRGBA colors the
+  // fixation crosshair, never letters.) font.colorRGBA is this condition's
+  // fontColorRGBA: four numbers, or the color that it names (see fonts.js).
+  const colorRGBA = colorRGBASnippetToRGBA(font.colorRGBA);
   const stims = stimulusParameters.stimulusLocations.map((stimInfo, i) => {
     const { type, pos } = stimInfo;
     const character =
@@ -61,16 +70,12 @@ export const generateRepeatedLettersStims = (stimulusParameters) => {
       height: stimulusParameters.heightPx,
       wrapWidth: undefined,
       ori: 0.0,
-      color: new Color("black"),
+      color: new Color(colorRGBA),
       opacity: 1.0,
       depth: -8.0,
       padding: font.padding,
       characterSet: metricsCharacterSet,
     });
-  });
-  stims.forEach((s) => {
-    updateColor(s, "marking", status.block_condition);
-    // s.scaleToHeightPx(stimulusParameters.heightPx);
   });
   return stims;
 };
