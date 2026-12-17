@@ -46,6 +46,7 @@ import {
   spreadsheetFormatOf,
   spreadsheetFormats,
 } from "./spreadsheet/validators";
+import { isRtf, readRtf } from "./spreadsheet/rtf";
 import type { ResourceListings } from "./resourceCatalog";
 import { searchProjectByName } from "./gitlabSearch";
 import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
@@ -140,6 +141,13 @@ export const parseSpreadsheetRows = async (file: File): Promise<string[][]> => {
     // Raw export can bundle a study with extra tables for diagnosis.
     // Scan the first table; compilation enforces the single-table rule.
     return papaParse(utils.sheet_to_csv(book.Sheets[firstSheetName]));
+  }
+  if (format === "rtf") {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isRtf(bytes)) throw new Error("The file is not an RTF document.");
+    const [firstTable] = readRtf(bytes).tables;
+    if (!firstTable) throw new Error("The document contains no table.");
+    return firstTable;
   }
   return papaParse(file);
 };
