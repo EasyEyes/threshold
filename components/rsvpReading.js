@@ -19,7 +19,10 @@ import {
   showTimingBarsBool,
 } from "./global";
 import { psychoJS } from "./globalPsychoJS";
-import { endSoundBackground } from "./soundBackground.js";
+import {
+  endSoundBackground,
+  setSoundBackgroundPhase,
+} from "./soundBackground.js";
 import {
   incrementTrialCompletedThisBlock,
   incrementTrialCorrectThisBlock,
@@ -588,6 +591,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
     // to avoid backward masking of the last word.
     if (rsvpDelayBeforeResponseStartT === undefined) {
       rsvpDelayBeforeResponseStartT = t;
+      setSoundBackgroundPhase("response");
     }
     const delaySec =
       paramReader.read(
@@ -603,7 +607,6 @@ export const _rsvpReading_trialRoutineEachFrame = (
         updateRsvpSpeechTrialUi("standby");
       return true;
     }
-    endSoundBackground();
 
     if (restInstructionsBool) {
       instructions.tSTart = t;
@@ -773,6 +776,7 @@ export const _rsvpReading_trialRoutineEachFrame = (
       s.frameNStart = frameN; // exact frame index
       s.setAutoDraw(true);
     });
+    setSoundBackgroundPhase("stimulus");
     if (automaticSpeech) {
       const trace = getActiveRsvpSpeechDiagnosticTrial();
       if (trace) {

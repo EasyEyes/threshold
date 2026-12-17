@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   parseSoundBackground,
+  parseSoundBackgroundDuring,
   soundBackgroundGainDb,
   UNCALIBRATED_FULL_SCALE_DBSPL,
 } from "../components/soundBackgroundRef";
@@ -45,5 +46,22 @@ describe("soundBackground", () => {
     expect(soundBackgroundGainDb(75, undefined)).toBe(
       soundBackgroundGainDb(65, undefined) + 10,
     );
+  });
+
+  it("plays during the one phase soundBackgroundDuring selects", () => {
+    expect(parseSoundBackgroundDuring("preStimulus")).toEqual(
+      new Set(["preStimulus"]),
+    );
+    expect(parseSoundBackgroundDuring(" Stimulus ")).toEqual(
+      new Set(["stimulus"]),
+    );
+  });
+
+  it("plays during the response when soundBackgroundDuring is blank or unknown", () => {
+    expect(parseSoundBackgroundDuring("")).toEqual(new Set(["response"]));
+    expect(parseSoundBackgroundDuring(undefined)).toEqual(
+      new Set(["response"]),
+    );
+    expect(parseSoundBackgroundDuring("always")).toEqual(new Set(["response"]));
   });
 });

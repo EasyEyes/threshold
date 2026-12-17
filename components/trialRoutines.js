@@ -27,7 +27,10 @@ import {
   rsvpSpeechRuntime,
   skipTrialOrBlock,
 } from "./global.js";
-import { endSoundBackground } from "./soundBackground.js";
+import {
+  endSoundBackground,
+  setSoundBackgroundPhase,
+} from "./soundBackground.js";
 import {
   measureGazeError,
   calculateError,
@@ -185,6 +188,7 @@ export const _repeatedLetters_trialRoutineEachFrame = (
       s.frameNStart = frameN; // exact frame index
       s.setAutoDraw(true);
     });
+    setSoundBackgroundPhase("stimulus");
   }
   // Confirm that targets are drawn
   if (
@@ -212,6 +216,7 @@ export const _repeatedLetters_trialRoutineEachFrame = (
       s.setAutoDraw(false);
       s.frameNEnd = frameN;
     });
+    setSoundBackgroundPhase("response");
     setTimeout(() => {
       showCursor();
     }, 500);
@@ -273,7 +278,7 @@ export const _repeatedLetters_trialRoutineEachFrame = (
     instructions.tSTart = t;
     instructions.frameNStart = frameN;
     instructions.setAutoDraw(true);
-    endSoundBackground();
+    setSoundBackgroundPhase("response");
   }
 };
 

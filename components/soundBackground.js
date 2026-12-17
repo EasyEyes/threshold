@@ -10,12 +10,42 @@ import { soundGainDBSPL, status } from "./global.js";
 import { paramReader } from "../parameters/paramReader.ts";
 import {
   parseSoundBackground,
+  parseSoundBackgroundDuring,
   soundBackgroundGainDb,
 } from "./soundBackgroundRef.ts";
 
 const buffersByFolder = new Map();
 let source = null;
+let gain = null;
 let token = 0;
+let phase = "preStimulus";
+let during = parseSoundBackgroundDuring("");
+
+// Ramping avoids a click when the sound switches on or off.
+const RAMP_SEC = 0.01;
+const applyPhase = () => {
+  if (!gain) return;
+  const now = audioCtx.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(gain.gain.value, now);
+  gain.gain.linearRampToValueAtTime(during.has(phase) ? 1 : 0, now + RAMP_SEC);
+};
+
+/** Call as the trial moves to preStimulus, stimulus, or response. */
+export const setSoundBackgroundPhase = (next) => {
+  if (phase === next) return;
+  phase = next;
+  applyPhase();
+};
+
+/** Switch phase after delaySec, unless this trial has ended by then. */
+export const scheduleSoundBackgroundPhase = (next, delaySec) => {
+  if (!Number.isFinite(delaySec)) return;
+  const mine = token;
+  setTimeout(() => {
+    if (mine === token) setSoundBackgroundPhase(next);
+  }, delaySec * 1000);
+};
 
 const stem = (name) =>
   String(name)
@@ -96,6 +126,10 @@ const scaledBuffer = (audioBuffer, gainDb) => {
 export const beginSoundBackground = async () => {
   endSoundBackground();
   const mine = token;
+  phase = "preStimulus";
+  during = parseSoundBackgroundDuring(
+    paramReader.read("soundBackgroundDuring", status.block_condition),
+  );
   const value = paramReader.read("soundBackground", status.block_condition);
   const ref = parseSoundBackground(value);
   if (!ref) return;
@@ -128,7 +162,10 @@ export const beginSoundBackground = async () => {
   const next = audioCtx.createBufferSource();
   next.buffer = played;
   next.loop = true;
-  next.connect(audioCtx.destination);
+  const nextGain = audioCtx.createGain();
+  nextGain.gain.value = 0;
+  next.connect(nextGain);
+  nextGain.connect(audioCtx.destination);
   next.start();
   if (mine !== token) {
     try {
@@ -137,9 +174,12 @@ export const beginSoundBackground = async () => {
       // The trial already ended.
     }
     next.disconnect();
+    nextGain.disconnect();
     return;
   }
   source = next;
+  gain = nextGain;
+  applyPhase();
 };
 
 export const endSoundBackground = () => {
@@ -152,8 +192,10 @@ export const endSoundBackground = () => {
   }
   try {
     source.disconnect();
+    gain?.disconnect();
   } catch {
     // Already disconnected.
   }
   source = null;
+  gain = null;
 };
