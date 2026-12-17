@@ -44,6 +44,7 @@
     "publish:runtime": "tsx server/publishRuntime.ts",
     "verify:repair": "node --experimental-strip-types server/repairVerify.ts",
     "build:repair": "node --experimental-strip-types tools/repair/buildPage.ts",
+    "build:outcomes": "node --experimental-strip-types tools/outcomes/buildPage.ts",
     "coverage:track": "tsx server/coverageTrack.ts",
     "coverage:jest": "jest --coverage --coverageReporters=text --coverageReporters=json --coverageDirectory=coverage/jest --collectCoverageFrom='components/**/*.{js,ts}' --collectCoverageFrom='!components/addons/**' --collectCoverageFrom='threshold.js' --collectCoverageFrom='first.js'"
   },

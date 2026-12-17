@@ -1,0 +1,272 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - link "EasyEyes home" [ref=e3] [cursor=pointer]:
+      - /url: ../
+      - text: EasyEyes
+      - generic [ref=e4]: results utility
+  - main [ref=e5]:
+    - heading "Experiment outcomes" [level=1] [ref=e6]
+    - paragraph [ref=e7]:
+      - text: See where participants stop, separating device incompatibility from potentially fixable friction. Drop an EasyEyes
+      - code [ref=e8]: .results.zip
+      - text: to begin.
+    - generic [ref=e9] [cursor=pointer]:
+      - strong [ref=e10]: Drop a results archive here
+      - generic [ref=e11]: Participant CSVs and the Prolific report are read together.
+      - generic [ref=e12]: Choose .results.zip
+    - paragraph [ref=e13]: "Private by design: analysis runs locally in this browser; nothing is uploaded."
+    - status [ref=e14]: Analyzed ColorRsvp28-review.results.zip.
+    - region "Participant outcome report" [ref=e15]:
+      - generic [ref=e16]:
+        - heading "ColorRsvp28" [level=2] [ref=e17]
+        - paragraph [ref=e18]: 69 Prolific submissions · 66 EasyEyes attempts · 3 quit-feedback responses
+      - generic [ref=e19]:
+        - generic [ref=e20]:
+          - strong [ref=e21]: "39"
+          - generic [ref=e22]: Compatible people
+          - generic [ref=e23]: 14 completed · 25 did not complete
+        - generic [ref=e24]:
+          - strong [ref=e25]: "14"
+          - generic [ref=e26]: Device-incompatible
+          - generic [ref=e27]: No compatible attempt recorded
+        - generic [ref=e28]:
+          - strong [ref=e29]: "16"
+          - generic [ref=e30]: Not assessed
+          - generic [ref=e31]: Insufficient EasyEyes evidence
+      - generic [ref=e32]:
+        - heading "Where participants stopped" [level=2] [ref=e33]
+        - paragraph [ref=e34]: People (records). A record is one EasyEyes attempt, or one Prolific submission when no attempt exists.
+      - table [ref=e36]:
+        - rowgroup [ref=e37]:
+          - row "Experiment point Compatible Device-incompatible Not assessed Recorded codes" [ref=e38]:
+            - columnheader "Experiment point" [ref=e39]
+            - columnheader "Compatible" [ref=e40]
+            - columnheader "Device-incompatible" [ref=e41]
+            - columnheader "Not assessed" [ref=e42]
+            - columnheader "Recorded codes" [ref=e43]
+        - rowgroup [ref=e44]:
+          - row "Before EasyEyes — — 13 (13) Prolific RETURNED ×13" [ref=e45]:
+            - cell "Before EasyEyes" [ref=e46]
+            - cell "—" [ref=e47]
+            - cell "—" [ref=e48]
+            - cell "13 (13)" [ref=e49]
+            - cell "Prolific RETURNED ×13" [ref=e50]:
+              - generic [ref=e52]: Prolific RETURNED ×13
+          - row "Before first save — — 3 (3) No EasyEyes CSV ×3" [ref=e53]:
+            - cell "Before first save" [ref=e54]
+            - cell "—" [ref=e55]
+            - cell "—" [ref=e56]
+            - cell "3 (3)" [ref=e57]
+            - cell "No EasyEyes CSV ×3" [ref=e58]:
+              - generic [ref=e60]: No EasyEyes CSV ×3
+          - row "Device check 3 (3) 10 (12) — incompatible ×12 fullscreenQuit ×2 participant:tabClosed ×1" [ref=e61]:
+            - cell "Device check" [ref=e62]
+            - cell "3 (3)" [ref=e63]
+            - cell "10 (12)" [ref=e64]
+            - cell "—" [ref=e65]
+            - cell "incompatible ×12 fullscreenQuit ×2 participant:tabClosed ×1" [ref=e66]:
+              - generic [ref=e67]:
+                - generic [ref=e68]: incompatible ×12
+                - generic [ref=e69]: fullscreenQuit ×2
+                - generic [ref=e70]: participant:tabClosed ×1
+          - row "Title 3 (3) — — participant:tabClosed ×2 No outcome recorded ×1" [ref=e71]:
+            - cell "Title" [ref=e72]
+            - cell "3 (3)" [ref=e73]
+            - cell "—" [ref=e74]
+            - cell "—" [ref=e75]
+            - cell "participant:tabClosed ×2 No outcome recorded ×1" [ref=e76]:
+              - generic [ref=e77]:
+                - generic [ref=e78]: participant:tabClosed ×2
+                - generic [ref=e79]: No outcome recorded ×1
+          - row "Camera 2 (2) 10 (12) — rc:noCameraDetected ×8 participant:tabClosed ×4 fullscreenQuit ×1 No outcome recorded ×1" [ref=e80]:
+            - cell "Camera" [ref=e81]
+            - cell "2 (2)" [ref=e82]
+            - cell "10 (12)" [ref=e83]
+            - cell "—" [ref=e84]
+            - cell "rc:noCameraDetected ×8 participant:tabClosed ×4 fullscreenQuit ×1 No outcome recorded ×1" [ref=e85]:
+              - generic [ref=e86]:
+                - generic [ref=e87]: rc:noCameraDetected ×8
+                - generic [ref=e88]: participant:tabClosed ×4
+                - generic [ref=e89]: fullscreenQuit ×1
+                - generic [ref=e90]: No outcome recorded ×1
+          - row "Consent 1 (1) — — consentDeclined ×1" [ref=e91]:
+            - cell "Consent" [ref=e92]
+            - cell "1 (1)" [ref=e93]
+            - cell "—" [ref=e94]
+            - cell "—" [ref=e95]
+            - cell "consentDeclined ×1" [ref=e96]:
+              - generic [ref=e98]: consentDeclined ×1
+          - row "Screen size 1 (1) — — participant:tabClosed ×1" [ref=e99]:
+            - cell "Screen size" [ref=e100]
+            - cell "1 (1)" [ref=e101]
+            - cell "—" [ref=e102]
+            - cell "—" [ref=e103]
+            - cell "participant:tabClosed ×1" [ref=e104]:
+              - generic [ref=e106]: participant:tabClosed ×1
+          - row "Distance 4 (4) — — fullscreenQuit ×2 participant:tabClosed ×2" [ref=e107]:
+            - cell "Distance" [ref=e108]
+            - cell "4 (4)" [ref=e109]
+            - cell "—" [ref=e110]
+            - cell "—" [ref=e111]
+            - cell "fullscreenQuit ×2 participant:tabClosed ×2" [ref=e112]:
+              - generic [ref=e113]:
+                - generic [ref=e114]: fullscreenQuit ×2
+                - generic [ref=e115]: participant:tabClosed ×2
+          - row "Display precision 1 (1) — — participant:tabClosed ×1" [ref=e116]:
+            - cell "Display precision" [ref=e117]
+            - cell "1 (1)" [ref=e118]
+            - cell "—" [ref=e119]
+            - cell "—" [ref=e120]
+            - cell "participant:tabClosed ×1" [ref=e121]:
+              - generic [ref=e123]: participant:tabClosed ×1
+          - row "Trials 13 (13) — — No outcome recorded ×10 fullscreenQuit ×2 _crash ×1" [ref=e124]:
+            - cell "Trials" [ref=e125]
+            - cell "13 (13)" [ref=e126]
+            - cell "—" [ref=e127]
+            - cell "—" [ref=e128]
+            - cell "No outcome recorded ×10 fullscreenQuit ×2 _crash ×1" [ref=e129]:
+              - generic [ref=e130]:
+                - generic [ref=e131]: No outcome recorded ×10
+                - generic [ref=e132]: fullscreenQuit ×2
+                - generic [ref=e133]: _crash ×1
+          - row "Complete 14 (14) — — completed ×14" [ref=e134]:
+            - cell "Complete" [ref=e135]
+            - cell "14 (14)" [ref=e136]
+            - cell "—" [ref=e137]
+            - cell "—" [ref=e138]
+            - cell "completed ×14" [ref=e139]:
+              - generic [ref=e141]: completed ×14
+      - generic [ref=e142]:
+        - heading "Attempt timeline" [level=2] [ref=e143]
+        - paragraph [ref=e144]: Each dot is one record. Hover, focus, or tap for its exact code, device evidence, trials, and feedback.
+      - generic "Timeline legend" [ref=e145]:
+        - generic [ref=e146]: Completed
+        - generic [ref=e148]: Compatible exit
+        - generic [ref=e150]: Device-incompatible
+        - generic [ref=e152]: No outcome / not assessed
+      - generic [ref=e155]:
+        - generic [ref=e156]:
+          - generic [ref=e158]: Before EasyEyes
+          - generic [ref=e159]: 13 people · 13 records
+          - generic [ref=e160]:
+            - 'button "6b19d2c5602b1b3b2b3bed0e. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e161] [cursor=pointer]'
+            - 'button "6b19d2c91ed62fe39e8677c5. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e162] [cursor=pointer]'
+            - 'button "6b19d2cafd8e120bdf8534ee. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e163] [cursor=pointer]'
+            - 'button "6b19d2eaba8221a6aa4c43ce. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e164] [cursor=pointer]'
+            - 'button "6b19d2f710a1bc496124dfe4. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e165] [cursor=pointer]'
+            - 'button "6b19d2fb3cbea325173456de. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e166] [cursor=pointer]'
+            - 'button "6b19d35646886153ecd31144. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e167] [cursor=pointer]'
+            - 'button "6b19d3fbb3a2cd5db7d00fc5. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e168] [cursor=pointer]'
+            - 'button "6b19d40e9aa5a6ad3a80ff62. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e169] [cursor=pointer]'
+            - 'button "6b19d4172a02375a329f5e3f. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e170] [cursor=pointer]'
+            - 'button "6b19d6064cdbe4289df6416f. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e171] [cursor=pointer]'
+            - 'button "6b19d7405c569a2ce2ca6a78. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e172] [cursor=pointer]'
+            - 'button "6b19eb7fee0af66f1ec7a162. Before EasyEyes. Prolific status: RETURNED. No EasyEyes attempt available to assess." [ref=e173] [cursor=pointer]'
+        - generic [ref=e174]:
+          - generic [ref=e176]: Before first save
+          - generic [ref=e177]: 3 people · 3 records
+          - generic [ref=e178]:
+            - button "6b19d2e261cb2f8c54df3845. Before first save. No EasyEyes CSV in this archive. No EasyEyes attempt available to assess." [ref=e179] [cursor=pointer]
+            - button "6b19d393eb349011c90f93e4. Before first save. No EasyEyes CSV in this archive. No EasyEyes attempt available to assess." [ref=e180] [cursor=pointer]
+            - button "6b19e0c92c7f28dd18c45250. Before first save. No EasyEyes CSV in this archive. No EasyEyes attempt available to assess." [ref=e181] [cursor=pointer]
+        - generic [ref=e182]:
+          - generic [ref=e184]: Device check
+          - generic [ref=e185]: 13 people · 15 records
+          - generic [ref=e186]:
+            - button "ActiveFireDog338. Device check. participant:tabClosed:compatibilityFlow. No unmet device requirement recorded." [ref=e187] [cursor=pointer]
+            - 'button "BoldYellowRat444. Device check. incompatible. Failed requirements: _needBrowser, _screenFloat16Bool." [ref=e188] [cursor=pointer]'
+            - 'button "BraveBlueSnake036. Device check. incompatible. Failed requirements: _needBrowser, _needMemoryGB, _screenFloat16Bool." [ref=e189] [cursor=pointer]'
+            - 'button "BraveRedLemon515. Device check. incompatible. Failed requirements: _needMemoryGB." [ref=e190] [cursor=pointer]'
+            - button "BusyYellowSpider393. Device check. fullscreenQuit. No unmet device requirement recorded." [ref=e191] [cursor=pointer]
+            - 'button "GreatGoldGoose245. Device check. incompatible. Failed requirements: _needMemoryGB." [ref=e192] [cursor=pointer]'
+            - 'button "HappyNeonCake463. Device check. incompatible. Failed requirements: _needBrowser, _screenFloat16Bool." [ref=e193] [cursor=pointer]'
+            - 'button "KindSkyBear034. Device check. incompatible. Failed requirements: _needBrowser, _screenFloat16Bool." [ref=e194] [cursor=pointer]'
+            - 'button "RealFireBanana115. Device check. incompatible. Failed requirements: _needBrowser, _needMemoryGB, _screenFloat16Bool." [ref=e195] [cursor=pointer]'
+            - 'button "ShortBrownTurkey862. Device check. incompatible. Failed requirements: _needMemoryGB." [ref=e196] [cursor=pointer]'
+            - 'button "SpeedyBrownDog730. Device check. incompatible. Failed requirements: _needMemoryGB." [ref=e197] [cursor=pointer]'
+            - 'button "SpeedySilverSushi177. Device check. incompatible. Failed requirements: _needBrowser." [ref=e198] [cursor=pointer]'
+            - 'button "SuperFireBat671. Device check. incompatible. Failed requirements: _screenFloat16Bool, _needWebGL." [ref=e199] [cursor=pointer]'
+            - 'button "SuperPurpleLemon049. Device check. incompatible. Failed requirements: _screenFloat16Bool, _needWebGL." [ref=e200] [cursor=pointer]'
+            - button "UpBronzeCake405. Device check. fullscreenQuit. No unmet device requirement recorded." [ref=e201] [cursor=pointer]
+        - generic [ref=e202]:
+          - generic [ref=e204]: Title
+          - generic [ref=e205]: 3 people · 3 records
+          - generic [ref=e206]:
+            - button "BusyYellowCat480. Title. No outcome recorded. No unmet device requirement recorded." [ref=e207] [cursor=pointer]
+            - button "CrazyBlackPasta770. Title. participant:tabClosed:titlePage. No unmet device requirement recorded." [ref=e208] [cursor=pointer]
+            - button "FancyAquaSheep092. Title. participant:tabClosed:titlePage. No unmet device requirement recorded." [ref=e209] [cursor=pointer]
+        - generic [ref=e210]:
+          - generic [ref=e212]: Camera
+          - generic [ref=e213]: 12 people · 14 records
+          - generic [ref=e214]:
+            - 'button "ActiveNavyFrog292. Camera. participant:tabClosed:compatChooseCamera. Camera requirement: external-only." [ref=e215] [cursor=pointer]'
+            - 'button "AlertAquaWolf600. Camera. participant:tabClosed:compatChooseCamera. Camera requirement: external-only." [ref=e216] [cursor=pointer]'
+            - button "BusyForestPlum754. Camera. rc:noCameraDetected. Required camera unavailable." [ref=e217] [cursor=pointer]
+            - button "CleverSkyBanana170. Camera. participant:tabClosed:compatChooseCamera. No unmet device requirement recorded." [ref=e218] [cursor=pointer]
+            - 'button "FreeNavyBean660. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e219] [cursor=pointer]'
+            - 'button "JollyAquaDog660. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e220] [cursor=pointer]'
+            - 'button "JollyForestMouse632. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e221] [cursor=pointer]'
+            - 'button "NiceGrayDumpling532. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e222] [cursor=pointer]'
+            - 'button "ShortNavyDragon476. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e223] [cursor=pointer]'
+            - 'button "SunnyAquaCow995. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e224] [cursor=pointer]'
+            - 'button "SunnyYellowCarrot388. Camera. participant:tabClosed:compatChooseCamera. Camera requirement: external-only." [ref=e225] [cursor=pointer]'
+            - button "UpFireEagle701. Camera. fullscreenQuit. No unmet device requirement recorded." [ref=e226] [cursor=pointer]
+            - 'button "UpWhiteDumpling689. Camera. No outcome recorded. Camera requirement: external-only." [ref=e227] [cursor=pointer]'
+            - 'button "WiseNavySushi327. Camera. rc:noCameraDetected. Camera requirement: external-only." [ref=e228] [cursor=pointer]'
+        - generic [ref=e229]:
+          - generic [ref=e231]: Consent
+          - generic [ref=e232]: 1 people · 1 records
+          - button "TallGreenSushi635. Consent. consentDeclined. No unmet device requirement recorded." [ref=e234] [cursor=pointer]
+        - generic [ref=e235]:
+          - generic [ref=e237]: Screen size
+          - generic [ref=e238]: 1 people · 1 records
+          - button "ActiveSilverSheep625. Screen size. participant:tabClosed:rcCalibration:screenSize. No unmet device requirement recorded." [ref=e240] [cursor=pointer]
+        - generic [ref=e241]:
+          - generic [ref=e243]: Distance
+          - generic [ref=e244]: 4 people · 4 records
+          - generic [ref=e245]:
+            - button "CoolSilverPlum769. Distance. participant:tabClosed:rcCalibration:trackDistance. No unmet device requirement recorded." [ref=e246] [cursor=pointer]
+            - button "FancyBrownPear144. Distance. fullscreenQuit. No unmet device requirement recorded." [ref=e247] [cursor=pointer]
+            - 'button "GreatForestSushi213. Distance. fullscreenQuit. No unmet device requirement recorded. Feedback: I couldn''t get the paper thing to make my eyes go blue, i managed it for my left hand but couldnt get the right to work." [ref=e248] [cursor=pointer]'
+            - button "UpNeonFig991. Distance. participant:tabClosed:rcCalibration:trackDistance. No unmet device requirement recorded." [ref=e249] [cursor=pointer]
+        - generic [ref=e250]:
+          - generic [ref=e252]: Display precision
+          - generic [ref=e253]: 1 people · 1 records
+          - button "SpicyFireCarrot810. Display precision. participant:tabClosed:displayPrecisionTest. No unmet device requirement recorded." [ref=e255] [cursor=pointer]
+        - generic [ref=e256]:
+          - generic [ref=e258]: Trials
+          - generic [ref=e259]: 13 people · 13 records
+          - generic [ref=e260]:
+            - 'button "ActiveFireOwl902. Trials. fullscreenQuit (block 8/24, trial 80/108). No unmet device requirement recorded. Feedback: its been nearly 3 hours and its still not finished - advertised time was 1hr 50, the small writing has given me a headache, i cant physically keep going and its gone longer than advertsied" [ref=e261] [cursor=pointer]'
+            - button "BoldNavyBear066. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e262] [cursor=pointer]
+            - button "DownYellowSpider381. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e263] [cursor=pointer]
+            - 'button "FreeNeonSeal642. Trials. fullscreenQuit (block 5/24, trial 95/90). No unmet device requirement recorded. Feedback: It said that I was past the 90 trials and it still kept going." [ref=e264] [cursor=pointer]'
+            - button "GreatNeonDeer759. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e265] [cursor=pointer]
+            - button "HandyAquaPig320. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e266] [cursor=pointer]
+            - button "LoudForestApple964. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e267] [cursor=pointer]
+            - button "NiceSilverCat251. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e268] [cursor=pointer]
+            - button "ShortBlackWhale077. Trials. _crash:_instructionSetup:Error:validatePositiveFinite (block 8/24, trial 39/108). No unmet device requirement recorded." [ref=e269] [cursor=pointer]
+            - button "ShortBrownPear044. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e270] [cursor=pointer]
+            - button "ShortGoldSeal983. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e271] [cursor=pointer]
+            - button "SpeedyYellowPlum535. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e272] [cursor=pointer]
+            - button "UpYellowCow868. Trials. No outcome recorded. No unmet device requirement recorded." [ref=e273] [cursor=pointer]
+        - generic [ref=e274]:
+          - generic [ref=e276]: Complete
+          - generic [ref=e277]: 14 people · 14 records
+          - generic [ref=e278]:
+            - button "ActiveNeonDumpling880. Complete. completed. Completed an EasyEyes attempt." [ref=e279] [cursor=pointer]
+            - button "BravePurpleRat439. Complete. completed. Completed an EasyEyes attempt." [ref=e280] [cursor=pointer]
+            - button "BrightNeonBread826. Complete. completed. Completed an EasyEyes attempt." [ref=e281] [cursor=pointer]
+            - button "CalmWhiteBanana871. Complete. completed. Completed an EasyEyes attempt." [ref=e282] [cursor=pointer]
+            - button "CleverBrownBat534. Complete. completed. Completed an EasyEyes attempt." [ref=e283] [cursor=pointer]
+            - button "DownWhiteFrog487. Complete. completed. Completed an EasyEyes attempt." [ref=e284] [cursor=pointer]
+            - button "FancyYellowPlum521. Complete. completed. Completed an EasyEyes attempt." [ref=e285] [cursor=pointer]
+            - button "FreeAquaFig448. Complete. completed. Completed an EasyEyes attempt." [ref=e286] [cursor=pointer]
+            - button "HandyBlueFig695. Complete. completed. Completed an EasyEyes attempt." [ref=e287] [cursor=pointer]
+            - button "HandyFirePig343. Complete. completed. Completed an EasyEyes attempt." [ref=e288] [cursor=pointer]
+            - button "HandySilverCarrot713. Complete. completed. Completed an EasyEyes attempt." [ref=e289] [cursor=pointer]
+            - button "KindSilverViper293. Complete. completed. Completed an EasyEyes attempt." [ref=e290] [cursor=pointer]
+            - button "SpicyNavyDumpling402. Complete. completed. Completed an EasyEyes attempt." [ref=e291] [cursor=pointer]
+            - button "UpYellowCow416. Complete. completed. Completed an EasyEyes attempt." [ref=e292] [cursor=pointer]
+      - group [ref=e293]:
+        - generic "How compatibility is assigned" [ref=e294] [cursor=pointer]
