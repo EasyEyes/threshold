@@ -1,7 +1,12 @@
 import JSZip from "jszip";
+import * as XLSX from "xlsx";
 import {
   analyzeResultsFiles,
+  attemptEndTimeMs,
+  attemptStartTimeMs,
+  easyEyesCodeForDisplay,
   orderAttemptsForTimeline,
+  readCompilerEstimateSec,
   readResultsZip,
   timelineGroup,
   type OutcomeFile,
@@ -512,6 +517,149 @@ describe("participant outcome analysis", () => {
     ).toBe("No EasyEyes CSV in this archive");
   });
 
+  test("distinguishes active, incomplete, timed-out, and Prolific-only records", () => {
+    const summary = analyzeResultsFiles([
+      resultFile("ActiveAttempt", "active-person", [
+        { currentFunction: "trialRoutineEnd", "trials.thisN": "144" },
+      ]),
+      resultFile("ReturnedAttempt", "returned-person", [
+        { currentFunction: "trialRoutineEnd", "trials.thisN": "423" },
+      ]),
+      resultFile("TimedOutAttempt", "timed-person", [
+        { currentFunction: "trialRoutineEnd", "trials.thisN": "461" },
+      ]),
+      prolificFile([
+        [
+          "submission-ActiveAttempt",
+          "active-person",
+          "ACTIVE",
+          "2026-12-09T00:00:00Z",
+          "",
+          "",
+        ],
+        [
+          "submission-ReturnedAttempt",
+          "returned-person",
+          "RETURNED",
+          "2026-12-09T00:00:00Z",
+          "",
+          "",
+        ],
+        [
+          "submission-TimedOutAttempt",
+          "timed-person",
+          "TIMED-OUT",
+          "2026-12-09T00:00:00Z",
+          "",
+          "",
+        ],
+        [
+          "started-no-csv",
+          "absent-person",
+          "RETURNED",
+          "2026-12-09T00:00:00Z",
+          "",
+          "",
+        ],
+      ]),
+    ]);
+    const active = summary.attempts.find(
+      (attempt) => attempt.id === "ActiveAttempt",
+    )!;
+    expect(active.code).toBe("Active at export");
+    expect(timelineGroup(active)).toBe("ongoing");
+
+    const returned = summary.attempts.find(
+      (attempt) => attempt.id === "ReturnedAttempt",
+    )!;
+    expect(returned.code).toBe("Incomplete");
+    expect(returned.codeDetail).toContain("RETURNED");
+    expect(timelineGroup(returned)).toBe("unfinished");
+
+    const timedOut = summary.attempts.find(
+      (attempt) => attempt.id === "TimedOutAttempt",
+    )!;
+    expect(timedOut.code).toBe("Incomplete");
+    expect(timelineGroup(timedOut)).toBe("timed-out");
+
+    const noData = summary.attempts.find(
+      (attempt) => attempt.prolificSessionId === "started-no-csv",
+    )!;
+    expect(noData.code).toBe("No EasyEyes CSV");
+    expect(timelineGroup(noData)).toBe("no-data");
+  });
+
+  test("selects one best attempt per participant without discarding attempt records", () => {
+    const summary = analyzeResultsFiles([
+      resultFile("EarlyWrongBrowser", "complete-person", [
+        {
+          currentFunction: "compatibilityFlow",
+          error: "incompatible",
+          unmetNeeds: "_needBrowser",
+        },
+      ]),
+      resultFile("LaterComplete", "complete-person", [
+        {
+          currentFunction: "blocksLoopEnd",
+          experimentCompleteBool: "TRUE",
+          completionCodeEnglish: "completed",
+        },
+      ]),
+      resultFile("TrialPartial", "partial-person", [
+        { currentFunction: "trialRoutineEnd", "trials.thisN": "100" },
+      ]),
+      resultFile("LaterTitleClose", "partial-person", [
+        {
+          currentFunction: "titlePage",
+          error: "participant:tabClosed:titlePage",
+        },
+      ]),
+      resultFile("EarlyTitleClose", "incompatible-person", [
+        {
+          currentFunction: "titlePage",
+          error: "participant:tabClosed:titlePage",
+        },
+      ]),
+      resultFile("LaterExternalCamera", "incompatible-person", [
+        {
+          currentFunction: "compatChooseCamera",
+          error: "participant:tabClosed:compatChooseCamera",
+          cameraAttemptJSON: JSON.stringify({
+            unavailableReason: "external-only",
+          }),
+        },
+      ]),
+    ]);
+    expect(summary.attempts).toHaveLength(6);
+    expect(summary.participantAttempts).toHaveLength(3);
+    expect(summary.participantAttempts.map((attempt) => attempt.id)).toEqual([
+      "LaterComplete",
+      "TrialPartial",
+      "LaterExternalCamera",
+    ]);
+  });
+
+  test("chronology uses exact last-event instants and preserves missing timestamps", () => {
+    expect(
+      attemptEndTimeMs({
+        end: "2026-12-09_20h20.09.795 UTC-6",
+        start: "2026-12-09_16h46.32.321 UTC-6",
+      }),
+    ).toBe(Date.parse("2026-12-10T02:20:09.795Z"));
+    expect(
+      attemptEndTimeMs({
+        end: "",
+        start: "2026-12-09T22:16:38.301000Z",
+      }),
+    ).toBe(Date.parse("2026-12-09T22:16:38.301000Z"));
+    expect(attemptEndTimeMs({ end: "", start: "" })).toBeNull();
+    expect(
+      attemptStartTimeMs({
+        start: "2026-12-09_16h46.32.321 UTC-6",
+      }),
+    ).toBe(Date.parse("2026-12-09T22:46:32.321Z"));
+  });
+
   test("legacy tab-close needs do not masquerade as failed requirements", () => {
     const summary = analyzeResultsFiles([
       resultFile("LegacyClose", "person", [
@@ -616,10 +764,47 @@ describe("participant outcome analysis", () => {
     expect(ordered.map(timelineGroup)).toEqual([
       "incompatible",
       "incompatible",
-      "unknown",
+      "unfinished",
       "complete",
       "exit",
       "exit",
+    ]);
+  });
+
+  test("uses a dash for missing runtime codes", () => {
+    const summary = analyzeResultsFiles([
+      resultFile("DerivedPartial", "one", [
+        { currentFunction: "trialRoutineEnd", "trials.thisN": "10" },
+      ]),
+      resultFile("RecordedCode", "two", [
+        {
+          currentFunction: "compatibilityFlow",
+          completionCodeEnglish: "deviceIncompatible",
+        },
+      ]),
+      resultFile("LegacyClose", "three", [
+        {
+          currentFunction: "titlePage",
+          unmetNeeds: "participant:tabClosed:titlePage",
+        },
+      ]),
+      resultFile("CompleteNoCode", "four", [
+        { currentFunction: "blocksLoopEnd", experimentCompleteBool: "TRUE" },
+      ]),
+      resultFile("CompleteWithCode", "five", [
+        {
+          currentFunction: "blocksLoopEnd",
+          experimentCompleteBool: "TRUE",
+          completionCodeEnglish: "completed",
+        },
+      ]),
+    ]);
+    expect(summary.attempts.map(easyEyesCodeForDisplay)).toEqual([
+      "-",
+      "deviceIncompatible",
+      "participant:tabClosed:titlePage",
+      "completed",
+      "completed",
     ]);
   });
 
@@ -647,13 +832,52 @@ describe("participant outcome analysis", () => {
     expect(summary.attempts.map((attempt) => attempt.code)).toEqual([
       "deviceIncompatible",
       "aborted",
-      "No outcome recorded",
+      "Incomplete",
     ]);
     expect(summary.attempts.map((attempt) => attempt.complete)).toEqual([
       false,
       false,
       false,
     ]);
+  });
+
+  test("reads Prolific and compiler duration estimates", async () => {
+    const summary = analyzeResultsFiles([
+      resultFile("Complete", "person", [
+        {
+          currentFunction: "blocksLoopEnd",
+          experimentCompleteBool: "TRUE",
+          _online2Minutes: "110",
+        },
+      ]),
+    ]);
+    expect(summary.prolificEstimateMin).toBe(110);
+
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ["conditionTrials", "", "10"],
+      ["targetTask", "", "identify"],
+      ["conditionEnabledBool", "", "TRUE"],
+      ["calibrateScreenSizeBool", "", "FALSE"],
+      ["calibrateBlindSpotBool", "", "FALSE"],
+      ["calibrateScreenSizeCheckBool", "", "FALSE"],
+      ["calibrateSoundAllHzBool", "", "FALSE"],
+      ["calibrateSound1000HzBool", "", "FALSE"],
+    ]);
+    XLSX.utils.book_append_sheet(workbook, sheet, "Study");
+    const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
+    const zip = new JSZip();
+    zip.file("Study.xlsx", bytes);
+    const archive = await zip.generateAsync({ type: "uint8array" });
+    await expect(
+      readCompilerEstimateSec({
+        arrayBuffer: async () =>
+          archive.buffer.slice(
+            archive.byteOffset,
+            archive.byteOffset + archive.byteLength,
+          ),
+      }),
+    ).resolves.toBe(60);
   });
 
   test("header-only CSVs are not attempts", () => {

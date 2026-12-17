@@ -76,6 +76,8 @@ import {
 import { readi18nPhrases } from "../components/readPhrases";
 import { compatibilityRequirements } from "./global";
 import { durations, EstimateDurationForScientistPage } from "./getDuration";
+import { filterDisabledConditionsFromParsed } from "./disabledConditions";
+export { filterDisabledConditionsFromParsed } from "./disabledConditions";
 import { PROLIFIC_SUPPORTED_CURRENCIES } from "./constants";
 import { GitLabOAuthClient } from "./auth/gitlabOAuthClient";
 import { getAuthConfig } from "./auth/config";
@@ -1452,56 +1454,6 @@ const applyConditionEnabledBugProcessing = (data: string[][]): string[][] => {
       return cellValue;
     });
   });
-};
-
-/**
- * Filter out disabled conditions from parsed data by removing columns where
- * conditionEnabledBool === "FALSE" or conditionTrials === 0. This ensures
- * disabled/empty conditions don't affect resource validation or compiled output.
- * @param parsed - PapaParse result with experiment data
- * @returns Filtered parsed data, plus a mapping from each surviving condition's
- *   index in the filtered data to its condition index in the original data
- *   (undefined when nothing was removed), so error messages can report the
- *   spreadsheet column letters the experimenter actually sees.
- */
-export const filterDisabledConditionsFromParsed = (
-  data: string[][],
-): { data: string[][]; conditionColumnMapping?: number[] } => {
-  const conditionEnabledBoolRow = data.find(
-    (row: string[]) => row[0]?.trim() === "conditionEnabledBool",
-  );
-  const conditionTrialsRow = data.find(
-    (row: string[]) => row[0]?.trim() === "conditionTrials",
-  );
-  const isConditionEnabled = (colIndex: number): boolean => {
-    if (conditionEnabledBoolRow) {
-      const val = conditionEnabledBoolRow[colIndex];
-      if (val && val.trim() && val.trim().toUpperCase() === "FALSE")
-        return false;
-    }
-    if (conditionTrialsRow) {
-      const val = conditionTrialsRow[colIndex];
-      if (val && val.trim() === "0") return false;
-    }
-    return true;
-  };
-  const totalConditions = Math.max(...data.map((r) => r.length)) - 1;
-  const enabledConditionIndices = [
-    0,
-    ...Array.from({ length: totalConditions }, (_, i) => i + 1).filter(
-      isConditionEnabled,
-    ),
-  ];
-  if (enabledConditionIndices.length === totalConditions + 1) return { data };
-  const filteredData = data.map((row: string[]) =>
-    enabledConditionIndices.map((colIndex) => row[colIndex] || ""),
-  );
-  // Raw column index 2 (ie the third column, after the parameter-name and
-  // underscore columns) is condition index 0.
-  const conditionColumnMapping = enabledConditionIndices
-    .slice(2)
-    .map((originalColIndex) => originalColIndex - 2);
-  return { data: filteredData, conditionColumnMapping };
 };
 
 const discardCommentedLines = (parsed: Papa.ParseResult<any>): string[][] => {

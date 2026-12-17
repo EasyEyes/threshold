@@ -1,6 +1,10 @@
 import JSZip from "jszip";
 import { flattenZipEntries } from "../../preprocess/zipUtils";
+import { parseSessionDate } from "../../preprocess/sessionDate";
 import { parseCsv } from "../repair/engine";
+import { parseSpreadsheetBytes } from "../../preprocess/spreadsheet/spreadsheet";
+import { filterDisabledConditionsFromParsed } from "../../preprocess/disabledConditions";
+import { EstimateDurationForScientistPage } from "../../preprocess/getDuration";
 
 export type Compatibility = "compatible" | "incompatible" | "unknown";
 
@@ -30,16 +34,35 @@ export interface OutcomeAttempt {
   end: string;
   prolificStatus: string;
   prolificCode: string;
+  prolificEstimateMin: number | null;
   easyEyesAttempt: boolean;
 }
 
-export type TimelineGroup = "complete" | "incompatible" | "unknown" | "exit";
+export const easyEyesCodeForDisplay = (
+  attempt: Pick<OutcomeAttempt, "code" | "codeDetail">,
+): string =>
+  attempt.code === "Incomplete" ||
+  attempt.code === "Active at export" ||
+  attempt.code === "No EasyEyes CSV"
+    ? "-"
+    : attempt.codeDetail;
+
+export type TimelineGroup =
+  | "complete"
+  | "incompatible"
+  | "no-data"
+  | "unfinished"
+  | "timed-out"
+  | "ongoing"
+  | "exit";
 
 export const timelineGroup = (attempt: OutcomeAttempt): TimelineGroup => {
   if (attempt.complete) return "complete";
   if (attempt.compatibility === "incompatible") return "incompatible";
-  if (!attempt.easyEyesAttempt || attempt.code === "No outcome recorded")
-    return "unknown";
+  if (attempt.code === "Active at export") return "ongoing";
+  if (!attempt.easyEyesAttempt) return "no-data";
+  if (attempt.code === "Incomplete")
+    return attempt.prolificStatus === "TIMED-OUT" ? "timed-out" : "unfinished";
   return "exit";
 };
 
@@ -48,9 +71,12 @@ export const orderAttemptsForTimeline = (
 ): OutcomeAttempt[] => {
   const rank: Record<TimelineGroup, number> = {
     incompatible: 0,
-    unknown: 1,
-    complete: 2,
-    exit: 3,
+    "no-data": 1,
+    unfinished: 2,
+    "timed-out": 3,
+    ongoing: 4,
+    complete: 5,
+    exit: 6,
   };
   return attempts
     .map((attempt, index) => ({ attempt, index }))
@@ -91,6 +117,7 @@ export interface OutcomeSummary {
   archiveName: string;
   experimentName: string;
   attempts: OutcomeAttempt[];
+  participantAttempts: OutcomeAttempt[];
   stages: OutcomeStage[];
   participants: {
     total: number;
@@ -101,6 +128,8 @@ export interface OutcomeSummary {
     completed: number;
   };
   prolificSubmissions: number;
+  prolificEstimateMin: number | null;
+  compilerEstimateSec: number | null;
 }
 
 export const OUTCOME_STAGES = [
@@ -183,7 +212,11 @@ const codeFor = (error: string, complete: boolean, completionCode: string) => {
   if (error) return { code: error.split("\n")[0], detail: error };
   if (completionCode && completionCode !== "completed")
     return { code: completionCode, detail: completionCode };
-  return { code: "No outcome recorded", detail: "No outcome recorded" };
+  return {
+    code: "Incomplete",
+    detail:
+      "Saved EasyEyes data ends without a termination or completion record.",
+  };
 };
 
 const stageFor = (rawStage: string, complete: boolean): string => {
@@ -422,6 +455,9 @@ const parseAttempt = (file: OutcomeFile): OutcomeAttempt | null => {
     completionCode,
   );
   const easyEyesId = firstValue(rows, "EasyEyesID", "PavloviaSessionID");
+  const estimateValue = Number(firstValue(rows, "_online2Minutes"));
+  const prolificEstimateMin =
+    Number.isFinite(estimateValue) && estimateValue > 0 ? estimateValue : null;
   const participantId =
     firstValue(rows, "ProlificParticipantID") ||
     prolificIdFromFilename(file.name, easyEyesId) ||
@@ -454,6 +490,7 @@ const parseAttempt = (file: OutcomeFile): OutcomeAttempt | null => {
     end: lastValue(rows, "date"),
     prolificStatus: "",
     prolificCode: "",
+    prolificEstimateMin,
     easyEyesAttempt: true,
   };
 };
@@ -507,6 +544,7 @@ const syntheticAttempt = (submission: ProlificSubmission): OutcomeAttempt => ({
   end: submission.completed,
   prolificStatus: submission.status,
   prolificCode: submission.code,
+  prolificEstimateMin: null,
   easyEyesAttempt: false,
 });
 
@@ -619,6 +657,68 @@ const participantSummary = (attempts: OutcomeAttempt[]) => {
   };
 };
 
+const describeUnfinishedAttempt = (attempt: OutcomeAttempt): void => {
+  if (attempt.code !== "Incomplete") return;
+  if (attempt.prolificStatus === "ACTIVE") {
+    attempt.code = "Active at export";
+    attempt.codeDetail =
+      "Prolific status was ACTIVE at export; no EasyEyes exit was recorded.";
+  } else if (attempt.prolificStatus) {
+    attempt.codeDetail = `Prolific status was ${attempt.prolificStatus}; no EasyEyes exit was recorded.`;
+  }
+};
+
+const outcomeTimeMs = (text: string): number | null => {
+  const sessionDate = parseSessionDate(text);
+  if (sessionDate) return sessionDate.date.getTime();
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export const attemptStartTimeMs = (
+  attempt: Pick<OutcomeAttempt, "start">,
+): number | null => outcomeTimeMs(attempt.start);
+
+export const attemptEndTimeMs = (
+  attempt: Pick<OutcomeAttempt, "end" | "start">,
+): number | null => outcomeTimeMs(attempt.end || attempt.start);
+
+const attemptTimestamp = (attempt: OutcomeAttempt): number =>
+  attemptEndTimeMs(attempt) ?? 0;
+
+const latestAttempt = (attempts: OutcomeAttempt[]): OutcomeAttempt =>
+  attempts.reduce((latest, attempt) =>
+    attemptTimestamp(attempt) >= attemptTimestamp(latest) ? attempt : latest,
+  );
+
+const bestAttempt = (attempts: OutcomeAttempt[]): OutcomeAttempt => {
+  const completed = attempts.filter((attempt) => attempt.complete);
+  if (completed.length) return latestAttempt(completed);
+  const demonstrated = attempts.filter(demonstratesCompatibility);
+  if (demonstrated.length) return latestAttempt(demonstrated);
+  const incompatible = attempts.filter(
+    (attempt) => attempt.compatibility === "incompatible",
+  );
+  if (incompatible.length) return latestAttempt(incompatible);
+  const compatible = attempts.filter(
+    (attempt) => attempt.compatibility === "compatible",
+  );
+  if (compatible.length) return latestAttempt(compatible);
+  return latestAttempt(attempts);
+};
+
+const selectParticipantAttempts = (
+  attempts: OutcomeAttempt[],
+): OutcomeAttempt[] => {
+  const groups = new Map<string, OutcomeAttempt[]>();
+  for (const attempt of attempts) {
+    const group = groups.get(attempt.participantId) ?? [];
+    group.push(attempt);
+    groups.set(attempt.participantId, group);
+  }
+  return [...groups.values()].map(bestAttempt);
+};
+
 export const analyzeResultsFiles = (files: OutcomeFile[]): OutcomeSummary => {
   const prolificFile = files.find((file) =>
     /\.prolific\.csv$/i.test(baseName(file.name)),
@@ -659,6 +759,7 @@ export const analyzeResultsFiles = (files: OutcomeFile[]): OutcomeSummary => {
   const participantsWithAttempts = new Set(
     attempts.map((attempt) => attempt.participantId),
   );
+  attempts.forEach(describeUnfinishedAttempt);
   for (const submission of submissions) {
     if (
       !matchedSubmissions.has(submission.submissionId) &&
@@ -681,9 +782,14 @@ export const analyzeResultsFiles = (files: OutcomeFile[]): OutcomeSummary => {
     archiveName: "",
     experimentName,
     attempts,
+    participantAttempts: selectParticipantAttempts(attempts),
     stages: stageSummaries(attempts),
     participants: participantSummary(attempts),
     prolificSubmissions: submissions.length,
+    prolificEstimateMin:
+      attempts.find((attempt) => attempt.prolificEstimateMin !== null)
+        ?.prolificEstimateMin ?? null,
+    compilerEstimateSec: null,
   };
 };
 
@@ -701,4 +807,19 @@ export const readResultsZip = async (source: {
   const summary = analyzeResultsFiles(files);
   summary.archiveName = source.name ?? "Results archive";
   return summary;
+};
+
+export const readCompilerEstimateSec = async (source: {
+  arrayBuffer: () => Promise<ArrayBuffer>;
+}): Promise<number | null> => {
+  const zip = await JSZip.loadAsync(await source.arrayBuffer());
+  const entries = flattenZipEntries(zip).filter(
+    ({ name, entry }) => /\.xlsx$/i.test(name) && !/phrases/i.test(entry.name),
+  );
+  for (const { name, entry } of entries) {
+    const parsed = parseSpreadsheetBytes(name, await entry.async("uint8array"));
+    const filtered = filterDisabledConditionsFromParsed(parsed.rows);
+    return EstimateDurationForScientistPage({ data: filtered.data });
+  }
+  return null;
 };

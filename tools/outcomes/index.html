@@ -13,12 +13,15 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
     />
-    <title>Experiment outcomes · EasyEyes</title>
+    <title>Study outcomes · EasyEyes</title>
     <style>
       :root {
         --exit: #c43c35;
         --exit-bg: #fdeceb;
         --feedback: #ffdf3d;
+        --feedback-outline: #8a5a00;
+        --incomplete: #805a9e;
+        --ongoing: #2f7ea3;
         --incompatible: #5c7184;
         --incompatible-bg: #edf2f6;
         --unknown-bg: #f1f0ec;
@@ -281,7 +284,7 @@
         width: 0.8rem;
         height: 0.8rem;
         border-radius: 50%;
-        background: var(--ink-4);
+        background: var(--ink-3);
       }
       .legend .complete i {
         background: var(--green);
@@ -292,9 +295,27 @@
       .legend .incompatible i {
         background: var(--incompatible);
       }
+      .legend .unfinished i,
+      .legend .timed-out i {
+        background: var(--incomplete);
+      }
+      .legend .ongoing i {
+        background: var(--ongoing);
+      }
+      .legend .no-data i {
+        background: var(--ink-3);
+      }
       .legend .feedback i {
         background: var(--exit);
-        box-shadow: 0 0 0 2px var(--feedback);
+        box-shadow:
+          0 0 0 1px var(--feedback-outline),
+          0 0 0 3px var(--feedback);
+      }
+      #timelineRegion {
+        position: relative;
+      }
+      .timeline-legend .legend-content {
+        display: contents;
       }
       #timelineScroll {
         overflow-x: auto;
@@ -361,7 +382,7 @@
         padding: 0 !important;
         border: 0 !important;
         border-radius: 50% !important;
-        background: var(--ink-4) !important;
+        background: var(--ink-3) !important;
         box-shadow: none !important;
         cursor: pointer;
       }
@@ -374,8 +395,217 @@
       .event-dot.incompatible {
         background: var(--incompatible) !important;
       }
+      .event-dot.unfinished,
+      .event-dot.timed-out {
+        background: var(--incomplete) !important;
+      }
+      .event-dot.ongoing {
+        background: var(--ongoing) !important;
+      }
+      .event-dot.no-data {
+        background: var(--ink-3) !important;
+      }
       .event-dot.feedback {
-        box-shadow: 0 0 0 3px var(--feedback) !important;
+        box-shadow:
+          0 0 0 2px var(--feedback-outline),
+          0 0 0 4px var(--feedback) !important;
+      }
+      .incomplete-group {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 0.3rem 0.35rem 0.35rem;
+        border: 1px solid var(--incomplete);
+        border-radius: var(--radius);
+        background: var(--paper);
+      }
+      .incomplete-group-label {
+        margin-bottom: 0.25rem;
+        color: var(--incomplete);
+        font-family: var(--mono);
+        font-size: 0.65rem;
+        line-height: 1.1;
+        white-space: nowrap;
+      }
+      .incomplete-group-dots {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.4rem;
+      }
+      #chronologyScroll {
+        overflow-x: auto;
+        padding: 0.65rem 0.5rem;
+      }
+      .chronology-heading {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      .mode-toggle button.active {
+        background: var(--green-tint) !important;
+        color: var(--green-deep) !important;
+      }
+      .chronology-inner {
+        min-width: 60rem;
+        width: 100%;
+        position: relative;
+        padding-top: 2rem;
+      }
+      .duration-estimate {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        z-index: 2;
+        border-left: 2px solid currentColor;
+        opacity: 0.8;
+        pointer-events: none;
+      }
+      .duration-estimate.prolific {
+        color: var(--green-deep);
+      }
+      .duration-estimate.compiler {
+        color: #a85d00;
+        border-left-style: dashed;
+      }
+      .estimate-label {
+        position: absolute;
+        top: 0;
+        padding: 0 0.25rem;
+        border: 1px solid currentColor;
+        border-radius: 3px;
+        background: var(--paper);
+        font-family: var(--mono);
+        font-size: 0.65rem;
+        white-space: nowrap;
+      }
+      .duration-estimate.compiler .estimate-label {
+        top: 1.1rem;
+      }
+      .chronology-gridlines {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+      }
+      .chronology-gridline {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: var(--rule);
+        opacity: 0.55;
+      }
+      .chronology-axis,
+      .chronology-row {
+        display: grid;
+        grid-template-columns: 7rem 1fr;
+        column-gap: 0.55rem;
+        position: relative;
+        z-index: 1;
+      }
+      .chronology-axis-label,
+      .chronology-row-label {
+        color: var(--ink-3);
+        font-family: var(--mono);
+        font-size: var(--text-xs);
+        line-height: 1.25;
+        text-align: right;
+      }
+      .chronology-axis-track {
+        position: relative;
+        height: 2rem;
+        border-bottom: 1px solid var(--rule-strong);
+      }
+      .chronology-tick {
+        position: absolute;
+        bottom: 0;
+        width: 1px;
+        height: 0.45rem;
+        background: var(--rule-strong);
+      }
+      .chronology-tick span {
+        position: absolute;
+        bottom: 0.6rem;
+        left: 0;
+        transform: translateX(-50%);
+        color: var(--ink-3);
+        font-family: var(--mono);
+        font-size: 0.65rem;
+        white-space: nowrap;
+      }
+      .chronology-tick:first-child span {
+        transform: none;
+      }
+      .chronology-tick:last-child span {
+        transform: translateX(-100%);
+      }
+      .chronology-row {
+        margin-top: 0.35rem;
+        align-items: start;
+      }
+      .chronology-row.incomplete {
+        margin-top: 0.45rem;
+        padding: 0.25rem 0.2rem;
+        border: 1px solid var(--incomplete);
+        border-radius: var(--radius);
+      }
+      .chronology-row-label {
+        padding-top: 0.35rem;
+      }
+      .chronology-row.incomplete .chronology-row-label {
+        color: var(--incomplete);
+      }
+      .chronology-track {
+        position: relative;
+        min-height: 2rem;
+        margin: 0 0.5rem;
+      }
+      .chronology-track .event-dot {
+        position: absolute;
+      }
+      .cluster-marker {
+        position: absolute;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.15rem 0.3rem 0.15rem 0.15rem;
+        border: 1px solid var(--rule-strong);
+        border-radius: 999px;
+        background: var(--paper);
+        white-space: nowrap;
+        transform: translateX(-0.55rem);
+      }
+      .cluster-marker .event-dot {
+        position: static !important;
+        flex: 0 0 auto;
+      }
+      .cluster-count {
+        color: var(--ink-2);
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .cluster-members {
+        max-height: 14rem;
+        margin: 0.5rem 0 0;
+        padding-left: 1.1rem;
+        overflow-y: auto;
+        font-size: var(--text-xs);
+        line-height: 1.55;
+      }
+      .chronology-missing {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 0.35rem 0;
+      }
+      .chronology-missing .event-dot {
+        position: static !important;
       }
       .feedback-cards {
         display: grid;
@@ -422,6 +652,22 @@
         font-size: var(--text-sm);
         font-weight: 400;
         line-height: 1.5;
+      }
+      #copyStatus {
+        position: fixed;
+        right: 1rem;
+        bottom: 1rem;
+        z-index: 2100;
+        padding: 0.45rem 0.7rem;
+        border: 1px solid var(--rule-strong);
+        border-radius: var(--radius);
+        background: var(--paper);
+        box-shadow: var(--shadow);
+        color: var(--green-deep);
+        font-size: var(--text-sm);
+      }
+      #copyStatus:empty {
+        display: none;
       }
       #feedbackLink {
         position: fixed;
@@ -528,6 +774,27 @@
           display: none;
         }
       }
+      @media (min-width: 90rem) {
+        #timelineRegion > .timeline-legend {
+          position: absolute;
+          top: 0;
+          right: -12rem;
+          bottom: 0;
+          display: block;
+          width: 11rem;
+          margin: 0;
+          padding-left: 1rem;
+          border-left: 1px solid var(--rule);
+          background: var(--paper);
+        }
+        .timeline-legend .legend-content {
+          position: sticky;
+          top: calc(var(--nav-h) + 1rem);
+          display: flex;
+          flex-direction: column;
+          gap: 0.65rem;
+        }
+      }
       @media print {
         #drop,
         .privacy,
@@ -545,19 +812,19 @@
     <header class="utility-header">
       <a class="brand" href="../" aria-label="EasyEyes home">
         <img src="../media/easyeyes-default.svg" alt="" />
-        EasyEyes <small>results utility</small>
+        EasyEyes
       </a>
     </header>
     <main>
-      <h1>Experiment outcomes</h1>
+      <h1>Study outcomes</h1>
       <p class="lede">
-        Drop an EasyEyes <code>.results.zip</code> to see where participants
-        stop.
+        Drop an EasyEyes <code>.results.zip</code> and source.zip pair
       </p>
       <label id="drop" for="file">
         <strong>Drop .results.zip here</strong>
+        <span>Optional: include .source.zip for the compiler estimate.</span>
         <span class="button btn-ee btn-ee-primary">Choose archive</span>
-        <input id="file" type="file" accept=".zip,application/zip" />
+        <input id="file" type="file" accept=".zip,application/zip" multiple />
       </label>
       <p class="privacy">Local analysis; nothing uploaded.</p>
       <p id="status" role="status" aria-live="polite"></p>
@@ -569,19 +836,41 @@
         </div>
         <div class="cards" id="participantCards"></div>
 
-        <div class="section-heading">
-          <h2>Attempt timeline</h2>
-          <p>One dot per record. Hover, focus, or tap for details.</p>
+        <div id="timelineRegion">
+          <div class="section-heading">
+            <h2>Timeline, by stage</h2>
+            <p>
+              One dot per person, using their best attempt. Hover, focus, or tap
+              for details.
+            </p>
+          </div>
+          <div class="legend timeline-legend" aria-label="Timeline legend">
+            <div class="legend-content">
+              <span class="complete"><i></i>Completed</span>
+              <span class="exit"><i></i>Compatible exit</span>
+              <span class="incompatible"><i></i>Device-incompatible</span>
+              <span class="unfinished"><i></i>Incomplete</span>
+              <span class="ongoing"><i></i>Active at export</span>
+              <span class="no-data"><i></i>No EasyEyes data</span>
+              <span class="feedback"><i></i>Provided feedback</span>
+            </div>
+          </div>
+          <div class="panel" id="timelineScroll"><div id="timeline"></div></div>
+          <div id="feedbackCards" class="feedback-cards" hidden></div>
+
+          <div class="section-heading chronology-heading">
+            <div>
+              <h2>Timeline, by duration</h2>
+              <p id="chronologyDescription">
+                Elapsed saved time; first → last recorded event. Prolific-only
+                starts are 0m.
+              </p>
+            </div>
+          </div>
+          <div class="panel" id="chronologyScroll">
+            <div id="chronologyPlot" class="chronology-inner"></div>
+          </div>
         </div>
-        <div class="legend" aria-label="Timeline legend">
-          <span class="complete"><i></i>Completed</span>
-          <span class="exit"><i></i>Compatible exit</span>
-          <span class="incompatible"><i></i>Device-incompatible</span>
-          <span><i></i>No EasyEyes outcome</span>
-          <span class="feedback"><i></i>Provided feedback</span>
-        </div>
-        <div class="panel" id="timelineScroll"><div id="timeline"></div></div>
-        <div id="feedbackCards" class="feedback-cards" hidden></div>
 
         <div class="section-heading">
           <h2>Where participants stopped</h2>
@@ -591,10 +880,10 @@
           <table>
             <thead>
               <tr>
-                <th>Experiment point</th>
+                <th>Study point</th>
                 <th>Compatible</th>
                 <th>Device-incompatible</th>
-                <th>Recorded codes</th>
+                <th>Outcomes</th>
               </tr>
             </thead>
             <tbody id="outcomeRows"></tbody>
@@ -610,7 +899,11 @@
         </details>
       </section>
       <div id="tooltip" role="tooltip" hidden></div>
-      <svg id="feedbackLink" aria-hidden="true" hidden><line /></svg>
+      <div id="copyStatus" role="status" aria-live="polite"></div>
+      <svg id="feedbackLink" aria-hidden="true" hidden>
+        <line />
+        <line />
+      </svg>
       <noscript
         >This utility requires JavaScript to read the archive locally.</noscript
       >
