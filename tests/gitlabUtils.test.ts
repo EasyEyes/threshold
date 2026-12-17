@@ -946,25 +946,25 @@ describe("Numbers original-file preservation", () => {
   });
 });
 
+// Node lacks the FileReader that getBase64Data reads a File with.
+class DataUrlFileReader {
+  result: string | null = null;
+  onload: () => void = () => {};
+  onerror: (event: unknown) => void = () => {};
+  readAsDataURL(blob: Blob) {
+    blob.arrayBuffer().then((buffer) => {
+      this.result = `data:${
+        blob.type || "application/octet-stream"
+      };base64,${Buffer.from(buffer).toString("base64")}`;
+      this.onload();
+    }, this.onerror);
+  }
+}
+
 describe("ODS original-file preservation", () => {
   const odsBytes = fs.readFileSync(
     path.join(__dirname, "fixtures/spreadsheets/minimal.ods"),
   );
-
-  // Node lacks the FileReader that getBase64Data reads a File with.
-  class DataUrlFileReader {
-    result: string | null = null;
-    onload: () => void = () => {};
-    onerror: (event: unknown) => void = () => {};
-    readAsDataURL(blob: Blob) {
-      blob.arrayBuffer().then((buffer) => {
-        this.result = `data:${
-          blob.type || "application/octet-stream"
-        };base64,${Buffer.from(buffer).toString("base64")}`;
-        this.onload();
-      }, this.onerror);
-    }
-  }
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -1083,6 +1083,66 @@ describe("ODS original-file preservation", () => {
       expect(saveAs).toHaveBeenCalledWith("zip-blob", "myExp.source.zip");
     });
   });
+});
+
+describe("RTF original-file preservation", () => {
+  const exportedRtf = fs.readFileSync(
+    path.join(__dirname, "fixtures/spreadsheets/rtf/libreoffice/accented.rtf"),
+  );
+  // "Café" with é as a raw Windows-1252 byte, which reading as text mangles.
+  const rawByteRtf = Buffer.concat([
+    Buffer.from("{\\rtf1\\ansi\\trowd\\pard\\intbl Caf", "latin1"),
+    Buffer.from([0xe9]),
+    Buffer.from("\\cell\\row}", "latin1"),
+  ]);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (globalThis as any).FileReader = DataUrlFileReader;
+    const { getBase64Data } = jest.requireMock("../preprocess/fileUtils");
+    getBase64Data.mockImplementation(
+      jest.requireActual("../preprocess/fileUtils").getBase64Data,
+    );
+  });
+
+  afterEach(() => {
+    delete (globalThis as any).FileReader;
+  });
+
+  it.each([
+    ["experiment.rtf", exportedRtf],
+    ["Experiment.RTF", exportedRtf],
+    ["results.xlsx.rtf", exportedRtf],
+    ["experiment.rtf", rawByteRtf],
+  ])(
+    "stores %s byte-for-byte as base64, bypassing the XLSX path",
+    async (fileName, bytes) => {
+      const { readXLSXFile, getFileTextData } = jest.requireMock(
+        "../preprocess/fileUtils",
+      );
+      const experiment = new File([bytes], fileName);
+
+      const actions = await gatherUserUploadedFileActions({
+        experiment,
+        blockFiles: [],
+      } as any);
+
+      expect(readXLSXFile).not.toHaveBeenCalled();
+      expect(getFileTextData).not.toHaveBeenCalled();
+      expect(extractWorkbookFormatting).not.toHaveBeenCalled();
+      expect(actions).toEqual([
+        {
+          action: "create",
+          file_path: fileName,
+          content: expect.any(String),
+          encoding: "base64",
+        },
+      ]);
+      expect(Buffer.from(actions[0].content, "base64").equals(bytes)).toBe(
+        true,
+      );
+    },
+  );
 });
 
 describe("XLSX formatting preservation", () => {

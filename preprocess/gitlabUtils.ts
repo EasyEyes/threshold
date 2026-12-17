@@ -2322,8 +2322,13 @@ export const gatherUserUploadedFileActions = async (
   // add experiment file to root
   const experimentFile = repoFiles.experiment!;
   const experimentFormat = spreadsheetFormatOf(experimentFile.name);
-  if (experimentFormat === "numbers" || experimentFormat === "ods") {
-    // Numbers and OpenDocument files are binary; store them byte-for-byte.
+  if (
+    experimentFormat === "numbers" ||
+    experimentFormat === "ods" ||
+    experimentFormat === "rtf"
+  ) {
+    // Numbers and OpenDocument files are binary, and RTF may hold raw
+    // code-page bytes; store them byte-for-byte.
     commitActionList.push({
       action: "create",
       file_path: experimentFile.name,
