@@ -577,9 +577,14 @@ export const downloadCommonResources = async (
         if (!dlInnerClient) throw new Error("Not authenticated");
         const format = spreadsheetFormatOf(originalFileName);
 
-        // Pavlovia stores CSV, Numbers, and ODS files byte-for-byte; Excel is
-        // stored as cell data and has to be rebuilt.
-        if (format === "csv" || format === "numbers" || format === "ods") {
+        // Pavlovia stores CSV, Numbers, ODS, and RTF files byte-for-byte;
+        // Excel is stored as cell data and has to be rebuilt.
+        if (
+          format === "csv" ||
+          format === "numbers" ||
+          format === "ods" ||
+          format === "rtf"
+        ) {
           const content: string = await getBase64FileDataFromGitLab(
             parseInt(projectRepoId),
             originalFileName,
