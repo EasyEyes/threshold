@@ -44,9 +44,6 @@ const codeHtml = (code: OutcomeCode): string => {
 const renderCards = (summary: OutcomeSummary) => {
   const participants = summary.participants;
   const submissions = summary.prolificSubmissions || participants.total;
-  const attempts = summary.attempts.filter(
-    (attempt) => attempt.easyEyesAttempt,
-  ).length;
   const withoutAttempt = Math.max(0, submissions - participants.attempted);
   const withoutCompatible = Math.max(
     0,
@@ -56,24 +53,24 @@ const renderCards = (summary: OutcomeSummary) => {
     <div class="panel metric submissions">
       <strong>${submissions}</strong>
       <span>Submissions</span>
-      <small>Total number of participants recruited</small>
+      <small>Total participants from Prolific</small>
     </div>
     <div class="panel metric attempts">
       <strong>${participants.attempted}</strong>
       <span>Participants with saved data</span>
-      <small>${attempts} saved attempts · ${withoutAttempt} participants without saved data</small>
+      <small>${withoutAttempt} participants with no saved EasyEyes data</small>
     </div>
     <div class="panel metric compatible">
       <strong>${participants.compatible}</strong>
       <span>Device-compatible participants</span>
-      <small>${withoutCompatible} participants without a compatible attempt</small>
+      <small>${withoutCompatible} eliminated by incompatibility</small>
     </div>
     <div class="panel metric completed">
       <strong>${participants.completed}</strong>
       <span>Completed participants</span>
       <small>${
         participants.compatible - participants.completed
-      } compatible participants, not completed</small>
+      } did not complete</small>
     </div>`;
 };
 
