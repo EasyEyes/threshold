@@ -448,6 +448,9 @@
         color: var(--green-deep) !important;
       }
       .chronology-inner {
+        --chronology-label-width: 7rem;
+        --chronology-column-gap: 0.55rem;
+        --chronology-track-margin: 0.5rem;
         min-width: 60rem;
         width: 100%;
         position: relative;
@@ -483,25 +486,39 @@
       .duration-estimate.compiler .estimate-label {
         top: 1.1rem;
       }
+      .chronology-scale {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: calc(
+          var(--chronology-label-width) + var(--chronology-column-gap) +
+            var(--chronology-track-margin)
+        );
+        right: var(--chronology-track-margin);
+        pointer-events: none;
+      }
       .chronology-gridlines {
         position: absolute;
         inset: 0;
         z-index: 0;
-        pointer-events: none;
       }
       .chronology-gridline {
         position: absolute;
         top: 0;
         bottom: 0;
         width: 1px;
-        background: var(--rule);
+        background: var(--rule-strong);
         opacity: 0.55;
+      }
+      .chronology-gridline.minor {
+        background: var(--rule);
+        opacity: 0.3;
       }
       .chronology-axis,
       .chronology-row {
         display: grid;
-        grid-template-columns: 7rem 1fr;
-        column-gap: 0.55rem;
+        grid-template-columns: var(--chronology-label-width) 1fr;
+        column-gap: var(--chronology-column-gap);
         position: relative;
         z-index: 1;
       }
@@ -516,6 +533,7 @@
       .chronology-axis-track {
         position: relative;
         height: 2rem;
+        margin: 0 var(--chronology-track-margin);
         border-bottom: 1px solid var(--rule-strong);
       }
       .chronology-tick {
@@ -538,7 +556,7 @@
       .chronology-tick:first-child span {
         transform: none;
       }
-      .chronology-tick:last-child span {
+      .chronology-tick.end span {
         transform: translateX(-100%);
       }
       .chronology-row {
@@ -547,9 +565,9 @@
       }
       .chronology-row.incomplete {
         margin-top: 0.45rem;
-        padding: 0.25rem 0.2rem;
-        border: 1px solid var(--incomplete);
+        padding: 0.25rem 0;
         border-radius: var(--radius);
+        box-shadow: 0 0 0 1px var(--incomplete);
       }
       .chronology-row-label {
         padding-top: 0.35rem;
@@ -560,10 +578,11 @@
       .chronology-track {
         position: relative;
         min-height: 2rem;
-        margin: 0 0.5rem;
+        margin: 0 var(--chronology-track-margin);
       }
-      .chronology-track .event-dot {
+      .chronology-track > .event-dot {
         position: absolute;
+        transform: translateX(-50%);
       }
       .cluster-marker {
         position: absolute;
@@ -576,7 +595,7 @@
         border-radius: 999px;
         background: var(--paper);
         white-space: nowrap;
-        transform: translateX(-0.55rem);
+        transform: translateX(calc(-0.625rem - 1px));
       }
       .cluster-marker .event-dot {
         position: static !important;
@@ -848,11 +867,11 @@
             <div class="legend-content">
               <span class="complete"><i></i>Completed</span>
               <span class="exit"><i></i>Compatible exit</span>
-              <span class="incompatible"><i></i>Device-incompatible</span>
+              <span class="feedback"><i></i>Provided feedback</span>
               <span class="unfinished"><i></i>Incomplete</span>
               <span class="ongoing"><i></i>Active at export</span>
+              <span class="incompatible"><i></i>Device-incompatible</span>
               <span class="no-data"><i></i>No EasyEyes data</span>
-              <span class="feedback"><i></i>Provided feedback</span>
             </div>
           </div>
           <div class="panel" id="timelineScroll"><div id="timeline"></div></div>

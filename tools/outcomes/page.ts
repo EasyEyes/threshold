@@ -319,14 +319,19 @@ const renderChronology = (summary: OutcomeSummary) => {
   );
   const span = max - min || 1;
   const fraction = (time: number) => (time - min) / span;
-  const axis = `<div class="chronology-axis"><div class="chronology-axis-label">Duration</div><div class="chronology-axis-track">${[
-    0, 0.25, 0.5, 0.75, 1,
-  ]
-    .map((portion) => {
-      const time = min + span * portion;
-      return `<div class="chronology-tick" style="left:${
-        portion * 100
-      }%"><span>${esc(formatDuration(time))}</span></div>`;
+  const gridlineTimes = Array.from(
+    { length: Math.floor(max / 1_800_000) + 1 },
+    (_, index) => index * 1_800_000,
+  );
+  const axis = `<div class="chronology-axis"><div class="chronology-axis-label">Duration</div><div class="chronology-axis-track">${gridlineTimes
+    .filter((time) => time % 3_600_000 === 0)
+    .map((time) => {
+      const portion = fraction(time);
+      return `<div class="chronology-tick${
+        portion === 1 ? " end" : ""
+      }" data-duration-ms="${time}" style="left:${portion * 100}%"><span>${esc(
+        time === 0 ? "0m" : `${time / 3_600_000}h`,
+      )}</span></div>`;
     })
     .join("")}</div></div>`;
   const body = rows
@@ -407,13 +412,16 @@ const renderChronology = (summary: OutcomeSummary) => {
       )}</div><div class="chronology-track" style="height:${height}px">${dots}${feedbackDots}</div></div>`;
     })
     .join("");
-  const gridlines = `<div class="chronology-gridlines">${Array.from(
-    { length: Math.floor(max / 1_800_000) + 1 },
-    (_, index) =>
-      `<div class="chronology-gridline" style="left:${
-        fraction(index * 1_800_000) * 100
-      }%"></div>`,
-  ).join("")}</div>`;
+  const gridlines = `<div class="chronology-gridlines">${gridlineTimes
+    .map(
+      (time) =>
+        `<div class="chronology-gridline ${
+          time % 3_600_000 === 0 ? "major" : "minor"
+        }" data-duration-ms="${time}" style="left:${
+          fraction(time) * 100
+        }%"></div>`,
+    )
+    .join("")}</div>`;
   const estimateHtml = estimateMarkers
     .map((marker) => {
       const portion = fraction(marker.seconds! * 1000);
@@ -430,7 +438,10 @@ const renderChronology = (summary: OutcomeSummary) => {
       )}</span></div>`;
     })
     .join("");
-  byId("chronologyPlot").innerHTML = gridlines + estimateHtml + axis + body;
+  byId("chronologyPlot").innerHTML =
+    `<div class="chronology-scale">${gridlines}${estimateHtml}</div>` +
+    axis +
+    body;
 };
 
 const renderFeedbackCards = (summary: OutcomeSummary) => {
