@@ -28,6 +28,18 @@
  * display's effective precision. One digit per level leaves a 10% guessing
  * rate per level; two digits reduce it to 1% (we anticipate participants
  * will reliably report visible digits and only rarely guess invisible ones).
+ *
+ * SCORING (scoreDisplayPrecisionResponse). Each typed digit is right or
+ * wrong by POSITION: the typed number sits directly under the target, digit
+ * under digit, so the nth typed digit answers the nth target digit. A level
+ * is right when all of its digits were typed and are right. The reported
+ * precision then depends on how much one right level can be trusted:
+ *   test1Digit   one digit is guessed right 1 time in 10, so the level must
+ *                be backed by every brighter one: report the highest
+ *                precision at which that level and all lower ones are right.
+ *   test2Digits  a pair is guessed right 1 time in 100, so it stands on its
+ *                own: report the highest precision at which both digits are
+ *                right, whatever happened at lower precisions.
  */
 
 /**
@@ -214,27 +226,101 @@ export const randomTargetDigits = (nDigits, rng = Math.random) => {
   return out;
 };
 
-/** Strip everything that is not a digit. */
-export const normalizeResponse = (typed) =>
-  String(typed ?? "").replace(/[^0-9]/g, "");
+/**
+ * _screenMeasurePrecisionShow: when the test shows the precision it measured
+ * (phrase EE_ShowMeasuredPrecision).
+ *   now    live, while the digits are being typed. For the scientist's own
+ *          checking only: a participant could type blindly and keep whatever
+ *          raises the number.
+ *   later  after RETURN or Proceed, with the typed digits frozen and the
+ *          wrong ones crossed out; a second RETURN or Proceed moves on.
+ *   never  not at all.
+ */
+export const PRECISION_SHOW_VALUES = ["now", "later", "never"];
 
 /**
- * Score the typed copy of the fading number. Because visibility is monotone
- * (luminance decreases left to right and quantization preserves order), a
- * correct report is a prefix of the target: we count matching digits from
- * the left and stop at the first mismatch. A precision level counts only
- * when ALL of its digits (1 or 2, per digitsPerLevel) are in that correct
- * prefix.
+ * Used when the experiment's glossary predates the parameter (such an
+ * experiment was compiled when the test showed nothing) or the value is not
+ * one of the three. Otherwise the glossary supplies the default.
+ */
+export const DEFAULT_PRECISION_SHOW = "never";
+
+/**
+ * Parse a _screenMeasurePrecisionShow value (cell or URL override): one of
+ * PRECISION_SHOW_VALUES, case and surrounding spaces ignored; undefined when
+ * missing or not one of them.
+ */
+export const parsePrecisionShow = (value) => {
+  if (typeof value !== "string") return undefined;
+  const v = value.trim().toLowerCase();
+  return PRECISION_SHOW_VALUES.includes(v) ? v : undefined;
+};
+
+/**
+ * EE_ShowMeasuredPrecision with its [[NN]] replaced by the measured number
+ * of bits ("Thank you. With your help, the screen achieved 10 bits per
+ * channel.").
+ */
+export const fillMeasuredPrecision = (phrase, bits) =>
+  String(phrase ?? "")
+    .replace(/\[\[N+\]\]/g, String(bits))
+    .trim();
+
+// Where the digits 0–9 of other scripts start in Unicode: in each, the ten
+// digits are consecutive. A keyboard set to one of these scripts types its
+// own digits, which mean the same number.
+const DIGIT_ZEROS = [
+  0x0660, // Arabic-Indic
+  0x06f0, // Persian, Urdu
+  0x0966, // Devanagari (Hindi, Marathi)
+  0x09e6, // Bengali
+  0x0a66, // Gurmukhi (Punjabi)
+  0x0ae6, // Gujarati
+  0x0be6, // Tamil
+  0x0c66, // Telugu
+  0x0e50, // Thai
+  0xff10, // fullwidth (Chinese, Japanese and Korean input methods)
+];
+
+/**
+ * The digits in `text`, as "0"…"9": everything else is dropped, and a digit
+ * of another script (DIGIT_ZEROS) becomes the digit it stands for.
+ */
+export const toAsciiDigits = (text) => {
+  let out = "";
+  for (const ch of String(text ?? "")) {
+    const code = ch.codePointAt(0);
+    if (code >= 0x30 && code <= 0x39) {
+      out += ch;
+      continue;
+    }
+    const zero = DIGIT_ZEROS.find((z) => code >= z && code <= z + 9);
+    if (zero !== undefined) out += String(code - zero);
+  }
+  return out;
+};
+
+/** The response as digits only (see toAsciiDigits). */
+export const normalizeResponse = (typed) => toAsciiDigits(typed);
+
+/**
+ * Score the typed copy of the fading number (see SCORING at the top of this
+ * file): each typed digit right or wrong by position, each level right when
+ * all of its digits are, and from those the precision to report.
  *
  * @param {string} target - the displayed digits, brightest level first
  * @param {string} typed - the participant's response
  * @param {number} [digitsPerLevel] - 1 (test1Digit) or 2 (test2Digits)
- * @returns {{response: string, digitsCorrect: number, levelsCorrect: number,
+ * @returns {{response: string, digitRight: boolean[], digitsCorrect: number,
+ *   levelRight: boolean[], levelsCorrect: number, reportedLevel: number|null,
  *   effectiveLsb: number|null, effectiveBits: number|null,
- *   chosenDitherLsb: number}} effectiveLsb/effectiveBits are null when no
- *   level was fully reported; chosenDitherLsb is the dither amplitude to
- *   use (the faintest fully-reported level's value, else
- *   DEFAULT_DITHER_LSB).
+ *   chosenDitherLsb: number}}
+ *   digitRight has one entry per typed digit; digitsCorrect counts the right
+ *   ones. levelRight has one entry per level; levelsCorrect counts the right
+ *   ones. reportedLevel is the index of the level whose precision is
+ *   reported, null when none qualifies; effectiveBits and effectiveLsb are
+ *   that level's, and chosenDitherLsb is the dither amplitude to use (that
+ *   level's value, else DEFAULT_DITHER_LSB).
  */
 export const scoreDisplayPrecisionResponse = (
   target,
@@ -242,23 +328,33 @@ export const scoreDisplayPrecisionResponse = (
   digitsPerLevel = 1,
 ) => {
   const response = normalizeResponse(typed);
-  const n = Math.min(target.length, response.length);
-  let digitsCorrect = 0;
-  while (digitsCorrect < n && response[digitsCorrect] === target[digitsCorrect])
-    digitsCorrect++;
-  const levelsCorrect = Math.min(
-    Math.floor(digitsCorrect / digitsPerLevel),
-    DISPLAY_PRECISION_LEVELS.length,
-  );
-  const faintest =
-    levelsCorrect > 0 ? DISPLAY_PRECISION_LEVELS[levelsCorrect - 1] : null;
+  const perLevel = digitsPerLevel >= 2 ? 2 : 1;
+  const digitRight = [];
+  for (let i = 0; i < Math.min(target.length, response.length); i++)
+    digitRight.push(response[i] === target[i]);
+  const levelRight = DISPLAY_PRECISION_LEVELS.map((_, level) => {
+    for (let d = 0; d < perLevel; d++)
+      if (digitRight[level * perLevel + d] !== true) return false;
+    return true;
+  });
+  // One digit per level: the run of right levels from the brightest. Two:
+  // the highest right level, whatever lies below it.
+  const firstWrong = levelRight.indexOf(false);
+  const reported =
+    perLevel === 1
+      ? (firstWrong === -1 ? levelRight.length : firstWrong) - 1
+      : levelRight.lastIndexOf(true);
+  const level = reported >= 0 ? DISPLAY_PRECISION_LEVELS[reported] : null;
   return {
     response,
-    digitsCorrect,
-    levelsCorrect,
-    effectiveLsb: faintest ? faintest.value : null,
-    effectiveBits: faintest ? faintest.bits : null,
-    chosenDitherLsb: faintest ? faintest.value : DEFAULT_DITHER_LSB,
+    digitRight,
+    digitsCorrect: digitRight.filter(Boolean).length,
+    levelRight,
+    levelsCorrect: levelRight.filter(Boolean).length,
+    reportedLevel: level ? reported : null,
+    effectiveLsb: level ? level.value : null,
+    effectiveBits: level ? level.bits : null,
+    chosenDitherLsb: level ? level.value : DEFAULT_DITHER_LSB,
   };
 };
 

@@ -6,7 +6,9 @@
  * test.ts): the sim participant walks the compatibility page (including
  * camera choice); the precision page then appears before RC size/distance
  * calibration and SELF-DRIVES (types the two brightest levels' digits
- * ~600 ms after mount — the deterministic 8-bit answer). The published
+ * ~600 ms after mount — the deterministic 8-bit answer — and, when
+ * _screenMeasurePrecisionShow=later shows the result, moves on from it
+ * ~600 ms after that). The published
  * result object carries a pipeline snapshot taken DURING the test, so the
  * dither-suspension claim is asserted without racing the auto-submit. URL
  * overrides of _screen* parameters require instrumentation mode
@@ -74,10 +76,15 @@ test.describe("visual display-precision test", () => {
     // Deterministic sim answer: the two brightest digits → 8-bit bound.
     expect(result.simulated).toBe(true);
     expect(result.response).toBe(result.targetString.slice(0, 2));
+    expect(result.digitRight).toEqual([true, true]);
     expect(result.digitsCorrect).toBe(2);
     expect(result.levelsCorrect).toBe(2);
     expect(result.effectiveBits).toBe(8);
     expect(result.chosenDitherLsb).toBeCloseTo(1 / 255, 9);
+
+    // The number was drawn once into float16 textures and those were shown,
+    // having matched the live rendering value for value on this GPU.
+    expect(result.rendering).toBe("prerendered");
 
     // During the test our dither was OFF (it would synthesize the very
     // steps being measured) while still REQUESTED, and float16 stayed on.
@@ -160,6 +167,167 @@ test.describe("visual display-precision test", () => {
     // Flicker does not change the scoring.
     expect(result.levelsCorrect).toBe(2);
     expect(result.effectiveBits).toBe(8);
+  });
+
+  test("the page: typed number under the target, same size, one line below; labels to the left", async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    await page.goto(
+      `${EXPERIMENT}?colorPipelineProbe=1&_screenMeasurePrecision=test2Digits&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&seed=1`,
+    );
+    // Read the page as soon as it is laid out (the sim answers ~600 ms on).
+    const seen = await page
+      .waitForFunction(
+        () => {
+          const pg = document.querySelector<HTMLElement>(
+            "[data-ee-display-precision-page]",
+          );
+          const json = pg?.dataset.eeDisplayPrecisionGeometry;
+          if (!pg || !json) return null;
+          const box = (selector: string) => {
+            const r = pg.querySelector(selector)!.getBoundingClientRect();
+            return {
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+            };
+          };
+          const geometry = JSON.parse(json);
+          return {
+            geometry,
+            // Where the page found the PsychoJS canvas, in the viewport.
+            canvas: { left: geometry.canvasLeftPx, top: geometry.canvasTopPx },
+            look: box("[data-ee-display-precision-look-here]"),
+            type: box("[data-ee-display-precision-type-here]"),
+            typed: box("[data-ee-display-precision-typed]"),
+            slots: [
+              ...pg.querySelectorAll("[data-ee-display-precision-slot]"),
+            ].map((slot) => slot.getBoundingClientRect().left),
+            typedFontPx: parseFloat(
+              getComputedStyle(
+                pg.querySelector("[data-ee-display-precision-typed]")!,
+              ).fontSize,
+            ),
+            labelFontPx: parseFloat(
+              getComputedStyle(
+                pg.querySelector("[data-ee-display-precision-look-here]")!,
+              ).fontSize,
+            ),
+            remPx: parseFloat(
+              getComputedStyle(document.documentElement).fontSize,
+            ),
+          };
+        },
+        null,
+        { timeout: 150000 },
+      )
+      .then((handle) => handle.jsonValue());
+    const g = seen.geometry;
+    // Single line spacing, and the typed digits are the target's size.
+    expect(g.typedBaselinePx - g.targetBaselinePx).toBe(g.digitHeightPx);
+    expect(seen.typedFontPx).toBe(g.digitHeightPx);
+    // Left aligned: typed slot i starts where target digit i starts.
+    expect(seen.slots).toHaveLength(12);
+    seen.slots.forEach((left: number, i: number) =>
+      expect(left).toBeCloseTo(
+        seen.canvas.left + g.numberLeftPx + i * g.advancePx,
+        0,
+      ),
+    );
+    // Each label ends to the left of its number, beside it.
+    for (const label of [seen.look, seen.type])
+      expect(label.right).toBeLessThanOrEqual(seen.typed.left);
+    const targetInkMiddle =
+      seen.canvas.top + g.targetBaselinePx - g.inkAscentPx / 2;
+    expect((seen.look.top + seen.look.bottom) / 2).toBeCloseTo(
+      targetInkMiddle,
+      -1,
+    );
+    expect(seen.type.top).toBeGreaterThanOrEqual(seen.look.bottom);
+    // Label text is 2.5rem (double the former 1.25rem), unless the window
+    // is too small for that.
+    expect(seen.labelFontPx).toBeLessThanOrEqual(2.5 * seen.remPx);
+    expect(seen.labelFontPx).toBeCloseTo(g.labelPx, 3);
+  });
+
+  for (const show of ["now", "never"])
+    test(`_screenMeasurePrecisionShow=${show}: one RETURN ends the page`, async ({
+      page,
+    }) => {
+      test.setTimeout(180000);
+      const result = await runToResult(
+        page,
+        `_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&_screenMeasurePrecisionShow=${show}`,
+      );
+      expect(result.show).toBe(show);
+      expect(result.effectiveBits).toBe(8);
+      await expect(
+        page.locator("[data-ee-display-precision-page]"),
+      ).toHaveCount(0);
+    });
+
+  test("_screenMeasurePrecisionShow=later: the first RETURN freezes the number and shows the precision, the second ends the page", async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    await page.goto(
+      `${EXPERIMENT}?colorPipelineProbe=1&_screenMeasurePrecision=test1Digit&_screenDitherBool=TRUE&_needColorFloat16Bool=TRUE&_screenMeasurePrecisionShow=later&seed=1`,
+    );
+    // The sim types the two brightest digits and presses RETURN: the page
+    // stays, in review. Read it in one go; the sim moves on ~600 ms later.
+    const review = await page
+      .waitForFunction(
+        () => {
+          const pg = document.querySelector<HTMLElement>(
+            "[data-ee-display-precision-page]",
+          );
+          if (pg?.dataset.eeDisplayPrecisionStage !== "review") return null;
+          return {
+            result: pg.querySelector("[data-ee-display-precision-result]")
+              ?.textContent,
+            typed: pg.querySelector<HTMLElement>(
+              "[data-ee-display-precision-typed]",
+            )?.dataset.value,
+            wrong: pg.querySelectorAll("[data-ee-display-precision-wrong]")
+              .length,
+            buttonsDisabled: [
+              ...pg.querySelectorAll<HTMLButtonElement>(
+                "[data-ee-display-precision-digit], [data-ee-display-precision-delete]",
+              ),
+            ].every((button) => button.disabled),
+            proceedDisabled: pg.querySelector<HTMLButtonElement>(
+              "[data-ee-display-precision-proceed]",
+            )?.disabled,
+          };
+        },
+        null,
+        { timeout: 150000 },
+      )
+      .then((handle) => handle.jsonValue());
+    // EE_ShowMeasuredPrecision with its [[NN]] filled in: 8 bits.
+    expect(review.result).toMatch(/\b8\b/);
+    expect(review.result).not.toContain("[[");
+    expect(review.typed).toHaveLength(2);
+    expect(review.wrong).toBe(0);
+    expect(review.buttonsDisabled).toBe(true);
+    expect(review.proceedDisabled).toBe(false);
+
+    await page.waitForFunction(
+      () => typeof (window as any).__EEdisplayPrecision !== "undefined",
+      null,
+      { timeout: 30000 },
+    );
+    const result = await page.evaluate(
+      () => (window as any).__EEdisplayPrecision,
+    );
+    expect(result.show).toBe("later");
+    expect(result.response).toBe(result.targetString.slice(0, 2));
+    expect(result.effectiveBits).toBe(8);
+    await expect(page.locator("[data-ee-display-precision-page]")).toHaveCount(
+      0,
+    );
   });
 
   test("without the flicker parameter the run records flicker off", async ({

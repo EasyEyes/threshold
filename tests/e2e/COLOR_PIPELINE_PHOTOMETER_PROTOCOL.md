@@ -391,7 +391,8 @@ the runtime guard (Safari/Firefox/old Chrome can request float16 but not
 achieve it). When it runs, with OUR dither suspended — it would synthesize
 the very steps being measured (you'd be re-running Test 3) — and float16
 carrying values intact through every chokepoint we control, it shows a
-number in 216 pt bold Arial, fading from left to right: each precision level
+number in bold Arial (up to 216 pt, as large as the window allows), fading
+from left to right: each precision level
 contributes 1 or 2 digits, each drawn one code-LSB — 1/127 (7 bit), 1/255
 (8), 1/511 (9), 1/1023 (10), 1/2047 (11), 1/4095 (12) — **above a gray
 pedestal**, NOT on true black. The pedestal is the fix for the
@@ -420,7 +421,17 @@ repeatedly — the ordinary display alternating with a step-colored cell
 holding a pedestal-colored digit — since sensitivity to an edge is highest
 for contrast that alternates at a few Hz, so fainter steps may become
 reportable. Swaps are frame-quantized; the achieved rate is recorded as
-`displayPrecisionFlickerHz` (and `flicker.hzMeasured` in the JSON). It still measures a code-space step (what the dither
+`displayPrecisionFlickerHz` (and `flicker.hzMeasured` in the JSON). Each of
+the two frames is drawn once, by the float text path, into a float16
+texture, and the page then shows one texture or the other, so a swap costs
+one sprite instead of a filter pass per digit and a wait for the GPU. The
+copies are used only if they match the live rendering value for value on
+that computer; the JSON's `rendering` says `prerendered` or `live`. In a
+study that calibrates viewing distance the camera is already on, and
+RemoteCalibrator's camera loop runs its face model about 30 times a second
+on the same GPU. With it running, two MacBooks showed 8 Hz as an irregular
+1 to 3 Hz, so the model is paused while this page is up (the JSON's
+`faceTrackingPaused` says whether there was a running loop to pause). It still measures a code-space step (what the dither
 operates on): `test1Digit` shows 6 digits (typically 4 visible on a
 10-bit-effective pipe), `test2Digits` 12 (typically 8). If the pipe resolves
 a code step of size v the digit separates from the pedestal (by exactly one
@@ -431,15 +442,27 @@ faithfully on average and the fade is governed by contrast sensitivity —
 either way the faintest fully-reported level bounds the effective precision
 from below (perceptual ceiling ~10–11 bits at this pedestal: the 10-bit
 step is ~0.6% Weber contrast). The participant copies the fading
-number into a same-size same-font box (translated instructions:
-`EE_typeNumberToMeasurePrecision`; on-screen clickable digits 0…9 and a ⌫
+number: the typed number appears in the same font and size directly under
+it, left aligned and one line below, so each typed digit sits under the
+digit it answers (translated instructions:
+`EE_typeNumberToMeasurePrecision`, with `EE_LookHere` and `EE_TypeHere` to
+the left of the two numbers; on-screen clickable digits 0…9 and a ⌫
 button support non-Latin keyboards; digits are LTR in every language).
+Each typed digit is scored right or wrong by position. `test1Digit` reports
+the highest precision at which that digit and all brighter ones are right;
+`test2Digits` reports the highest precision at which both digits are right,
+whatever happened at lower precisions (a pair is guessed right only 1 time
+in 100). `_screenMeasurePrecisionShow` decides whether the participant sees
+the result (`EE_ShowMeasuredPrecision`): `now` shows it live while typing
+(for the scientist's own checking; a participant could game it), `later`
+shows it after RETURN, with the typed number frozen and its wrong digits
+crossed out, and waits for a second RETURN, and `never` does not show it.
 Correctly reporting all digits of a level sets a LOWER BOUND on the display's
 effective precision — deliberately agnostic about whether that precision comes
 from a native ≥10-bit panel or an 8-bit panel with FRC, which is
 indistinguishable from here and irrelevant to dither sizing.
-`ColorPipeline.setDitherLsb()` then pins the amplitude to the faintest
-fully-reported level's step (fallback 1/255 when no level is reported) and
+`ColorPipeline.setDitherLsb()` then pins the amplitude to the reported
+level's step (fallback 1/255 when no level is reported) and
 dither resumes. Results CSV: `displayPrecisionValid`,
 `displayPrecisionBackground`, `displayPrecisionFlickerBool`,
 `displayPrecisionFlickerHz` (achieved rate),

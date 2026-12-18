@@ -615,6 +615,7 @@ import {
   resolveScreenMeasurePrecisionBackground,
   resolveScreenMeasurePrecisionFlickerBool,
   resolveScreenMeasurePrecisionFlickerHz,
+  resolveScreenMeasurePrecisionShow,
 } from "./components/screenColorPipeline.js";
 import {
   installColorPipelineProbe,
@@ -1367,9 +1368,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   // land in EVERY experiment's results. When _screenMeasurePrecision is
   // test1Digit or test2Digits (default assume8Bit = no test), the
   // participant additionally copies a number that fades from left to right,
-  // one or two digits per precision (7…12 bits); the faintest
-  // fully-reported precision sets the dither LSB
-  // (ColorPipeline.setDitherLsb). Runs after camera choice and before RC
+  // one or two digits per precision (7…12 bits); the precision scored from
+  // the typed digits sets the dither LSB (ColorPipeline.setDitherLsb). Runs
+  // after camera choice and before RC
   // size/distance calibration (and before the ColorCAL page) so that page
   // tests the final, chosen configuration — and so a long RC session is
   // not required just to reach the screen tests. The pipeline report is
@@ -1395,6 +1396,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         // background colors repeatedly (default off; 8 complete cycles/s).
         flicker: resolveScreenMeasurePrecisionFlickerBool(paramReader),
         flickerHz: resolveScreenMeasurePrecisionFlickerHz(paramReader),
+        // _screenMeasurePrecisionShow: show the participant the measured
+        // precision now (live), later (after RETURN), or never.
+        show: resolveScreenMeasurePrecisionShow(paramReader),
       });
     logScreenColorPipelineReport(psychoJS, rc);
     return Scheduler.Event.NEXT;

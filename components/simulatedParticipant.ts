@@ -654,9 +654,10 @@ export function act(
   // Visual display-precision test page (components/displayPrecisionTest.js,
   // shown when _screenMeasurePrecision requests a test): it SELF-DRIVES
   // under simulation (types the two brightest levels' digits ~600 ms after
-  // mount), so stand down while it is up — otherwise the generic button
-  // fallbacks below (calibration/compatibility) could submit it empty
-  // first.
+  // mount, and moves on from the result the same way when
+  // _screenMeasurePrecisionShow=later shows one), so stand down while it is
+  // up — otherwise the generic button fallbacks below
+  // (calibration/compatibility) could submit it empty first.
   if (document.querySelector("[data-ee-display-precision-page]")) {
     return;
   }

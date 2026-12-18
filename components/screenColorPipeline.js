@@ -25,6 +25,9 @@
  *                             colors repeatedly during the test)
  *   _screenMeasurePrecisionFlickerHz
  *                            (0…30, default 8; complete cycles per second)
+ *   _screenMeasurePrecisionShow
+ *                            ("now" | "later" | "never"; when the test shows
+ *                             the participant the precision it measured)
  *
  * URL query overrides (e.g. ?_needColorSpace=display-p3&
  * _needColorFloat16Bool=TRUE&_screenDitherBool=TRUE) are honored ONLY while
@@ -55,9 +58,11 @@ import {
 } from "./screenColorRequirements.ts";
 import {
   DEFAULT_FLICKER_HZ,
+  DEFAULT_PRECISION_SHOW,
   PEDESTAL_CODE,
   parseFlickerHz,
   parsePrecisionBackground,
+  parsePrecisionShow,
 } from "./displayPrecisionScoring.js";
 
 const safeGetGlossary = () => {
@@ -294,6 +299,22 @@ export const resolveScreenMeasurePrecisionFlickerHz = (paramReader) =>
     "_screenMeasurePrecisionFlickerHz",
     parseFlickerHz,
   ) ?? DEFAULT_FLICKER_HZ;
+
+/**
+ * _screenMeasurePrecisionShow: when the display-precision test shows the
+ * participant the precision it measured. "now" = live while the digits are
+ * typed (for the scientist's own checking; a participant could game it),
+ * "later" = after RETURN or Proceed, with the typed digits frozen and the
+ * wrong ones crossed out, "never" = not at all. The glossary supplies the
+ * default; an experiment whose glossary predates the parameter was compiled
+ * when the test showed nothing, and still shows nothing.
+ */
+export const resolveScreenMeasurePrecisionShow = (paramReader) =>
+  resolveScreenParam(
+    paramReader,
+    "_screenMeasurePrecisionShow",
+    parsePrecisionShow,
+  ) ?? DEFAULT_PRECISION_SHOW;
 
 /**
  * What this browser can do, whether or not the experiment asks for it:
