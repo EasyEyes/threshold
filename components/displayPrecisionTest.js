@@ -1,121 +1,14 @@
 /**
- * displayPrecisionTest — visual measurement of the display's EFFECTIVE
- * luminance precision, gated by the experiment-wide parameter
- * _screenMeasurePrecision (default assume8Bit = no test; test1Digit and
- * test2Digits run the perceptual test with one or two digits per
- * precision). threshold.js runs it inside displayNeedsPage after camera
- * choice and before RC size/distance calibration (and before the
- * _screenColorCheckBool ColorCAL page, so that page measures the
- * pipeline in its final, chosen configuration).
+ * Visual test of the display's effective luminance precision, run when
+ * _screenMeasurePrecision is test1Digit or test2Digits. The participant
+ * copies a number whose digits fade from left to right: each precision level
+ * (7 to 12 bits) contributes one or two digits, drawn one step of that
+ * precision above a gray pedestal. The faintest level typed correctly sets
+ * the dither amplitude (ColorPipeline.setDitherLsb).
  *
- * WHY. The noisy-bit dither's amplitude (ColorPipeline ditherLsb) must
- * equal the output pipe's own quantization step — 1/255 on an
- * 8-bit-effective pipe, 1/1023 on a 10-bit-effective one (see
- * tests/e2e/COLOR_PIPELINE_PHOTOMETER_PROTOCOL.md, Test 7). Browser hints
- * (screen.colorDepth, (min-color: 10), (dynamic-range: high)) are reports,
- * not measurements, and cannot distinguish a native 10-bit panel from a
- * dithered (FRC) 8-bit one — so we don't try. We MEASURE the effective
- * precision, whatever produces it, and size the dither to match.
- *
- * HOW. Requires a real float16 (RGBA16F) drawing buffer — otherwise the
- * sub-8-bit codes are quantized in our own backbuffer before reaching the
- * display, so the test would characterize the browser, not the panel. If
- * the buffer is not float16 (Safari/Firefox/old Chrome, or the request was
- * declined) the test refuses to run, keeps the compiled dither default, and
- * records valid:false. When it does run, it SUSPENDS our own dither (it
- * would synthesize the very sub-LSB steps we are trying to measure) and
- * shows a number in bold Arial, up to 216 pt (288 px) and as large as the
- * canvas allows, fading left to right: each precision level contributes
- * 1 digit (test1Digit; 6 digits) or 2 digits (test2Digits; 12 digits,
- * guessing rate 1% instead of 10%). A digit's code
- * is one precision-LSB above a gray PEDESTAL — 1/127 (7 bit), 1/255 (8),
- * 1/511 (9), 1/1023 (10), 1/2047 (11), 1/4095 (12) — NzOT on true black:
- * near black those steps are a minuscule, ICC-profile- and
- * black-level-dependent amount of light (a true-black laptop shows nothing;
- * a mismatched profile or a raised-black panel lifts them), whereas on an
- * above-toe pedestal the same code step lands on a steeper, consistent
- * part of the transfer curve and stays visible without depending on the
- * display profile. The pedestal is the experiment-wide parameter
- * _screenMeasurePrecisionBackground (default 0.3333 → float16(1/3) =
- * PEDESTAL_CODE), which sits ON the code grid of every plausible pipe depth
- * — a mid-code pedestal lets sub-LSB steps cross a rounding boundary and
- * read as full codes, inflating the measured precision, so the compiler
- * cautions about any value other than 0, 1/3, or 2/3 and the result records
- * pedestalOnCodeGrid. It still measures a code-space step (what the dither
- * operates on).
- *
- * THE PAGE (layout in displayPrecisionLayout.js). The participant copies
- * the fading number: the typed number is set in the same font and size
- * directly under the target, left aligned with it, one line below (single
- * line spacing), so each typed digit sits under the digit it answers.
- * EE_LookHere and EE_TypeHere label the two numbers from their left, and
- * EE_typeNumberToMeasurePrecision gives the instructions above them. Digits
- * are typed or clicked (on-screen buttons 0…9 for non-Latin keyboards;
- * Backspace/Delete and an on-screen ⌫ erase) and are always LTR, in every
- * language. RETURN or the Proceed button ends the page.
- *
- * FLICKER (_screenMeasurePrecisionFlickerBool, default FALSE; rate
- * _screenMeasurePrecisionFlickerHz, default 8 complete cycles per second).
- * The two colors of each digit — its own (pedestal + step) and its
- * background's (pedestal) — are exchanged repeatedly: half a cycle showing
- * the digit one step above the field, the other half showing a step-colored
- * cell with a pedestal-colored digit cut out of it. The cells are rectangles
- * that tile the number, colored through the same float filter as the text.
- * The visual system is most sensitive to contrast that alternates at a few
- * Hz, so flicker may lower the edge threshold and let fainter steps be
- * reported. Swaps happen at most once per displayed frame; the achieved
- * rate is recorded (flicker.hzMeasured).
- *
- * DRAWING (buildScene). Through the float text path every digit costs a
- * filter pass (a switch of render target) on every frame, and Window.render
- * then waits for the GPU: a lot of work per frame on a high-resolution
- * float16 canvas (under software rendering it held an 8 Hz flicker to
- * 0.5 Hz). So each of the two frames is drawn ONCE, by that same path, into
- * a float16 texture, and the page then only shows one texture or the other:
- * one unfiltered sprite, redrawn when the frame changes. Before trusting the
- * copies the page checks them, value for value, against the live rendering
- * on this computer, and keeps the live rendering if they differ
- * (result.rendering says which was used).
- *
- * FACE TRACKING (faceTrackingHold.js). In a study that calibrates viewing
- * distance the camera is already on, and from the "Download resources" page
- * on RemoteCalibrator's camera loop runs its face model up to about 30 times
- * a second, although nothing uses the result yet. That work shares the GPU
- * with this page and can leave room for only a few screen updates a second,
- * which turns the flicker slow and irregular. The model is held off while
- * this page is up and released when it ends (result.faceTrackingPaused says
- * whether there was anything to hold).
- *
- * SCORING AND RESULT (scoreDisplayPrecisionResponse). Each typed digit is
- * right or wrong by position. test1Digit reports the highest precision at
- * which that digit and all brighter ones are right; test2Digits reports the
- * highest precision at which both digits are right, whatever happened at
- * lower precisions. ColorPipeline.setDitherLsb() then pins the dither
- * amplitude to the reported precision before dither resumes.
- * _screenMeasurePrecisionShow decides whether the participant sees it
- * (EE_ShowMeasuredPrecision): "now" shows it live while typing, with the
- * wrong digits crossed out (for the scientist's own checking; a participant
- * could game it); "later" waits for RETURN or Proceed, then freezes the
- * typed number, crosses out its wrong digits, shows the precision, and
- * waits for a second RETURN or Proceed; "never" shows nothing.
- *
- * Results CSV columns: reportedRGBBits, reportsAtLeast10BitsPerChannel,
- * reportsHDRCapability (browser hints — written for every experiment by
- * recordDisplayBitDepthHints), displayPrecisionValid,
- * displayPrecisionBackground (the pedestal actually used),
- * displayPrecisionFlickerBool, displayPrecisionFlickerHz (achieved rate),
- * displayPrecisionTargetString, displayPrecisionResponse,
- * displayPrecisionDigitsCorrect (how many typed digits are right),
- * displayPrecisionBits, displayPrecisionLsb, screenDitherLsb, and the full
- * displayPrecisionTest JSON. The final pipeline state (including the chosen
- * ditherLsb) also lands in the screenColorPipeline column.
- *
- * Simulated runs (simulateParticipantBool) auto-submit the two brightest
- * levels' digits after a short delay — the deterministic 8-bit answer, so
- * the dither keeps its compiled 1/255 default and unattended e2e runs
- * never block — and, when the result is shown "later", move on from it the
- * same way. e2e can also drive the page via
- * window.__EEdisplayPrecisionSubmit.
+ * Scoring and the choice of pedestal: displayPrecisionScoring.js. Page
+ * geometry: displayPrecisionLayout.js. Full description:
+ * tests/e2e/COLOR_PIPELINE_PHOTOMETER_PROTOCOL.md, Test 7.
  */
 
 import * as visual from "../psychojs/src/visual/index.js";
@@ -156,28 +49,19 @@ import {
   precisionNumberRects,
 } from "./displayPrecisionLayout.js";
 import { holdFaceTracking } from "./faceTrackingHold.js";
+import { onStudyTermination } from "./interaction/termination";
 
-// Preferred digit height: 216 pt at the CSS reference density of
-// 96 px/inch (1 pt = 4/3 px). The height actually used is the largest that
-// lets the number fit beside its label and both numbers fit between the
-// instructions and the buttons (fitPrecisionLayout).
+// 216 pt. fitPrecisionLayout shrinks the digits to fit the canvas.
 const DIGIT_HEIGHT_PX = 288;
-// Smallest digit height. Below this the page overflows instead.
 const DIGIT_HEIGHT_MIN_PX = 48;
-// Space kept free at the left and right edges of the canvas.
 const DIGIT_SIDE_MARGIN_PX = 48;
-// Space kept free at the bottom edge of the canvas.
 const BOTTOM_MARGIN_PX = 24;
-// Widely available font, bold. Arial's digits share one (tabular) advance
-// width, so digits set one per slot line up like a single typed number.
+// Arial's digits share one advance width, so digits set one per slot line up.
 const FONT_FAMILY = "Arial, Helvetica, sans-serif";
-// Instructions, labels and the result, in rem: double the former 1.25.
-// Eased down on a small canvas, never below MIN_TEXT_PX.
+// Instructions, labels and the result. Smaller on a small canvas.
 const TEXT_REM = 2.5;
 const MIN_TEXT_PX = 12;
-// The mark under the next digit to type: how far below the baseline it
-// ends. Steady and dim, so that it does not draw the eye from the faint
-// number just above it.
+// How far below the baseline the mark under the next digit to type ends.
 const CARET_ZONE_PX = 16;
 // A static page is redrawn this often, in case something else drew on the
 // canvas.
@@ -190,18 +74,11 @@ const UI_FONT =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 // Dim text (dark adaptation: no bright chrome on this page).
 const TEXT_COLOR = "#aaa";
-const TYPED_COLOR = "#fff";
+// TEXT_COLOR at half opacity: a bright typed number masks the faint one
+// above it.
+const TYPED_COLOR = "rgba(170, 170, 170, 0.5)";
 const WRONG_COLOR = "#f0392b";
 const SVG_NS = "http://www.w3.org/2000/svg";
-
-// The gray pedestal the digits sit on comes from the experiment-wide
-// parameter _screenMeasurePrecisionBackground (resolved by
-// screenColorPipeline.resolveScreenMeasurePrecisionBackground, passed in as
-// `background`). Its default, float16(1/3) = 0.333251953125, is
-// PEDESTAL_CODE, defined with its full rationale (off the sRGB toe, on the
-// 8- and 10-bit code grids, float16-exact) in displayPrecisionScoring.js —
-// shared with the ColorCAL transfer-function test (Test 9), which measures
-// exactly these codes with a photometer.
 
 const PAGE_ID = "display-precision-test-page";
 
@@ -225,28 +102,18 @@ const phraseOrFallback = (name, lang, fallback) => {
   return fallback;
 };
 
-/** [0,1] RGB triplet → the "rgb(...)" string EasyEyes feeds to util.Color,
- * keeping full float precision (same convention as colorPipelineProbe). */
+/** [0,1] RGB → an "rgb(...)" string for util.Color, in full precision. */
 const rgbString = ([r, g, b]) => `rgb(${r * 255},${g * 255},${b * 255})`;
 
-/**
- * The test mode requested by _screenMeasurePrecision: "test1Digit" or
- * "test2Digits", or null when the experiment assumes 8-bit precision
- * (assume8Bit, the default — also the fallback for experiments served with
- * a glossary that predates the parameter).
- */
+/** "test1Digit" or "test2Digits", or null when no test is requested. */
 export const displayPrecisionTestMode = (paramReader) => {
   const mode = resolveScreenMeasurePrecision(paramReader);
   return mode === "test1Digit" || mode === "test2Digits" ? mode : null;
 };
 
 /**
- * Write the browser's bit-depth hints into the study results — for EVERY
- * experiment, tested or not (they cost nothing and contextualize any
- * precision measurement). Names follow the hint sources:
- *   reportedRGBBits                = screen.colorDepth
- *   reportsAtLeast10BitsPerChannel = matchMedia("(min-color: 10)").matches
- *   reportsHDRCapability           = matchMedia("(dynamic-range: high)").matches
+ * Write the browser's bit-depth hints into the results of every experiment,
+ * tested or not.
  */
 export const recordDisplayBitDepthHints = (psychoJS) => {
   const hints = browserBitDepthHints();
@@ -268,11 +135,8 @@ export const recordDisplayBitDepthHints = (psychoJS) => {
 };
 
 /**
- * The digits of the stimulus font as fractions of the font size: how far
- * one digit advances the pen (the widest of the ten, though Arial's are all
- * alike), and how far the ink of the ten reaches above and below the
- * baseline. Measured with the same canvas font machinery PIXI rasterizes
- * with; typical Arial values when measurement is unavailable (non-browser).
+ * Advance width and ink extent of the stimulus font's digits, as fractions
+ * of the font size. Typical Arial values where they cannot be measured.
  */
 const measureDigitsPerEm = () => {
   const perEm = { advance: 0.556, inkAscent: 0.72, inkDescent: 0.02 };
@@ -310,7 +174,6 @@ const el = (tag, style = {}, text = "") => {
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
-// Dim button chrome (dark adaptation: no bright UI on this page).
 const dimButtonStyle = {
   background: "#222",
   color: "#aaa",
@@ -351,28 +214,11 @@ const makeWrongMark = () => {
 };
 
 /**
- * Mount the response UI and return its handle. The page is transparent —
- * the fading number lives on the PsychoJS canvas beneath — and deliberately
- * DIM so it does not fight the participant's dark adaptation.
- *
- * It holds the instructions, the two labels, the typed number (one slot per
- * target digit, in the stimulus font), the result line, the digit buttons
- * 0…9 with ⌫, and Proceed. `layout(canvasRect)` sizes and places all of it
- * on the canvas and returns where the target number must be drawn; call it
- * again when the canvas changes size. Everything is anchored to the CANVAS
- * rect (not the viewport): in a fullscreen run the two coincide, but in
- * windowed/debug/simulated runs the canvas may not fill the viewport.
- *
- * The numbers and the digit buttons are always LTR — numbers are written
- * left to right in every supported language — while the instructions,
- * labels and result follow their language's direction (dir=auto).
- *
- * `score(typed)` is scoreDisplayPrecisionResponse bound to the target, which
- * the UI never sees. `response` resolves with the typed digits when the
- * participant is done: on RETURN or Proceed, or, when show is "later", on
- * the second one (the first freezes the number and shows the result).
- *
- * @returns {{response: Promise<string>, layout: Function, remove: Function}}
+ * Mount the response UI over the canvas and return its handle. `layout(rect)`
+ * sizes and places everything for a canvas at `rect` and returns where the
+ * target number must be drawn. `response` resolves with the typed digits
+ * when the participant is done, or with null after `cancel()`.
+ * `score(typed)` scores them against the target, which the UI never sees.
  */
 const mountResponseUi = ({
   targetLength,
@@ -420,13 +266,10 @@ const mountResponseUi = ({
     textAlign: "center",
     pointerEvents: "auto",
   });
-  // Translated phrase; **bold** marks key/button names. RTL languages lay
-  // the sentence out RTL.
   instructions.dir = "auto";
   instructions.innerHTML = instructionsHtml;
   page.appendChild(instructions);
 
-  // Each label ends at the number it refers to.
   const makeLabel = (text) => {
     const label = el("div", {
       ...textStyle,
@@ -503,8 +346,6 @@ const mountResponseUi = ({
   input.dataset.eeDisplayPrecisionInput = "";
   page.appendChild(input);
 
-  // Under the typed number: the result line, then the digit buttons and
-  // Proceed, which share a line when the canvas is wide enough.
   const below = el("div", { position: "absolute", pointerEvents: "none" });
   const result = el("div", {
     color: TEXT_COLOR,
@@ -556,7 +397,7 @@ const mountResponseUi = ({
     render();
   };
 
-  const finish = () => {
+  const finish = (answer = typed) => {
     if (stage === "done") return;
     stage = "done";
     try {
@@ -564,14 +405,12 @@ const mountResponseUi = ({
     } catch (e) {
       /* ignore */
     }
-    resolveResponse(typed);
+    resolveResponse(answer);
   };
 
   // RETURN or Proceed. `force` skips the key-bounce guard (simulation, e2e).
   const proceedNow = ({ force = false } = {}) => {
     if (stage === "typing") {
-      // "later": freeze the number and show how it did. With nothing typed
-      // there is nothing to show.
       if (show === "later" && typed.length > 0) {
         stage = "review";
         reviewSince = performance.now();
@@ -585,9 +424,7 @@ const mountResponseUi = ({
     }
   };
 
-  // On-screen digits 0…9 plus ⌫, as on the crowding-response screen, so
-  // the test works on computers with non-Latin keyboards. ⌫ (erase left)
-  // is language-neutral; there is no translated Delete phrase.
+  // On-screen digits and ⌫, so the test works with non-Latin keyboards.
   const digitRow = el("div", { display: "flex", pointerEvents: "auto" });
   digitRow.dir = "ltr";
   const padButtons = [];
@@ -669,9 +506,7 @@ const mountResponseUi = ({
     input.value = "";
     if (arrived) setTyped(typed + arrived);
   });
-  // Typing is this page's whole point: reclaim focus if a stray click on
-  // the canvas steals it (button clicks still land — click fires after
-  // the refocus timeout, and the buttons suppress mousedown focus theft).
+  // Reclaim focus if a click elsewhere takes it.
   input.addEventListener("blur", () =>
     setTimeout(() => {
       if (stage !== "done" && document.body.contains(input)) input.focus();
@@ -694,9 +529,8 @@ const mountResponseUi = ({
   };
 
   /**
-   * Size and place everything for a canvas at `canvasRect` (viewport
-   * coordinates), and return the layout of the target number, in canvas
-   * coordinates (see fitPrecisionLayout).
+   * Place everything for a canvas at `canvasRect` (viewport coordinates) and
+   * return the layout of the target number, in canvas coordinates.
    */
   const layout = (canvasRect) => {
     const W = canvasRect.width;
@@ -706,7 +540,6 @@ const mountResponseUi = ({
     const sidePx = Math.round(Math.min(DIGIT_SIDE_MARGIN_PX, W * 0.04));
     const topMarginPx = Math.round(clamp(H * 0.03, 8, 40));
     const bottomMarginPx = Math.round(clamp(H * 0.025, 8, BOTTOM_MARGIN_PX));
-    // The full text size on any canvas of about 1330 × 770 px or more.
     const textPx = Math.max(
       MIN_TEXT_PX,
       Math.min(TEXT_REM * rem, W * 0.03, H * 0.052),
@@ -723,7 +556,6 @@ const mountResponseUi = ({
     const topPx =
       topMarginPx + instructions.offsetHeight + Math.round(0.6 * textPx);
 
-    // The buttons follow the text size.
     const padFontPx = Math.round(clamp(0.9 * textPx, 16, 36));
     for (const button of padButtons) {
       button.style.fontSize = `${padFontPx}px`;
@@ -749,9 +581,7 @@ const mountResponseUi = ({
     };
 
     // The label column, the digit size and the width left for the block
-    // under the numbers depend on each other, so settle them in a few
-    // passes. Labels start at the text size and shrink only if the lower
-    // one would run off the canvas.
+    // under the numbers depend on each other: settle them in a few passes.
     let labelPx = textPx;
     let fit = null;
     let previous = null;
@@ -820,9 +650,8 @@ const mountResponseUi = ({
         top: `${Math.round(canvasRect.top + labelTopPx)}px`,
       });
 
-    // The typed number: single line spacing, so a line is one font size
-    // tall. Find where the font puts its baseline in such a line, and hang
-    // the line so that the baseline lands one font size below the target's.
+    // Find where the font puts its baseline in a line one font size tall,
+    // and hang the typed line so that its baseline is the layout's.
     Object.assign(typedRow.style, {
       fontSize: `${h}px`,
       lineHeight: `${h}px`,
@@ -858,7 +687,6 @@ const mountResponseUi = ({
         width: `${advancePx}px`,
         height: `${h}px`,
       });
-      // The X covers the digit's ink.
       Object.assign(mark.style, {
         top: `${baselineInLinePx - fit.inkAscentPx}px`,
         width: `${advancePx}px`,
@@ -901,16 +729,14 @@ const mountResponseUi = ({
 
   document.body.appendChild(page);
 
-  // e2e hook: type `text` (if given) and press RETURN. When the result is
-  // shown "later", a second call moves on from it.
+  // e2e hook: type `text` (if given) and press RETURN.
   window.__EEdisplayPrecisionSubmit = (text) => {
     if (typeof text === "string") setTyped(text);
     proceedNow({ force: true });
   };
 
-  // Simulated participant: deterministic auto-response after a short
-  // delay (long enough for e2e to observe the mounted page), and the same
-  // delay again on the result, when it is shown "later".
+  // Simulated participant: answer after a delay long enough for e2e to see
+  // the page.
   if (typeof autoSubmitText === "string") {
     const act = () => {
       if (stage === "done") return;
@@ -921,7 +747,16 @@ const mountResponseUi = ({
     setTimeout(act, 600);
   }
 
-  return { response, layout, remove: () => page.remove() };
+  return {
+    response,
+    layout,
+    remove: () => page.remove(),
+    // The study is ending: take the page down now, with no answer.
+    cancel: () => {
+      page.remove();
+      finish(null);
+    },
+  };
 };
 
 /** Baseline of a drawn digit stim, in canvas y (CSS px down from the top). */
@@ -933,26 +768,14 @@ const baselineOf = (stim) => {
 
 /**
  * Draw the target number at `layout` and return the scene that shows it:
- * setPhase(0 | 1) picks the frame (1 = digit and cell colors exchanged, when
- * flickering), render() puts it on the canvas, destroy() frees it.
+ * setPhase(0 | 1) picks the frame (1 = digit and cell colors exchanged, for
+ * flicker), render() puts it on the canvas, destroy() frees it.
  *
- * The digits are TextStims, so their color takes the float text path that
- * experiment text takes. Each frame is drawn once into a float16 texture
- * that covers the number (everything else on the canvas is the plain
- * pedestal, which is the renderer's clear color), and render() then draws
- * only that texture: see DRAWING at the top of this file. `prerendered` is
- * false when the textures did not reproduce the live rendering exactly, or
- * could not be made; the scene then renders live, as it always used to.
- *
- * @param {object} p
- * @param {object} p.win - the PsychoJS Window
- * @param {object} p.layout - from the response UI's layout()
- * @param {string} p.targetString
- * @param {number} p.digitsPerLevel
- * @param {number} p.pedestal
- * @param {boolean} p.flickerEnabled
- * @returns {{prerendered: boolean, setPhase: Function, render: Function,
- *   destroy: Function}}
+ * Drawing every digit through the float text path on every frame is too slow
+ * to hold the flicker rate, so each frame is drawn once into a float16
+ * texture and render() only shows that texture. `prerendered` is false when
+ * the textures did not reproduce the live rendering exactly, or could not be
+ * made; the scene then renders live.
  */
 const buildScene = ({
   win,
@@ -1012,9 +835,7 @@ const buildScene = ({
   try {
     for (let i = 0; i < targetString.length; i++) {
       const v = DISPLAY_PRECISION_LEVELS[Math.floor(i / digitsPerLevel)].value;
-      // One precision-LSB above the pedestal: if the display resolves this
-      // code step, the digit is one code brighter than the field and faintly
-      // visible; if not, it quantizes back to the pedestal and vanishes.
+      // One step of this level's precision above the pedestal.
       const stepColor = gray(pedestal + v);
       const stim = new visual.TextStim({
         win,
@@ -1044,9 +865,8 @@ const buildScene = ({
       stim.draw();
     }
 
-    // Flicker cells: the "background" half of each digit's color exchange.
-    // White rectangles under the digits, colored by the float filter that
-    // colors the text, so their color is as exact as the digit's.
+    // Flicker cells: rectangles under the digits, colored by the float
+    // filter that colors the text.
     if (flickerEnabled) {
       const under = root.getChildIndex(digits[0]._pixi);
       cellRects.forEach((rect, i) => {
@@ -1067,9 +887,8 @@ const buildScene = ({
     throw e;
   }
 
-  // Phase 0: each digit carries its step and the cells are absent (the
-  // ordinary display). Phase 1: the two colors exchanged. With the float
-  // color path a color change is a uniform write — no re-rasterization.
+  // Phase 0: each digit carries its step and the cells are hidden. Phase 1:
+  // the two colors exchanged.
   const applyPhase = (phase) => {
     for (let i = 0; i < digits.length; i++) {
       digits[i].setColor(phase ? pedestalColor : stepColors[i]);
@@ -1095,8 +914,6 @@ const buildScene = ({
 
   let prerendered = false;
   try {
-    // Draw each frame once, by the live path, into its own float16
-    // texture: the part of the scene inside the strip, pixel for pixel.
     for (const phase of phases) {
       applyPhase(phase);
       const texture = PIXI.RenderTexture.create({
@@ -1121,10 +938,10 @@ const buildScene = ({
       sprites.push(sprite);
     }
 
-    // Trust the copies only if they reproduce the live rendering on this
-    // computer, value for value: across the middle of the digits, along the
-    // strip's top and bottom rows, and just outside the strip (where the
-    // copy relies on the clear color).
+    // Trust the copies only if they match the live rendering value for
+    // value: across the middle of the digits, along the strip's top and
+    // bottom rows, and just outside it (where the copy relies on the clear
+    // color).
     const gl = renderer.gl;
     const row = (y) => {
       const x = Math.round(strip.x * resolution);
@@ -1192,19 +1009,12 @@ const buildScene = ({
 };
 
 /**
- * Run the visual display-precision test. Resolves with the result object
- * (also published as window.__EEdisplayPrecision and written to the
- * results CSV); resolves null when the window/renderer is unavailable.
- * Restores everything it touched (window color, page chrome, dither) even
- * on error.
- *
- * @param {{psychoJS: any, rc?: any, mode?: "test1Digit"|"test2Digits",
- *   background?: number, flicker?: boolean, flickerHz?: number,
- *   show?: "now"|"later"|"never"}} options —
- *   `background` is the resolved _screenMeasurePrecisionBackground
- *   (0…1−1/127; default PEDESTAL_CODE); `flicker`/`flickerHz` are the
- *   resolved _screenMeasurePrecisionFlickerBool/Hz (default off / 8); `show`
- *   is the resolved _screenMeasurePrecisionShow.
+ * Run the test. Resolves with the result object (also published as
+ * window.__EEdisplayPrecision and written to the results CSV), or null when
+ * there is no window to draw in or the study ends before an answer. Restores
+ * everything it touched (window color, page chrome, dither), even on error.
+ * `background`, `flicker`, `flickerHz` and `show` are the resolved
+ * _screenMeasurePrecision* values.
  */
 export const showDisplayPrecisionTest = async ({
   psychoJS,
@@ -1228,9 +1038,8 @@ export const showDisplayPrecisionTest = async ({
   const digitsPerLevel = digitsPerLevelForMode(mode);
   const showMode = parsePrecisionShow(show) ?? DEFAULT_PRECISION_SHOW;
 
-  // The pedestal, as the RGBA16F buffer will hold it (float16-snapped), so
-  // the value recorded is the value displayed. An out-of-range or malformed
-  // value falls back to the default rather than aborting the test.
+  // The pedestal as the RGBA16F buffer will hold it, so that the value
+  // recorded is the value displayed.
   const parsedBackground = parsePrecisionBackground(background);
   const pedestal = parsedBackground ?? PEDESTAL_CODE;
   if (parsedBackground === undefined)
@@ -1243,8 +1052,6 @@ export const showDisplayPrecisionTest = async ({
       `[EasyEyes display precision] background ${pedestal} is not on the 8-/10-bit code grid (0, 1/3, 2/3): on an 8-bit display, sub-8-bit digits can round up to a whole code and the measured precision may be overestimated`,
     );
 
-  // Flicker: exchange each digit's color with its background's, at hz
-  // complete cycles per second (two swaps per cycle).
   const flickerEnabled = flicker === true;
   const parsedHz = parseFlickerHz(flickerHz);
   const hz = parsedHz ?? DEFAULT_FLICKER_HZ;
@@ -1253,14 +1060,9 @@ export const showDisplayPrecisionTest = async ({
       `[EasyEyes display precision] invalid flicker rate ${flickerHz} Hz; using the default ${DEFAULT_FLICKER_HZ} Hz`,
     );
 
-  // Float16 guard. The measurement is only trustworthy on a real RGBA16F
-  // drawing buffer: without it, the sub-8-bit digit codes are quantized to
-  // 8 bits in OUR backbuffer before they ever reach the display, so the
-  // test would characterize the browser's buffer, not the panel — and any
-  // "precision" it reported would be an artifact. _needColorFloat16Bool is
-  // Chromium-122+ only, so Safari/Firefox/old Chrome land here even when the
-  // scientist requested it. Refuse to run, keep the safe compiled dither
-  // default, and record the reason — never publish a bogus measurement.
+  // Without a float16 drawing buffer, the steps finer than 8 bits would be
+  // quantized in our own backbuffer, and the test would measure the browser
+  // instead of the display. Refuse to run and keep the default dither.
   const bootReport = getColorPipelineReport();
   if (!bootReport.float16Backbuffer) {
     const result = {
@@ -1303,27 +1105,21 @@ export const showDisplayPrecisionTest = async ({
     DISPLAY_PRECISION_LEVELS.length * digitsPerLevel,
   );
 
-  // Dither OFF for the duration: it would synthesize sub-LSB steps
-  // regardless of the display (we would be re-measuring our own dither).
-  // Float16 stays on — it is part of the pipe under test only insofar as it
-  // REMOVES the 8-bit chokepoints we control, leaving the display's own
-  // quantization as the one being measured.
+  // Dither off for the duration: it would synthesize the steps being measured.
   const ditherWasActive = suspendDither();
   const savedColor = win._color;
 
-  // The compatibility/calibration flow leaves the page chrome gray via the
-  // easyeyes-gray-bg class (background #eee !important — it beats the inline
-  // color the Window setter writes). Lift the class for the duration so the
-  // area around the canvas matches the dim pedestal, not light gray.
+  // The easyeyes-gray-bg class (background #eee !important) beats the inline
+  // color the Window setter writes. Lift it for the duration, so that the
+  // area around the canvas matches the pedestal.
   const grayBgWasOnBody = document.body.classList.contains("easyeyes-gray-bg");
   const grayBgWasOnHtml =
     document.documentElement.classList.contains("easyeyes-gray-bg");
   document.body.classList.remove("easyeyes-gray-bg");
   document.documentElement.classList.remove("easyeyes-gray-bg");
 
-  // RemoteCalibrator's face model OFF the GPU for the duration: left
-  // running, it takes the frames the flicker needs (see FACE TRACKING at
-  // the top of this file).
+  // RemoteCalibrator's face model off the GPU for the duration: left
+  // running, it takes the frames the flicker needs (faceTrackingHold.js).
   const faceTracking = holdFaceTracking(rc);
 
   let ui = null;
@@ -1332,11 +1128,9 @@ export const showDisplayPrecisionTest = async ({
   let rafId = 0;
   let resizeTimer = 0;
   let onResize = null;
+  let stopWatchingTermination = () => {};
   try {
-    // Gray pedestal (_screenMeasurePrecisionBackground) through the float
-    // background path; this also sets the body's inline background to the
-    // same gray, and makes it the renderer's clear color. Digits are drawn
-    // one code-step brighter than this pedestal (see buildScene).
+    // Also sets the body's background and the renderer's clear color.
     win.color = new util.Color(rgbString([pedestal, pedestal, pedestal]));
     win.render();
     win.render();
@@ -1346,11 +1140,6 @@ export const showDisplayPrecisionTest = async ({
       show: showMode,
       score: (typed) =>
         scoreDisplayPrecisionResponse(targetString, typed, digitsPerLevel),
-      // International Phrases mark emphasis (key and button names) with
-      // MarkDown bold — **Return**, **Proceed** — because ALL CAPS has no
-      // equivalent in non-Latin alphabets; the phrases endpoint may serve
-      // them pre-converted to <strong>. renderMarkdown (the codebase-wide
-      // phrase renderer) handles both.
       instructionsHtml: renderMarkdown(
         phraseOrFallback(
           "EE_typeNumberToMeasurePrecision",
@@ -1374,17 +1163,17 @@ export const showDisplayPrecisionTest = async ({
         language,
         FALLBACK_RESULT,
       ),
-      // The simulated participant reports the two brightest levels — the
-      // deterministic 8-bit answer, keeping the compiled 1/255 default.
+      // The simulated participant reports the two brightest levels: the
+      // 8-bit answer, which keeps the default dither.
       autoSubmitText: simulateActive
         ? targetString.slice(0, 2 * digitsPerLevel)
         : undefined,
     });
+    // Quitting the study (quitPsychoJS) takes the page down at once.
+    stopWatchingTermination = onStudyTermination(() => ui.cancel());
 
-    // Anchor the response UI to the canvas: that is where the number is.
-    // In a fullscreen run the canvas covers the viewport, so this equals
-    // viewport-centering; in windowed/simulated runs it keeps the typed
-    // number under the target.
+    // The UI is anchored to the canvas, which need not fill the viewport in
+    // a windowed or simulated run.
     const canvasRect = () =>
       (
         win._renderer.view ?? document.querySelector("canvas")
@@ -1395,8 +1184,6 @@ export const showDisplayPrecisionTest = async ({
         height: window.innerHeight,
       };
 
-    // Lay the page out for the canvas as it is now, and draw the number
-    // there. Again whenever the window changes size.
     let flickerPhase = 0;
     let redraw = true;
     const build = () => {
@@ -1430,9 +1217,8 @@ export const showDisplayPrecisionTest = async ({
     };
     window.addEventListener("resize", onResize);
 
-    // Show the frame the clock calls for (2·hz phase changes per second,
-    // so swaps are frame-quantized), drawing only when the frame changes,
-    // and count the swaps to report the rate actually achieved.
+    // Show the frame the clock calls for, draw only when it changes, and
+    // count the swaps to report the rate achieved.
     const flickerStart = performance.now();
     let flickerSwaps = 0;
     let lastRenderAt = -Infinity;
@@ -1461,20 +1247,17 @@ export const showDisplayPrecisionTest = async ({
     const pipelineDuringTest = getColorPipelineReport();
 
     const typed = await ui.response;
+    // The study ended first: nothing was measured.
+    if (typed === null) return null;
 
     const score = scoreDisplayPrecisionResponse(
       targetString,
       typed,
       digitsPerLevel,
     );
-    // Size the noisy-bit dither to the measured output-pipe quantization
-    // step. Sticky: renderer re-creations (changeResolution etc.) rebuild
-    // the filter from this config value.
     setDitherLsb(score.chosenDitherLsb);
 
-    // Achieved flicker rate: complete cycles (two swaps) per second over the
-    // time the page was up. Frame-quantized swaps make this a little below
-    // the request when hz does not divide the refresh rate.
+    // Complete cycles (two swaps each) per second while the page was up.
     const flickerSec = (performance.now() - flickerStart) / 1000;
     const flickerInfo = {
       enabled: flickerEnabled,
@@ -1546,6 +1329,7 @@ export const showDisplayPrecisionTest = async ({
     return result;
   } finally {
     stopped = true;
+    stopWatchingTermination();
     faceTracking.release();
     cancelAnimationFrame(rafId);
     clearTimeout(resizeTimer);
