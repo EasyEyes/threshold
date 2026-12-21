@@ -37,9 +37,9 @@ const PHRASES = "test.phrases.xlsx";
 const TABLE = "tildeReading.csv";
 const FONT = "Roboto Mono.woff2";
 
-const CORPUS_TEXT =
-  "The quick brown fox jumps over the lazy dog. " +
-  "Pack my box with five dozen liquor jugs. ".repeat(20);
+const CORPUS_WORDS =
+  "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu amber birch cedar daisy ember fern glacier harbor iris juniper kernel lavender meadow nectar orchid prairie quartz river willow";
+const CORPUS_TEXT = `${CORPUS_WORDS}. `.repeat(20);
 
 let tmpRoot: string;
 

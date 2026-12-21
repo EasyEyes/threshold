@@ -100,7 +100,7 @@ import {
 import {
   resolveLanguageValues,
   resolveNamedValues,
-  syncResolvedFontRows,
+  syncResolvedRows,
 } from "./resolveTildeValues";
 
 export type ProlificCompileValidator = (input: {
@@ -474,10 +474,10 @@ export const prepareExperimentFileForThreshold = async (
     table = languageResult.resolved;
     errors.push(...languageResult.errors);
 
-    // Font discovery and the specialized font validators below still consume
-    // PapaParse rows. Keep only the font rows in that legacy representation in
-    // sync with the resolved table so they never re-read a symbolic filename.
-    parsed.data = syncResolvedFontRows(parsed.data, table);
+    // Resource discovery and specialized validators below still consume
+    // PapaParse rows. Synchronize every resolved row so symbolic filenames
+    // are resolved consistently for forms, sounds, images, code, and fonts.
+    parsed.data = syncResolvedRows(parsed.data, table);
 
     // The browser policy runs before Prolific-only glossary checks. Standalone
     // callers retain local validation without any authenticated requests.

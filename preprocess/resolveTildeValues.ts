@@ -142,16 +142,18 @@ export function resolveNamedValues(
   );
 }
 
-export function syncResolvedFontRows(
+export function syncResolvedRows(
   parsedData: string[][],
   resolvedTable: ExperimentTable,
 ): string[][] {
-  const resolvedFontRows = resolvedTable.allRawRows("font");
-  let resolvedFontRowIndex = 0;
-
+  const nextRowIndex = new Map<string, number>();
   return parsedData.map((row) => {
-    if (row[0] !== "font") return row;
-    const resolvedFontRow = resolvedFontRows[resolvedFontRowIndex++];
-    return resolvedFontRow ? [...resolvedFontRow] : row;
+    const name = row[0];
+    const resolvedRows = resolvedTable.allRawRows(name);
+    const index = nextRowIndex.get(name) ?? 0;
+    const resolvedRow = resolvedRows[index];
+    if (!resolvedRow) return row;
+    nextRowIndex.set(name, index + 1);
+    return [...resolvedRow];
   });
 }

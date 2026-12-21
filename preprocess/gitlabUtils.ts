@@ -72,9 +72,25 @@ import {
   versionedRepoName,
 } from "./repoName";
 import { extractWorkbookFormatting, rebuildStyledWorkbook } from "./xlsxExport";
+import { parseSpreadsheetBytes } from "./spreadsheet/spreadsheet";
 
 const MAX_RETRIES = 10;
 const SOURCE_FORMATTING_PATH = ".easyeyes/workbook-formatting.json";
+
+const requestedPhraseSpreadsheetNames = (rows: string[][]): Set<string> => {
+  const names = new Set<string>();
+  for (const row of rows) {
+    const parameter = String(row[0] ?? "").trim();
+    if (
+      parameter !== "_phrasesSpreadsheet" &&
+      parameter !== "_languagePhrasesSpreadsheet"
+    )
+      continue;
+    const fileName = String(row[1] ?? "").trim();
+    if (fileName) names.add(fileName);
+  }
+  return names;
+};
 
 // Upload phases go to Sentry as before, and onto the compile timing table.
 const recordUploadPhase = (
@@ -576,6 +592,7 @@ export const downloadCommonResources = async (
         }
         if (!dlInnerClient) throw new Error("Not authenticated");
         const format = spreadsheetFormatOf(originalFileName);
+        let requestedPhraseFileNames: Set<string> | null = null;
 
         // Pavlovia stores CSV, Numbers, ODS, and RTF files byte-for-byte;
         // Excel is stored as cell data and has to be rebuilt.
@@ -591,6 +608,23 @@ export const downloadCommonResources = async (
             dlInnerClient,
           );
           zip.file(originalFileName, content, { base64: true });
+          if (resourcesFileTypes.includes("phrases")) {
+            try {
+              requestedPhraseFileNames = requestedPhraseSpreadsheetNames(
+                parseSpreadsheetBytes(
+                  originalFileName,
+                  Uint8Array.from(Buffer.from(content, "base64")),
+                ).rows,
+              );
+            } catch (error) {
+              // Older exports with an unreadable table retain the compiled
+              // project's phrase listing as a best-effort fallback.
+              console.warn(
+                "Could not read requested phrase spreadsheets from the experiment table:",
+                error,
+              );
+            }
+          }
         }
 
         if (format === "xlsx") {
@@ -600,6 +634,9 @@ export const downloadCommonResources = async (
             dlInnerClient,
           );
           const sheetData = JSON.parse(xlsxContent);
+          if (resourcesFileTypes.includes("phrases"))
+            requestedPhraseFileNames =
+              requestedPhraseSpreadsheetNames(sheetData);
           const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
           let blob: string | undefined;
 
@@ -686,9 +723,27 @@ export const downloadCommonResources = async (
                 : [],
             ]);
             const sourceByFileName = new Map<string, number>();
+            const compiledPhraseNames = new Set(
+              compiledPhrases
+                .map((file) => file?.name)
+                .filter((name): name is string => Boolean(name)),
+            );
+            // The table is authoritative: legacy projects can omit a needed
+            // phrase sheet or retain a stale one. Fall back to the compiled
+            // listing only when the original table cannot be read.
+            const phraseNamesToExport =
+              type === "phrases"
+                ? requestedPhraseFileNames ??
+                  (sourceRepoId !== studyRepoId ? compiledPhraseNames : null)
+                : null;
             for (const file of files) {
               if (!file?.name) continue;
-              // Numbers phrases are supplied pretranslated and travel with the study.
+              if (
+                type === "phrases" &&
+                phraseNamesToExport &&
+                !phraseNamesToExport.has(file.name)
+              )
+                continue;
               if (
                 type === "phrases" &&
                 sourceRepoId !== studyRepoId &&
@@ -698,6 +753,12 @@ export const downloadCommonResources = async (
               sourceByFileName.set(file.name, sourceRepoId);
             }
             for (const file of compiledPhrases) {
+              if (
+                file?.name &&
+                phraseNamesToExport &&
+                !phraseNamesToExport.has(file.name)
+              )
+                continue;
               if (file?.name && !sourceByFileName.has(file.name))
                 sourceByFileName.set(file.name, studyRepoId);
             }

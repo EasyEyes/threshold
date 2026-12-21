@@ -290,6 +290,59 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
 
     expect(errorNames(result)).not.toContain("Font file not found");
   }, 60000);
+
+  it("named and language phrases resolve forms before file-presence validation", async () => {
+    const { utils, write } = await import("xlsx");
+    writeResource("forms/Consent.pdf", "consent");
+    writeResource("forms/Debrief.pdf", "debrief");
+
+    const namedBook = utils.book_new();
+    utils.book_append_sheet(
+      namedBook,
+      utils.aoa_to_sheet([
+        ["", "Paid"],
+        ["ⓃConsentForm", "Consent.pdf"],
+        ["ⓃDebriefForm", "ⓁDebriefForm"],
+      ]),
+      "Phrases",
+    );
+    writeResource(
+      "phrases/named-forms.phrases.xlsx",
+      write(namedBook, { type: "buffer", bookType: "xlsx" }),
+    );
+    const languageBook = utils.book_new();
+    utils.book_append_sheet(
+      languageBook,
+      utils.aoa_to_sheet([
+        ["ⓁLanguageCode", "en"],
+        ["ⓁDebriefForm", "Debrief.pdf"],
+      ]),
+      "Phrases",
+    );
+    writeResource(
+      "phrases/language-forms.phrases.xlsx",
+      write(languageBook, { type: "buffer", bookType: "xlsx" }),
+    );
+
+    const table = writeTable(
+      "symbolic-forms.csv",
+      makeTable({
+        _consentForm: "ⓃConsentForm",
+        _debriefForm: "ⓃDebriefForm",
+        _language: "en",
+        _languagePhrasesSpreadsheet: "language-forms.phrases.xlsx",
+        _phrasesColumnName: "Paid",
+        _phrasesSpreadsheet: "named-forms.phrases.xlsx",
+      }),
+    );
+    const result = await compile(table);
+
+    expect(errorNames(result)).not.toContain("Form file is missing");
+    expect(result.requestedForms).toEqual({
+      consentForm: "Consent.pdf",
+      debriefForm: "Debrief.pdf",
+    });
+  });
 });
 
 describe("RED: resource-presence checks must run locally (web parity)", () => {

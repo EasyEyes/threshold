@@ -54,6 +54,7 @@ import { getAuthConfig } from "./auth/config";
 import { ensureValidToken } from "./auth/ensureValidToken";
 import { redirectToOauth2 } from "./user";
 import { parsePhraseFile, type PhraseTable } from "./parsePhraseFile";
+import { parseSoundBackground } from "../components/soundBackgroundRef";
 import { alertValue, alertValues, escapeAlertHtml } from "./alertHtml";
 
 /* -------------------------------- Errors --------------------------------- */
@@ -166,7 +167,15 @@ const addTokensFor = (tokens: Set<string>, value: string): void => {
   // Some parameters hold comma-separated lists of file names.
   for (const part of trimmed.split(",")) {
     const piece = part.trim();
-    if (piece) tokens.add(piece);
+    if (!piece) continue;
+    tokens.add(piece);
+    // soundBackground names a WAV/AAC inside a same-named zip (or names the
+    // zip explicitly before a slash). Add that folder token for both literal
+    // cells and filenames resolved through either kind of phrase spreadsheet.
+    if (/\.(wav|aac)(?:$|\/)/i.test(piece)) {
+      const sound = parseSoundBackground(piece);
+      if (sound) tokens.add(sound.folder.toLowerCase());
+    }
   }
 };
 

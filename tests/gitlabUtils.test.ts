@@ -1343,9 +1343,10 @@ describe("downloadCommonResources — all folder listings fire concurrently", ()
       if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
       else if (path.includes(encodeURIComponent("phrases/")))
         entries = path.startsWith("/projects/42/")
-          ? [{ name: "Study.phrases.numbers" }]
+          ? [{ name: "Study.phrases.numbers" }, { name: "Latest.phrases.xlsx" }]
           : [
               { name: "Latest.phrases.xlsx" },
+              { name: "Unrelated.phrases.xlsx" },
               { name: "Unrelated.phrases.numbers" },
             ];
       return [{ json: async () => entries }];
@@ -1353,7 +1354,15 @@ describe("downloadCommonResources — all folder listings fire concurrently", ()
     const { getBase64FileDataFromGitLab } = jest.requireMock(
       "../preprocess/fileUtils",
     );
-    getBase64FileDataFromGitLab.mockResolvedValue("dGVzdA==");
+    getBase64FileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.csv"
+          ? Buffer.from(
+              "_languagePhrasesSpreadsheet,Study.phrases.numbers\n" +
+                "_phrasesSpreadsheet,Latest.phrases.xlsx\n",
+            ).toString("base64")
+          : "dGVzdA==",
+    );
 
     await downloadCommonResources(makeUser(), "42", "myExp");
 
@@ -1372,6 +1381,228 @@ describe("downloadCommonResources — all folder listings fire concurrently", ()
       expect.stringContaining("Unrelated"),
       expect.anything(),
     );
+  });
+
+  it("excludes phrase spreadsheets that the compiled study does not request", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = path.startsWith("/projects/42/")
+          ? [{ name: "RsvpAndSound.phrases.xlsx" }]
+          : [
+              { name: "RsvpAndSound.phrases.xlsx" },
+              { name: "Acuity2026.phrases.xlsx" },
+              { name: "Acuity24Fonts.phrases.xlsx" },
+              { name: "Compare3Languages.phrases.xlsx" },
+              { name: "test-questionAndAnswer.phrases.xlsx" },
+              { name: "Test4Languages.phrases.xlsx" },
+            ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.csv"
+          ? Buffer.from(
+              "_phrasesSpreadsheet,RsvpAndSound.phrases.xlsx\n",
+            ).toString("base64")
+          : "dGVzdA==",
+    );
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    const downloadedPhrasePaths = getBase64FileDataFromGitLab.mock.calls
+      .map(([, filePath]) => filePath)
+      .filter((filePath) => filePath.startsWith("phrases/"));
+    expect(downloadedPhrasePaths).toEqual([
+      "phrases/RsvpAndSound.phrases.xlsx",
+    ]);
+  });
+
+  it("excludes a stale compiled phrase sheet not named by the experiment table", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = [
+          { name: "RsvpAndSound.phrases.xlsx" },
+          { name: "Stale.phrases.xlsx" },
+        ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.csv"
+          ? Buffer.from(
+              "_phrasesSpreadsheet,RsvpAndSound.phrases.xlsx\n",
+            ).toString("base64")
+          : "dGVzdA==",
+    );
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    const downloadedPhrasePaths = getBase64FileDataFromGitLab.mock.calls
+      .map(([, filePath]) => filePath)
+      .filter((filePath) => filePath.startsWith("phrases/"));
+    expect(downloadedPhrasePaths).toEqual([
+      "phrases/RsvpAndSound.phrases.xlsx",
+    ]);
+  });
+
+  it("includes a required phrase sheet absent from a legacy compiled project", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = path.startsWith("/projects/42/")
+          ? []
+          : [
+              { name: "RsvpAndSound.phrases.xlsx" },
+              { name: "Unrelated.phrases.xlsx" },
+            ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.csv"
+          ? Buffer.from(
+              "_phrasesSpreadsheet,RsvpAndSound.phrases.xlsx\n",
+            ).toString("base64")
+          : "dGVzdA==",
+    );
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    const downloadedPhrasePaths = getBase64FileDataFromGitLab.mock.calls
+      .map(([, filePath]) => filePath)
+      .filter((filePath) => filePath.startsWith("phrases/"));
+    expect(downloadedPhrasePaths).toEqual([
+      "phrases/RsvpAndSound.phrases.xlsx",
+    ]);
+  });
+
+  it("reads exact phrase requests from an XLSX experiment table", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.xlsx" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = path.startsWith("/projects/42/")
+          ? []
+          : [
+              { name: "RsvpAndSound.phrases.xlsx" },
+              { name: "Language.phrases.xlsx" },
+              { name: "Unrelated.phrases.xlsx" },
+            ];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab, getTextFileDataFromGitLab } =
+      jest.requireMock("../preprocess/fileUtils");
+    getTextFileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.xlsx"
+          ? JSON.stringify([
+              ["_phrasesSpreadsheet", "RsvpAndSound.phrases.xlsx"],
+              ["_languagePhrasesSpreadsheet", "Language.phrases.xlsx"],
+            ])
+          : "",
+    );
+    getBase64FileDataFromGitLab.mockResolvedValue("dGVzdA==");
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    const downloadedPhrasePaths = getBase64FileDataFromGitLab.mock.calls
+      .map(([, filePath]) => filePath)
+      .filter((filePath) => filePath.startsWith("phrases/"))
+      .sort();
+    expect(downloadedPhrasePaths).toEqual([
+      "phrases/Language.phrases.xlsx",
+      "phrases/RsvpAndSound.phrases.xlsx",
+    ]);
+  });
+
+  it("exports no phrase sheets when the experiment table requests none", async () => {
+    (jest.requireMock("../preprocess/constants") as any).resourcesFileTypes = [
+      "phrases",
+    ];
+    mockSearch.mockImplementation(async (_user, name) =>
+      name === "EasyEyesResources" ? { id: "7" } : { id: "42" },
+    );
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockImplementation(async (path: string) => {
+      let entries = [];
+      if (path.includes("path=%2E")) entries = [{ name: "study.csv" }];
+      else if (path.includes(encodeURIComponent("phrases/")))
+        entries = [{ name: "Stale.phrases.xlsx" }];
+      return [{ json: async () => entries }];
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    getBase64FileDataFromGitLab.mockImplementation(
+      async (_repoId: number, filePath: string) =>
+        filePath === "study.csv"
+          ? Buffer.from("_about,No phrase resources\n").toString("base64")
+          : "dGVzdA==",
+    );
+
+    await downloadCommonResources(makeUser(), "42", "myExp");
+
+    const downloadedPhrasePaths = getBase64FileDataFromGitLab.mock.calls
+      .map(([, filePath]) => filePath)
+      .filter((filePath) => filePath.startsWith("phrases/"));
+    expect(downloadedPhrasePaths).toEqual([]);
   });
 
   it("continues export when an optional resource directory is missing", async () => {

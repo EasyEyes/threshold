@@ -6,9 +6,13 @@ import {
   resolveLanguageValues,
   resolveNamedValues,
   resolveTildeValues,
-  syncResolvedFontRows,
+  syncResolvedRows,
 } from "../preprocess/resolveTildeValues";
-import { getFontNameListBySource } from "../preprocess/utils";
+import {
+  getFolderNames,
+  getFontNameListBySource,
+  getFormNames,
+} from "../preprocess/utils";
 import { validateExperimentTable } from "../preprocess/validateExperimentTable";
 import type { PhraseTable } from "../preprocess/parsePhraseFile";
 import { loadGlossaryForTests } from "./helpers/glossary";
@@ -108,11 +112,45 @@ describe("resolveTildeValues — successful resolution", () => {
     );
 
     const fontList = getFontNameListBySource(
-      { data: syncResolvedFontRows(parsedData, resolved) },
+      { data: syncResolvedRows(parsedData, resolved) },
       "file",
     ).fontList;
 
     expect(fontList).toEqual(["FiraSans.ttf"]);
+  });
+
+  it("makes every resolved resource available to legacy parsed-row consumers", () => {
+    const parsedData = [
+      ["_consentForm", "ⓃConsentForm"],
+      ["_debriefForm", "ⓃDebriefForm"],
+      ["soundBackground", "", "ⓃBackground"],
+    ];
+    const named = makePhraseTable({
+      "ⓃConsentForm": { Paid: "Consent.pdf" },
+      "ⓃDebriefForm": { Paid: "ⓁDebriefForm" },
+      "ⓃBackground": { Paid: "Ambience.wav" },
+    });
+    const language = makePhraseTable({
+      "ⓁDebriefForm": { en: "Debrief.pdf" },
+    });
+    const first = resolveNamedValues(
+      makeTable(parsedData),
+      named,
+      "Paid",
+      false,
+    );
+    const second = resolveLanguageValues(first.resolved, language, "en", false);
+    const legacyParsed = {
+      data: syncResolvedRows(parsedData, second.resolved),
+    };
+
+    expect(getFormNames(legacyParsed)).toEqual({
+      consentForm: "Consent.pdf",
+      debriefForm: "Debrief.pdf",
+    });
+    expect(getFolderNames(legacyParsed).soundBackgroundFolder).toEqual([
+      "Ambience",
+    ]);
   });
 
   it("replaces a tilde condition value with the translated string", () => {
