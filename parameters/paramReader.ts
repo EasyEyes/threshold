@@ -460,14 +460,14 @@ export class ParamReader {
           return undefined;
         const entry = this._glossaryEntry(name);
         if (!entry) return undefined; // superMatching params absent from CSVs
-        return this.parse(entry.default, entry.type);
+        return this.parse(entry.default, entry.type, name);
       }
       // __ALL_BLOCKS__
       const returner: ParameterValue[] = [];
       const entry = this._glossaryEntry(name);
       const experiment = this._requireLoadedConditions();
       for (let i = 0; i < experiment.length; i++) {
-        if (entry) returner.push(this.parse(entry.default, entry.type));
+        if (entry) returner.push(this.parse(entry.default, entry.type, name));
       }
 
       return returner;
@@ -493,7 +493,7 @@ export class ParamReader {
     // block's conditions.
     if (entry)
       return Array.from({ length: copies }, () =>
-        this.parse(entry.default, entry.type),
+        this.parse(entry.default, entry.type, name),
       );
     return Array<ParameterValue>(counter).fill(undefined);
   }
@@ -586,12 +586,9 @@ export class ParamReader {
                   (row) => row.length >= headlines.length,
                 );
 
-                // Resolve vector specs and scalar types once per column
+                // Resolve scalar and vector types once per column
                 // (super-matched params resolve via their super entry).
                 const columnTypes = headlines.map((h) => this._glossaryType(h));
-                const columnSpecs = columnTypes.map((type) =>
-                  type ? parseVectorType(type) : null,
-                );
 
                 for (let r = 1; r < uniformRows.length; r++) {
                   const thisCondition: Condition = {};
@@ -600,12 +597,15 @@ export class ParamReader {
                     // through read() get mutable copies, but consumers
                     // iterating reader.conditions directly must not be able
                     // to silently mutate shared state.
-                    const spec = columnSpecs[c];
-                    thisCondition[headlines[c]] = spec
-                      ? freezeVectorValue(
-                          parseVectorValue(spec, uniformRows[r][c] ?? ""),
-                        )
-                      : this.parse(uniformRows[r][c], columnTypes[c]);
+                    const parsed = this.parse(
+                      uniformRows[r][c] ?? "",
+                      columnTypes[c],
+                      headlines[c],
+                    );
+                    thisCondition[headlines[c]] =
+                      parsed instanceof MatrixValue || Array.isArray(parsed)
+                        ? freezeVectorValue(parsed)
+                        : parsed;
                   }
                   // safety net: compiler should already have removed disabled conditions
                   if (thisCondition.conditionEnabledBool === false) continue;
@@ -644,16 +644,28 @@ export class ParamReader {
     return getGlossary()[name] || INTERNAL_GLOSSARY[name];
   }
 
-  parse(s: string | null | undefined, type?: string): ParameterValue {
+  parse(
+    s: string | null | undefined,
+    type?: string,
+    name?: string,
+  ): ParameterValue {
     // Missing cells (ragged CSVs) — pass through instead of crashing.
     if (s === undefined || s === null) return s;
     // Block CSVs are read raw; canonicalize cell ends with the compiler's
     // shared blank rule (defense for hand-edited conditions files).
     const normalized = stripBlankEnds(s);
-    // Vector/matrix-typed params cast to number[]/MatrixValue.
+    // Vector/matrix-typed params cast nonempty values to number[]/MatrixValue.
+    // Empty is a valid optional value (e.g. fontColorFlankersRGBA), not NaN.
     if (type) {
       const spec = parseVectorType(type);
-      if (spec) return parseVectorValue(spec, normalized);
+      if (spec) {
+        if (normalized === "") return normalized;
+        return parseVectorValue(spec, normalized, (message) => {
+          console.warn(
+            `[paramReader] ${name ?? "parameter"} (${type}): ${message}`,
+          );
+        });
+      }
     }
     // Text params are free-form: cells that merely look numeric or
     // boolean stay strings. Categorical/multicategorical keep the historic

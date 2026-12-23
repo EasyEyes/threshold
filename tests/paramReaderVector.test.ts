@@ -25,6 +25,8 @@ const fixture: GlossaryData = {
     vecParam: entry("vecParam", "2*numerical", "1, 2"),
     freeVecParam: entry("freeVecParam", "*integer", "5, 6, 7"),
     matParam: entry("matParam", "2x2*numerical", "1,2;3,4"),
+    fontColorFlankersRGBA: entry("fontColorFlankersRGBA", "4*numerical", ""),
+    badVecParam: entry("badVecParam", "2*numerical", "1"),
     plainText: entry("plainText", "text", "1,2"),
     plainNumber: entry("plainNumber", "numerical", "3"),
   },
@@ -153,6 +155,84 @@ describe("ParamReader: vector/matrix-typed parameters", () => {
       [1, 2],
       [3, 4],
     ]);
+  });
+
+  it("preserves a documented empty optional vector default without warning", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const reader: any = await loadReader({
+        blockCount: { data: [["block"], ["1"]] },
+      });
+      // fontColorFlankersRGBA is absent from the CSV. Its glossary contract
+      // is empty = use fontColorRGBA, not four NaNs.
+      expect(reader.read("fontColorFlankersRGBA", "unknownCondition")).toBe("");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("preserves an empty optional vector cell without warning", async () => {
+    const cb = jest.fn();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await loadReader(
+        {
+          blockCount: { data: [["block"], ["1"]] },
+          block_1: {
+            data: [
+              ["block", "block_condition", "fontColorFlankersRGBA"],
+              ["1", "1_1", ""],
+            ],
+          },
+        },
+        cb,
+      );
+      await new Promise((r) => setTimeout(r, 700));
+      const reader = cb.mock.calls[0][0];
+      expect(reader.read("fontColorFlankersRGBA", "1_1")).toBe("");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("names the parameter and declared type when a vector default is invalid", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const reader: any = await loadReader({
+        blockCount: { data: [["block"], ["1"]] },
+      });
+      expect(reader.read("badVecParam", "unknownCondition")).toEqual([1, NaN]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("badVecParam"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("2*numerical"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("names the parameter and declared type when a CSV vector is invalid", async () => {
+    const cb = jest.fn();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await loadReader(
+        {
+          blockCount: { data: [["block"], ["1"]] },
+          block_1: {
+            data: [
+              ["block", "block_condition", "badVecParam"],
+              ["1", "1_1", "1"],
+            ],
+          },
+        },
+        cb,
+      );
+      await new Promise((r) => setTimeout(r, 700));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("badVecParam"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("2*numerical"));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("leaves scalar-typed params untouched", async () => {

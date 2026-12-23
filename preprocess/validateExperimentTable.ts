@@ -324,26 +324,21 @@ const _areGlossaryParametersValidTypes = (t: ExperimentTable): Alert[] => {
 // Setting both overrides the same axis; the result is undefined.
 const FONT_GAUNTLET_HINT = `<a href="https://fontgauntlet.com/" target="_blank" rel="noopener">Dinamo Font Gauntlet</a> reports and demonstrates your variable font's axes of variation, and the range and default of each axis.`;
 
-// Vector/matrix-typed parameters need a valid, non-empty glossary default:
-// an empty cell in the experiment table falls back to it, and a bad default
-// would otherwise surface as type errors against the scientist's own empty
-// cells (or, if empty, as a runtime NaN-fill). Scoped to vector/matrix types
-// only — pre-existing scalar defaults are not policed.
+// Vector/matrix-typed parameters may have an empty default when empty has a
+// documented optional meaning (e.g. fontColorFlankersRGBA). A nonempty default
+// must be valid: an empty table cell falls back to it, and a bad default would
+// otherwise surface as type errors against the scientist's own empty cells.
+// Scoped to vector/matrix types only — pre-existing scalar defaults are not
+// policed.
 const checkGlossaryVectorDefaults = (t: ExperimentTable): Alert[] => {
   const bad: { name: string; type: string; def: string; reason: string }[] = [];
   for (const entry of studyGlossaryEntries(t)) {
     const spec = parseVectorType(entry["type"] as string);
     if (!spec) continue;
     const def = (entry["default"] as string) ?? "";
+    if (def.trim() === "") continue;
     const result = checkVectorValue(spec, def);
-    if (def.trim() === "")
-      bad.push({
-        name: entry["name"] as string,
-        type: entry["type"] as string,
-        def,
-        reason: "the default is empty",
-      });
-    else if (!result.ok)
+    if (!result.ok)
       bad.push({
         name: entry["name"] as string,
         type: entry["type"] as string,

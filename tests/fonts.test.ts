@@ -130,6 +130,16 @@ describe("setFontGlobalState — fontColorRGBA", () => {
     expect(mockFont.colorRGBA).toBe("0.33, 0.6, 0.2, 1");
   });
 
+  it("uses fontColorRGBA when fontColorFlankersRGBA is empty", () => {
+    const reader = makeReader({
+      fontColorRGBA: "0.12, 0.34, 0.56, 1",
+      fontColorFlankersRGBA: "",
+    });
+    setFontGlobalState("1_1", reader);
+    // letter.js gives this same color to the target and every flanker.
+    expect(mockFont.colorRGBA).toBe("0.12, 0.34, 0.56, 1");
+  });
+
   it("turns the name of a color into the color saved under it", () => {
     saveColor("RedEq", "0.3, 0.55, 0.18, 1");
     setFontGlobalState("1_1", makeReader({ fontColorRGBA: "RedEq" }));

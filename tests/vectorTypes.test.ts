@@ -548,12 +548,12 @@ describe("compiler: glossary defaults for vector-typed parameters", () => {
     expect(errs[0].message).toMatch(/expected 2 values, but found 3/);
   });
 
-  it("flags an empty vector default (runtime would NaN-fill)", () => {
+  it("allows an empty vector default for an optional parameter", () => {
     addGlossaryEntry("testVecBadDefault", "2*numerical", "");
     const t = makeTable([["testVecBadDefault", "", "3, 4", "5, 6"]]);
     expect(
       defaultErrors(validateExperimentTable(t), "testVecBadDefault"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 
   it("flags an invalid matrix default", () => {
