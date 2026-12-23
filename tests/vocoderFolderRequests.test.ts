@@ -63,6 +63,37 @@ describe("getFolderNames folder-structure requests", () => {
     ]);
   });
 
+  it("requests each distinct background archive member once", () => {
+    const result = getFolderNames({
+      data: [
+        [
+          "soundBackground",
+          "",
+          "cafe/noise.wav",
+          "cafe/other.wav",
+          "cafe/noise.wav",
+        ],
+      ],
+    });
+
+    expect(result.folderStructureRequests).toEqual([
+      {
+        parameter: "soundBackground",
+        folderName: "cafe",
+        targetKind: "sound",
+        phrase: "",
+        soundBackgroundFile: "noise.wav",
+      },
+      {
+        parameter: "soundBackground",
+        folderName: "cafe",
+        targetKind: "sound",
+        phrase: "",
+        soundBackgroundFile: "other.wav",
+      },
+    ]);
+  });
+
   it("propagates folder reader failures instead of silently skipping validation", async () => {
     await expect(
       checkFolderStructureRequests(

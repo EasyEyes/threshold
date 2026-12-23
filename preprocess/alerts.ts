@@ -572,6 +572,66 @@ export const IMAGE_FOLDER_MISSING = (
     parameters: [parameter],
   });
 };
+export const SOUND_FILE_MISSING = (
+  parameter: string,
+  missingFileNameList: string[],
+): Alert => {
+  const htmlList = missingFileNameList
+    .map((fileName) => `<li>${alertValue(fileName)}</li>`)
+    .join("");
+  return makeAlert({
+    name: "Sound file not found",
+    message: `We could not find the following sound file(s) specified by ${alertParameter(
+      parameter,
+    )}: <br/><ul>${htmlList}</ul>`,
+    hint: `Submit the loose WAV or AAC file(s) above ↑, or use a zipped sound folder in the form ${alertValue(
+      "siren.zip/siren.wav",
+    )}.`,
+    parameters: [parameter],
+  });
+};
+
+export const SOUND_BACKGROUND_INVALID = (value: string): Alert =>
+  makeAlert({
+    name: "soundBackground filename is invalid",
+    message: `${alertParameter("soundBackground")} contains ${alertValue(
+      value,
+    )}. Name a WAV or AAC file, optionally preceded by a sound-archive name and slash.`,
+    hint: `Examples: ${alertValue("siren.wav")} or ${alertValue(
+      "cafe/noise.wav",
+    )}.`,
+    parameters: ["soundBackground"],
+  });
+
+export const SOUND_BACKGROUND_ARCHIVE_MEMBER_INVALID = (
+  archiveName: string,
+  fileName: string,
+  problem: "missing" | "ambiguous" | "unreadable",
+): Alert => {
+  let detail: string;
+  switch (problem) {
+    case "missing":
+      detail = `does not contain ${alertValue(fileName)}`;
+      break;
+    case "ambiguous":
+      detail = `is ambiguous because multiple members match ${alertValue(
+        fileName,
+      )}`;
+      break;
+    case "unreadable":
+      detail = `could not be read while looking for ${alertValue(fileName)}`;
+      break;
+  }
+  return makeAlert({
+    name: "soundBackground archive member is invalid",
+    message: `The sound archive ${alertValue(
+      archiveName,
+    )} specified by ${alertParameter("soundBackground")} ${detail}.`,
+    hint: `Provide a readable ZIP containing exactly one matching WAV or AAC member. One wrapping directory is allowed.`,
+    parameters: ["soundBackground"],
+  });
+};
+
 export const SOUND_FOLDER_MISSING = (
   parameter: string,
   missingFileNameList: string[],

@@ -148,9 +148,7 @@ describe("resolveTildeValues — successful resolution", () => {
       consentForm: "Consent.pdf",
       debriefForm: "Debrief.pdf",
     });
-    expect(getFolderNames(legacyParsed).soundBackgroundFolder).toEqual([
-      "Ambience",
-    ]);
+    expect(getFolderNames(legacyParsed).soundBackgroundFolder).toEqual([]);
   });
 
   it("replaces a tilde condition value with the translated string", () => {

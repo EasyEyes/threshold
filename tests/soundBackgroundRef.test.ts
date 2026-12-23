@@ -3,26 +3,58 @@ import {
   parseSoundBackground,
   parseSoundBackgroundDuring,
   soundBackgroundGainDb,
+  soundBackgroundResourceRequest,
+  matchingSoundBackgroundArchiveEntries,
+  soundBackgroundMediaPath,
   UNCALIBRATED_FULL_SCALE_DBSPL,
 } from "../components/soundBackgroundRef";
 
 describe("soundBackground", () => {
-  it("reads a file inside a folders zip", () => {
+  it("reads an explicitly named file inside a folders zip", () => {
     expect(parseSoundBackground("cafe/noise.wav")).toEqual({
+      kind: "archive",
       folder: "cafe",
       file: "noise.wav",
     });
     expect(parseSoundBackground(" cafe.zip/noise.aac ")).toEqual({
+      kind: "archive",
       folder: "cafe",
       file: "noise.aac",
     });
   });
 
-  it("treats a bare filename as a zip of the same name", () => {
-    expect(parseSoundBackground("noise.wav")).toEqual({
-      folder: "noise",
-      file: "noise.wav",
+  it("treats a bare audio filename as a loose sound", () => {
+    const ref = parseSoundBackground("noise.wav");
+    expect(ref).toEqual({ kind: "loose", file: "noise.wav" });
+    expect(soundBackgroundMediaPath(ref!)).toBe("sounds/noise.wav");
+    expect(soundBackgroundResourceRequest("cafe/noise.wav")).toEqual({
+      ref: { kind: "archive", folder: "cafe", file: "noise.wav" },
+      looseFile: null,
+      archiveFolder: "cafe",
     });
+  });
+
+  it("rejects unsupported or unsafe references instead of ignoring them", () => {
+    expect(parseSoundBackground("noise.mp3")).toBeNull();
+    expect(parseSoundBackground("cafe/../noise.wav")).toBeNull();
+  });
+
+  it("requires one exact archive member, allowing one wrapping directory", () => {
+    expect(
+      matchingSoundBackgroundArchiveEntries(
+        ["cafe/noise.wav", "cafe/other.aac"],
+        "noise.wav",
+      ),
+    ).toEqual(["cafe/noise.wav"]);
+    expect(
+      matchingSoundBackgroundArchiveEntries(
+        ["one/noise.wav", "two/noise.wav"],
+        "noise.wav",
+      ),
+    ).toHaveLength(2);
+    expect(
+      matchingSoundBackgroundArchiveEntries(["cafe/noise.aac"], "noise.wav"),
+    ).toEqual([]);
   });
 
   it("plays nothing when the cell is blank", () => {

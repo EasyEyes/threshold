@@ -24,6 +24,7 @@ import {
   hasVocoderAudioExtension,
   parseVocoderZipEntry,
 } from "./vocoderPhraseScript.ts";
+import { stripAudioExtension } from "./audioFile";
 
 export var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -302,7 +303,7 @@ const loadSoundFilesFromZip = async (zipUrl, blockCondition) => {
         return null;
       }
 
-      const name = filename.split(".")[0];
+      const name = stripAudioExtension(filename);
 
       if (targetSoundListFiles[blockCondition]?.[name]) {
         return null;
@@ -468,7 +469,7 @@ const loadSimpleSoundFilesFromZip = async (zipUrl, blockCondition) => {
       return null;
     }
 
-    const name = filename.substring(0, filename.lastIndexOf("."));
+    const name = stripAudioExtension(filename);
     const arrayBuffer = await zipEntry.async("arraybuffer");
     const audioBuffer = getAudioBufferFromArrayBuffer(arrayBuffer);
 

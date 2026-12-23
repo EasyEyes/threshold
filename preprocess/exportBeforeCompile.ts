@@ -54,7 +54,7 @@ import { getAuthConfig } from "./auth/config";
 import { ensureValidToken } from "./auth/ensureValidToken";
 import { redirectToOauth2 } from "./user";
 import { parsePhraseFile, type PhraseTable } from "./parsePhraseFile";
-import { parseSoundBackground } from "../components/soundBackgroundRef";
+import { soundBackgroundResourceRequest } from "../components/soundBackgroundRef";
 import { alertValue, alertValues, escapeAlertHtml } from "./alertHtml";
 
 /* -------------------------------- Errors --------------------------------- */
@@ -164,18 +164,20 @@ const addTokensFor = (tokens: Set<string>, value: string): void => {
   const trimmed = value.trim().toLowerCase();
   if (!trimmed) return;
   tokens.add(trimmed);
+  // Derive the archive from the whole value before splitting: commas are
+  // legal within a single filename as well as between list entries.
+  const wholeReference = soundBackgroundResourceRequest(trimmed);
+  if (wholeReference.archiveFolder)
+    tokens.add(wholeReference.archiveFolder.toLowerCase());
   // Some parameters hold comma-separated lists of file names.
   for (const part of trimmed.split(",")) {
     const piece = part.trim();
     if (!piece) continue;
     tokens.add(piece);
-    // soundBackground names a WAV/AAC inside a same-named zip (or names the
-    // zip explicitly before a slash). Add that folder token for both literal
-    // cells and filenames resolved through either kind of phrase spreadsheet.
-    if (/\.(wav|aac)(?:$|\/)/i.test(piece)) {
-      const sound = parseSoundBackground(piece);
-      if (sound) tokens.add(sound.folder.toLowerCase());
-    }
+    // Explicit archive references also produce a folder token. A bare audio
+    // filename names only a loose sound; no same-stem ZIP is inferred.
+    const { archiveFolder } = soundBackgroundResourceRequest(piece);
+    if (archiveFolder) tokens.add(archiveFolder.toLowerCase());
   }
 };
 

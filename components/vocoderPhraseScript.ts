@@ -1,5 +1,6 @@
 import { marked } from "marked";
 import { decodeHTML } from "entities";
+import { AUDIO_EXTENSIONS, hasAudioExtension } from "./audioFile";
 
 /** Shared vocoderPhrase scripts and sound-folder zip layout. */
 export const VOCODER_TARGET_PHRASE =
@@ -157,12 +158,10 @@ export const vocoderWordPairOptions = (
   return pairs;
 };
 
-export const VOCODER_AUDIO_EXTENSIONS = ["wav", "aac"];
+export const VOCODER_AUDIO_EXTENSIONS = [...AUDIO_EXTENSIONS];
 
-export const hasVocoderAudioExtension = (name: string): boolean => {
-  const ext = name.split(".").pop() ?? "";
-  return VOCODER_AUDIO_EXTENSIONS.includes(ext);
-};
+export const hasVocoderAudioExtension = (name: string): boolean =>
+  hasAudioExtension(name);
 
 export type VocoderZipEntry =
   | { kind: "directory"; talker: string; category?: string }

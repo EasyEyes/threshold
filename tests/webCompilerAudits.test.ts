@@ -77,7 +77,7 @@ async function compile(user: Record<string, any> = {}, csv = study) {
     "study.csv",
   );
   expect(callback).toHaveBeenCalledTimes(1);
-  const [, , , , , , , files, alerts] = callback.mock.calls[0];
+  const [, , files, alerts] = callback.mock.calls[0];
   return { files: files as File[], alerts: alerts as Alert[] };
 }
 

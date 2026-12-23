@@ -8292,7 +8292,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
       // Any target kind with a stimulus; a pure questionAndAnswer page is
       // itself the response screen.
-      void beginSoundBackground();
+      await beginSoundBackground();
 
       switchKind(targetKind.current, {
         vocoderPhrase: async () => {

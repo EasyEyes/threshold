@@ -1,9 +1,11 @@
 export interface FolderStructureRequest {
-  parameter: "targetSoundFolder" | "maskerSoundFolder";
+  parameter: "targetSoundFolder" | "maskerSoundFolder" | "soundBackground";
   folderName: string;
   targetKind: string;
   /** Raw targetSoundPhrase or maskerSoundPhrase; empty selects the default. */
   phrase: string;
+  /** Requested member when parameter is soundBackground. */
+  soundBackgroundFile?: string;
 }
 
 export interface VocoderConditionPair {
@@ -19,7 +21,7 @@ export interface FolderStructureFile extends FolderStructureRequest {
   file: any;
   /** Legacy shape retained for direct folderStructureCheck callers. */
   name?: { name: string; targetKind: string } | string;
-  parameter: "targetSoundFolder" | "maskerSoundFolder";
+  parameter: FolderStructureRequest["parameter"];
 }
 
 export const folderStructureRequestKey = (
@@ -30,4 +32,5 @@ export const folderStructureRequestKey = (
     request.folderName,
     request.targetKind,
     request.phrase,
+    request.soundBackgroundFile ?? "",
   ]);

@@ -36,6 +36,8 @@ describe("buildArchiveResources — classification", () => {
       "consent.pdf": "form bytes",
       "corpus.txt": "Reading corpus text.",
       "mySounds.zip": "inner zip bytes",
+      "siren.wav": "loose WAV bytes",
+      "room.aac": "loose AAC bytes",
       "photo.png": "image bytes",
       "helper.js": "code",
       "speaker.gainVTime.xlsx": "impulse",
@@ -50,6 +52,7 @@ describe("buildArchiveResources — classification", () => {
     expect(resources.forms).toEqual(["consent.pdf"]);
     expect(resources.texts).toEqual(["corpus.txt"]);
     expect(resources.folders).toEqual(["mySounds.zip"]);
+    expect(resources.sounds).toEqual(["siren.wav", "room.aac"]);
     expect(resources.images).toEqual(["photo.png"]);
     expect(resources.code).toEqual(["helper.js"]);
     expect(resources.impulseResponses).toEqual(["speaker.gainVTime.xlsx"]);
@@ -61,6 +64,7 @@ describe("buildArchiveResources — classification", () => {
       ...resources.forms,
       ...resources.texts,
       ...resources.folders,
+      ...resources.sounds,
       ...resources.images,
       ...resources.code,
       ...resources.impulseResponses,

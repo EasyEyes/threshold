@@ -14,10 +14,10 @@ import {
 } from "../components/vocoderPhraseScript";
 
 describe("hasVocoderAudioExtension", () => {
-  it("accepts only lowercase wav and aac", () => {
+  it("accepts wav and aac case-insensitively", () => {
     expect(hasVocoderAudioExtension("Ready.hi.wav")).toBe(true);
     expect(hasVocoderAudioExtension("Ready.lo.aac")).toBe(true);
-    expect(hasVocoderAudioExtension("Ready.hi.WAV")).toBe(false);
+    expect(hasVocoderAudioExtension("Ready.hi.WAV")).toBe(true);
     expect(hasVocoderAudioExtension("Ready.hi.mp3")).toBe(false);
     expect(hasVocoderAudioExtension("Ready")).toBe(false);
   });

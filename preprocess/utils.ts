@@ -14,7 +14,8 @@ import {
 } from "./folderStructureTypes";
 import { stripBlankEnds } from "./parameterName";
 import { _superMatching } from "./experimentFileChecks";
-import { parseSoundBackground } from "../components/soundBackgroundRef";
+import { soundBackgroundResourceRequest } from "../components/soundBackgroundRef";
+import { hasAudioExtension } from "../components/audioFile";
 import {
   isSoundResourceSpreadsheet,
   isSpreadsheetFileName,
@@ -22,6 +23,17 @@ import {
   SpreadsheetError,
   validateWorkbook,
 } from "./spreadsheet/validators";
+
+export const getSoundBackgroundValues = (parsed: any): string[] => {
+  const values: string[] = parsed.data
+    .filter((row: string[]) => row[0] === "soundBackground")
+    .flatMap((row: string[]) => row.slice(1))
+    .map((value: unknown) =>
+      stripBlankEnds(typeof value === "string" ? value : ""),
+    )
+    .filter((value: string) => Boolean(value));
+  return [...new Set(values)];
+};
 
 export const getFolderNames = (parsed: any): any => {
   const rowsFor = (name: string): string[][] =>
@@ -116,10 +128,21 @@ export const getFolderNames = (parsed: any): any => {
     ...new Set(
       soundBackgroundRows
         .flatMap((row) => row.slice(1))
-        .map((value) => parseSoundBackground(value)?.folder)
+        .map((value) => soundBackgroundResourceRequest(value).archiveFolder)
         .filter((folder): folder is string => Boolean(folder)),
     ),
   ];
+  for (const value of soundBackgroundRows.flatMap((row) => row.slice(1))) {
+    const { ref } = soundBackgroundResourceRequest(value);
+    if (ref?.kind !== "archive") continue;
+    addRequest({
+      parameter: "soundBackground",
+      folderName: ref.folder,
+      targetKind: "sound",
+      phrase: "",
+      soundBackgroundFile: ref.file,
+    });
+  }
   return {
     maskerSoundFolder: allConditionValues(maskerFolderRows),
     targetSoundFolder: allConditionValues(targetFolderRows),
@@ -1353,7 +1376,6 @@ export const parseTargetSoundFolder = async (targetSoundFolder: any) => {
   // get every file in targetSoundFolder zip file with the acceptable file extensions
 
   const errors: string[] = [];
-  const acceptedFileExtensions: string[] = [".wav", ".aac"];
   const ignoredDirectories: string[] = ["__MACOSX"];
 
   const Zip = new JSZip();
@@ -1361,9 +1383,7 @@ export const parseTargetSoundFolder = async (targetSoundFolder: any) => {
   await Zip.loadAsync(targetSoundFolder, { base64: true }).then(async (zip) => {
     const files = Object.keys(zip.files);
     files.forEach((file) => {
-      const isFileExtensionCorrect = acceptedFileExtensions.some((extension) =>
-        file.endsWith(extension),
-      );
+      const isFileExtensionCorrect = hasAudioExtension(file);
       const isDirectory = zip.files[file].dir;
       const isIgnoreDirectory = doesFileNameContainIgnoreDirectory(
         file,

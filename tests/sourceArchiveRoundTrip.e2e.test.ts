@@ -171,7 +171,7 @@ describe("source archive round trip", () => {
       localCompileTestOptions({ resourcesRoot: tmpRoot }),
     );
     expect(first.blockingErrors).toEqual([]);
-    expect(first.requestedTextList).toContain(CORPUS_EN);
+    expect(first.requestedResources.texts).toContain(CORPUS_EN);
 
     const zip = new JSZip();
     zip.file(tableName, study);
@@ -183,7 +183,7 @@ describe("source archive round trip", () => {
       tableName,
     );
     expect(compiled.blockingErrors).toEqual([]);
-    expect(compiled.requestedTextList).toContain(CORPUS_EN);
+    expect(compiled.requestedResources.texts).toContain(CORPUS_EN);
     expect(compiled.blockFileCount).toBeGreaterThan(0);
   });
 
@@ -196,7 +196,7 @@ describe("source archive round trip", () => {
       localCompileTestOptions({ resourcesRoot: tmpRoot }),
     );
     expect(first.blockingErrors).toEqual([]);
-    expect(first.requestedTextList).toContain(CORPUS_EN);
+    expect(first.requestedResources.texts).toContain(CORPUS_EN);
 
     // 2. Export the source archive.
     const zipBuffer = await buildSourceArchive(tablePath);
@@ -210,7 +210,7 @@ describe("source archive round trip", () => {
     // 3. Recompile directly from the archive: no EasyEyesResources needed.
     const second = await compileFromArchive(zipBuffer, TABLE);
     expect(second.blockingErrors).toEqual([]);
-    expect(second.requestedTextList).toContain(CORPUS_EN);
+    expect(second.requestedResources.texts).toContain(CORPUS_EN);
     expect(second.blockFileCount).toBeGreaterThan(0);
   });
 
@@ -227,7 +227,7 @@ describe("source archive round trip", () => {
 
     const result = await compileFromArchive(zipBuffer, TABLE);
     expect(result.blockingErrors).toEqual([]);
-    expect(result.requestedTextList).toContain(CORPUS_EN);
+    expect(result.requestedResources.texts).toContain(CORPUS_EN);
     expect(result.blockFileCount).toBeGreaterThan(0);
   });
 
@@ -244,5 +244,44 @@ describe("source archive round trip", () => {
     expect(
       result.blockingErrors.some((e) => e.message.includes(CORPUS_EN)),
     ).toBe(true);
+  });
+
+  it("recompiles a loose soundBackground directly from a source archive", async () => {
+    const tableName = "looseSound.csv";
+    const rows: Record<string, string> = {
+      _about: "loose sound archive round trip",
+      block: "1",
+      calibrateDistanceBool: "FALSE",
+      conditionName: "A",
+      conditionTrials: "1",
+      fontCharacterSet: "abc",
+      soundBackground: "siren.wav",
+      targetDurationSec: "0.3",
+      targetEccentricityXDeg: "-10",
+      targetEccentricityYDeg: "0",
+      targetKind: "letter",
+      targetTask: "identify",
+      thresholdParameter: "spacingDeg",
+    };
+    const csv = Object.keys(rows)
+      .sort()
+      .map((name) =>
+        name.startsWith("_")
+          ? `${name},${rows[name]},`
+          : `${name},,${rows[name]}`,
+      )
+      .join("\n");
+    const zip = new JSZip();
+    zip.file(tableName, csv);
+    zip.file("siren.wav", "audio bytes");
+
+    const result = await compileFromArchive(
+      await zip.generateAsync({ type: "nodebuffer" }),
+      tableName,
+    );
+    expect(result.blockingErrors).toEqual([]);
+    expect(result.requestedResources.sounds).toEqual(["siren.wav"]);
+    expect(result.requestedResources.folders).toEqual([]);
+    expect(result.blockFileCount).toBeGreaterThan(0);
   });
 });

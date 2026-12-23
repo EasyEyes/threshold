@@ -168,11 +168,11 @@ describe("waveform math", () => {
 // ---------------------------------------------------------------------------
 
 describe("file names & tones", () => {
-  it("verifyFileNameExtension accepts only wav and aac (case-sensitive)", () => {
+  it("verifyFileNameExtension accepts wav and aac case-insensitively", () => {
     expect(S.verifyFileNameExtension("beep.wav")).toBe(true);
     expect(S.verifyFileNameExtension("path/to/beep.aac")).toBe(true);
     expect(S.verifyFileNameExtension("beep.mp3")).toBe(false);
-    expect(S.verifyFileNameExtension("beep.WAV")).toBe(false);
+    expect(S.verifyFileNameExtension("beep.WAV")).toBe(true);
     expect(S.verifyFileNameExtension("noext")).toBe(false);
   });
 

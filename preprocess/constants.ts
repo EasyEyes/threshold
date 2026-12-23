@@ -3,6 +3,7 @@ import {
   spreadsheetFormats,
   workbookSpreadsheetFormats,
 } from "./spreadsheet/validators";
+import { AUDIO_EXTENSIONS } from "../components/audioFile";
 
 export const resourcesRepoName = "EasyEyesResources";
 
@@ -13,6 +14,7 @@ export const resourcesFileTypes = [
   "forms",
   "texts",
   "folders",
+  "sounds",
   "images",
   "code",
   "impulseResponses",
@@ -28,6 +30,7 @@ export interface IUserFileTypes {
   forms: string[];
   texts: string[];
   folders: string[];
+  sounds: string[];
   images: string[];
   code: string[];
   impulseResponses: string[];
@@ -41,7 +44,8 @@ export const acceptableExtensions: IUserFileTypes = {
   fonts: ["woff", "woff2", "otf", "ttf", "svg"],
   forms: ["md", "pdf"],
   texts: ["txt"],
-  folders: ["zip"], // ?
+  folders: ["zip"],
+  sounds: [...AUDIO_EXTENSIONS],
   images: ["png", "jpg", "svg", "jpeg"],
   code: ["js"],
   impulseResponses: [...resourceSpreadsheetFormats],
@@ -57,6 +61,7 @@ export const getAllUserAcceptableFileExtensions = (): string[] => {
     ...acceptableExtensions.forms,
     ...acceptableExtensions.texts,
     ...acceptableExtensions.folders,
+    ...acceptableExtensions.sounds,
     ...acceptableExtensions.images,
     ...acceptableExtensions.code,
     ...acceptableExtensions.impulseResponses,
@@ -78,6 +83,7 @@ export interface ThresholdRepoFiles {
   forms: File[];
   texts: File[];
   folders: File[];
+  sounds: File[];
   images: File[];
   code: File[];
   impulseResponses: File[];
@@ -87,6 +93,7 @@ export interface ThresholdRepoFiles {
   requestedFonts: string[];
   requestedTexts: string[];
   requestedFolders: string[];
+  requestedSounds: string[];
   requestedImages: string[];
   requestedCode: string[];
   requestedImpulseResponses: string[];
@@ -103,6 +110,7 @@ export const userRepoFiles: ThresholdRepoFiles = {
   forms: [],
   texts: [],
   folders: [],
+  sounds: [],
   images: [],
   code: [],
   impulseResponses: [],
@@ -112,6 +120,7 @@ export const userRepoFiles: ThresholdRepoFiles = {
   requestedFonts: [],
   requestedTexts: [],
   requestedFolders: [],
+  requestedSounds: [],
   requestedImages: [],
   requestedCode: [],
   requestedImpulseResponses: [],

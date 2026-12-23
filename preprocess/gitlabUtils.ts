@@ -2504,6 +2504,7 @@ export const gatherRequestedResourceActions = async (
     forms: userRepoFiles.requestedForms,
     texts: userRepoFiles.requestedTexts,
     folders: userRepoFiles.requestedFolders || [],
+    sounds: userRepoFiles.requestedSounds || [],
     images: userRepoFiles.requestedImages || [],
     code: userRepoFiles.requestedCode || [],
     impulseResponses: userRepoFiles.requestedImpulseResponses || [],
@@ -2804,6 +2805,7 @@ export const _createExperimentTask_uploadFiles = async (
     userRepoFiles.requestedForms.length +
     userRepoFiles.requestedTexts.length +
     (userRepoFiles.requestedFolders?.length ?? 0) +
+    (userRepoFiles.requestedSounds?.length ?? 0) +
     (userRepoFiles.requestedImages?.length ?? 0) +
     (userRepoFiles.requestedCode?.length ?? 0);
 

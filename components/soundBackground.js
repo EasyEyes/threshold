@@ -4,17 +4,21 @@ import {
   adjustSoundDbSPL,
   audioCtx,
   setWaveFormToZeroDbSPL,
-  verifyFileNameExtension,
 } from "./soundUtils.js";
 import { soundGainDBSPL, status } from "./global.js";
 import { paramReader } from "../parameters/paramReader.ts";
 import {
+  matchingSoundBackgroundArchiveEntries,
   parseSoundBackground,
   parseSoundBackgroundDuring,
   soundBackgroundGainDb,
+  soundBackgroundMediaPath,
 } from "./soundBackgroundRef.ts";
 
-const buffersByFolder = new Map();
+// Cache promises, not just completed buffers, so concurrent conditions cannot
+// decode the same required sound twice. Rejected promises are evicted.
+const bufferPromises = new Map();
+const archivePromises = new Map();
 let source = null;
 let gain = null;
 let token = 0;
@@ -47,34 +51,66 @@ export const scheduleSoundBackgroundPhase = (next, delaySec) => {
   }, delaySec * 1000);
 };
 
-const stem = (name) =>
-  String(name)
-    .split("/")
-    .pop()
-    .replace(/\.(wav|aac)$/i, "")
-    .toLowerCase();
+const cachedPromise = (cache, key, create) => {
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const promise = create();
+  cache.set(key, promise);
+  promise.catch(() => cache.delete(key));
+  return promise;
+};
 
-const loadFolder = async (folder) => {
-  if (buffersByFolder.has(folder)) return buffersByFolder.get(folder);
-  const response = await fetchMedia(`folders/${folder}.zip`);
-  const zip = await new JSZip().loadAsync(await response.arrayBuffer());
-  const files = [];
-  for (const filename of Object.keys(zip.files)) {
-    const entry = zip.files[filename];
-    const base = filename.split("/").pop() ?? "";
-    if (
-      entry.dir ||
-      /__MACOSX/i.test(filename) ||
-      base.startsWith(".") ||
-      !verifyFileNameExtension(filename)
-    )
-      continue;
-    const arrayBuffer = await entry.async("arraybuffer");
-    const buffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
-    files.push({ name: filename, buffer });
+const loadArchive = (ref) => {
+  const path = soundBackgroundMediaPath(ref);
+  return cachedPromise(archivePromises, path, async () => {
+    const response = await fetchMedia(path);
+    return new JSZip().loadAsync(await response.arrayBuffer());
+  });
+};
+
+const bufferKey = (ref) =>
+  `${ref.kind}:${soundBackgroundMediaPath(ref)}:${ref.file}`;
+
+const loadBuffer = (ref) => {
+  const key = bufferKey(ref);
+  return cachedPromise(bufferPromises, key, async () => {
+    let arrayBuffer;
+    if (ref.kind === "loose") {
+      const response = await fetchMedia(soundBackgroundMediaPath(ref));
+      arrayBuffer = await response.arrayBuffer();
+    } else {
+      const zip = await loadArchive(ref);
+      const matches = matchingSoundBackgroundArchiveEntries(
+        Object.keys(zip.files),
+        ref.file,
+      );
+      const archivePath = soundBackgroundMediaPath(ref);
+      if (matches.length === 0)
+        throw new Error(
+          `soundBackground: ${ref.file} was not found in ${archivePath}`,
+        );
+      if (matches.length > 1)
+        throw new Error(
+          `soundBackground: ambiguous archive member ${ref.file} in ${archivePath}`,
+        );
+      arrayBuffer = await zip.files[matches[0]].async("arraybuffer");
+    }
+    // A rejected decode rejects preload: a study must never silently run
+    // without its required background-sound manipulation.
+    return audioCtx.decodeAudioData(arrayBuffer.slice(0));
+  });
+};
+
+const requiredReferences = (values) => {
+  const refs = [];
+  for (const value of Array.isArray(values) ? values : [values]) {
+    if (typeof value !== "string" || !value.trim()) continue;
+    const ref = parseSoundBackground(value);
+    if (!ref)
+      throw new Error(`soundBackground: invalid audio reference ${value}`);
+    refs.push(ref);
   }
-  buffersByFolder.set(folder, files);
-  return files;
+  return refs;
 };
 
 export const preloadSoundBackgrounds = async (reader) => {
@@ -84,28 +120,7 @@ export const preloadSoundBackgrounds = async (reader) => {
   } catch {
     return;
   }
-  if (!Array.isArray(values)) values = [values];
-  const folders = new Set();
-  for (const value of values) {
-    const ref = parseSoundBackground(value);
-    if (ref) folders.add(ref.folder);
-  }
-  await Promise.all(
-    [...folders].map((folder) =>
-      loadFolder(folder).catch((error) => {
-        console.warn(
-          `soundBackground: could not load folders/${folder}.zip`,
-          error,
-        );
-        buffersByFolder.set(folder, []);
-      }),
-    ),
-  );
-};
-
-const fileInFolder = (files, ref) => {
-  const wanted = stem(ref.file);
-  return files.find((file) => stem(file.name) === wanted);
+  await Promise.all(requiredReferences(values).map((ref) => loadBuffer(ref)));
 };
 
 const scaledBuffer = (audioBuffer, gainDb) => {
@@ -131,30 +146,15 @@ export const beginSoundBackground = async () => {
     paramReader.read("soundBackgroundDuring", status.block_condition),
   );
   const value = paramReader.read("soundBackground", status.block_condition);
-  const ref = parseSoundBackground(value);
+  const [ref] = requiredReferences(value);
   if (!ref) return;
-  let files = buffersByFolder.get(ref.folder);
-  if (!files) {
-    try {
-      files = await loadFolder(ref.folder);
-    } catch (error) {
-      console.warn(`soundBackground: could not load ${value}`, error);
-      return;
-    }
-  }
-  const file = fileInFolder(files, ref);
-  if (!file) {
-    console.warn(
-      `soundBackground: ${ref.file} was not found in folders/${ref.folder}.zip`,
-    );
-    return;
-  }
+  const audioBuffer = await loadBuffer(ref);
   const desired = paramReader.read(
     "soundBackgroundDBSPL",
     status.block_condition,
   );
   const played = scaledBuffer(
-    file.buffer,
+    audioBuffer,
     soundBackgroundGainDb(desired, soundGainDBSPL.current),
   );
   if (mine !== token) return;

@@ -39,6 +39,7 @@ export const buildArchiveResources = async (
   const forms: string[] = [];
   const texts: string[] = [];
   const folders: string[] = []; // "name.zip", like the repo folder listing
+  const sounds: string[] = []; // Loose WAV/AAC files, like the sounds/ listing
   const images: string[] = [];
   const code: string[] = [];
   const impulseResponses: string[] = [];
@@ -84,6 +85,7 @@ export const buildArchiveResources = async (
         // Unreadable entry — same as the web compiler's silent skip.
       }
     } else if (acceptableExtensions.folders.includes(ext)) folders.push(name);
+    else if (acceptableExtensions.sounds.includes(ext)) sounds.push(name);
     else if (acceptableExtensions.images.includes(ext)) images.push(name);
     else if (acceptableExtensions.code.includes(ext)) code.push(name);
     // Any remaining spreadsheet is the experiment table itself, not a resource.
@@ -155,6 +157,7 @@ export const buildArchiveResources = async (
     forms,
     texts,
     folders,
+    sounds,
     images,
     code,
     impulseResponses,

@@ -1,6 +1,34 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import ts from "typescript";
+
+const asDataUrl = (source) =>
+  `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+const transpile = (source) =>
+  ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2020,
+    },
+  }).outputText;
+const audioModuleUrl = asDataUrl(
+  transpile(
+    await readFile(
+      new URL("../components/audioFile.ts", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
+const referenceSource = await readFile(
+  new URL("../components/soundBackgroundRef.ts", import.meta.url),
+  "utf8",
+);
+const referenceModuleUrl = asDataUrl(
+  transpile(
+    referenceSource.replace('from "./audioFile"', `from "${audioModuleUrl}"`),
+  ),
+);
 const source = await readFile(
   new URL("../components/mediaPreload.js", import.meta.url),
   "utf8",
@@ -25,15 +53,15 @@ async function fresh(autoRetry = false) {
     },
   };
   // data: modules can't resolve relative imports; fall back to English copy.
-  const moduleSource = source.replace(
+  let moduleSource = source.replace(
     /import \{ readi18nPhrases \} from "\.\/readPhrases\.js";\n?/,
     "const readi18nPhrases = () => { throw new Error('unmocked phrase'); };\n",
   );
-  return import(
-    `data:text/javascript;base64,${Buffer.from(moduleSource).toString(
-      "base64",
-    )}#${sequence++}`
+  moduleSource = moduleSource.replace(
+    '"./soundBackgroundRef.ts"',
+    JSON.stringify(referenceModuleUrl),
   );
+  return import(`${asDataUrl(moduleSource)}#${sequence++}`);
 }
 const reader = {
   conditions: [
@@ -59,6 +87,20 @@ test("manifest includes media from all conditions and deduplicates archives", as
     "targetSoundLists/list.csv",
   ]);
 });
+test("manifest distinguishes loose background sounds from archive members", async () => {
+  const m = await fresh();
+  assert.deepEqual(
+    m.collectStudyMedia({
+      conditions: [
+        { soundBackground: "siren.wav" },
+        { soundBackground: "cafe/noise.wav" },
+        { soundBackground: "air raid #1.wav" },
+      ],
+    }),
+    ["sounds/siren.wav", "folders/cafe.zip", "sounds/air%20raid%20%231.wav"],
+  );
+});
+
 test("downloads once, reuses complete bytes offline, and rejects an unlisted URL", async () => {
   const m = await fresh();
   let calls = 0;

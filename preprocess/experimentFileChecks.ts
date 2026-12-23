@@ -17,6 +17,8 @@ import {
   FONT_FILES_MISSING,
   TEXT_FILES_MISSING,
   SOUND_FOLDER_MISSING,
+  SOUND_FILE_MISSING,
+  SOUND_BACKGROUND_INVALID,
   CODE_FILES_MISSING,
   IMAGE_FILES_MISSING,
   EMPTY_BLOCK_VALUES,
@@ -76,6 +78,7 @@ import {
   getImageFiles,
   getTargetSoundListFiles,
 } from "./folderStructureCheck";
+import { soundBackgroundResourceRequest } from "../components/soundBackgroundRef";
 import { createFontDataCache, type FontDataCache } from "./fontDataCache";
 import {
   canonical,
@@ -390,6 +393,40 @@ export const checkImageFolderPresence = async (
       return errorList;
     },
   );
+
+export const checkSoundBackgroundPresence = (
+  requestedValues: string[],
+  availability: ResourceAvailability<"sounds">,
+): Alert[] => {
+  const errors: Alert[] = [];
+  const looseFiles: string[] = [];
+  for (const raw of new Set(requestedValues)) {
+    const value = raw.trim();
+    if (!value) continue;
+    const request = soundBackgroundResourceRequest(value);
+    if (!request.ref) errors.push(SOUND_BACKGROUND_INVALID(value));
+    if (request.looseFile) looseFiles.push(request.looseFile);
+    // Explicit archive references are checked by checkSoundFolderPresence.
+  }
+  if (!looseFiles.length) return errors;
+
+  return [
+    ...errors,
+    ...checkResourcePresence(
+      availability,
+      [...new Set(looseFiles)],
+      ["soundBackground"],
+      (existingSoundList) => {
+        const missing = looseFiles.filter(
+          (file) => !existingSoundList.includes(file),
+        );
+        return missing.length
+          ? [SOUND_FILE_MISSING("soundBackground", missing)]
+          : [];
+      },
+    ),
+  ];
+};
 
 export const checkSoundFolderPresence = (
   requestedFolderList: any,

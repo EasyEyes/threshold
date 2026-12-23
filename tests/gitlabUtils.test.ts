@@ -400,9 +400,41 @@ describe("createOrUpdateCommonResources — unavailable previous listing", () =>
     );
     expect(JSON.parse(commitCall[1].body).actions[0].action).toBe("update");
   });
-});
 
-// ─── Cycle 3: getCommonResourcesNames finds repo via search ──────────────────
+  it("routes loose WAV/AAC uploads to sounds/", async () => {
+    const constants = jest.requireMock("../preprocess/constants") as any;
+    constants.resourcesFileTypes = ["sounds"];
+    constants.acceptableExtensions = { sounds: ["wav", "aac"] };
+    mockSearch.mockResolvedValue({ id: "42", name: "EasyEyesResources" });
+    const client = makeApiClient({});
+    mockLoadFromStorage.mockReturnValue(client);
+    const { fetchAllPages: mockFetchAllPages } = jest.requireMock(
+      "../preprocess/fetchAllPages",
+    );
+    mockFetchAllPages.mockResolvedValue([
+      { json: jest.fn().mockResolvedValue([]) },
+    ]);
+    const { getBase64Data } = jest.requireMock("../preprocess/fileUtils");
+    (getBase64Data as jest.Mock).mockResolvedValue("YXVkaW8=");
+
+    await createOrUpdateCommonResources(makeUser(), [
+      new File(["audio"], "siren.wav"),
+    ]);
+
+    const commitCall = client.apiRequest.mock.calls.find(([url]: [string]) =>
+      url.includes("/repository/commits"),
+    );
+    const actions = JSON.parse(commitCall[1].body).actions;
+    expect(actions).toEqual([
+      expect.objectContaining({
+        action: "create",
+        file_path: "sounds/siren.wav",
+        content: "YXVkaW8=",
+        encoding: "base64",
+      }),
+    ]);
+  });
+});
 
 describe("getCommonResourcesNames — finds EasyEyesResources via search", () => {
   it("returns empty resources when searchProjectByName returns null", async () => {
@@ -629,6 +661,7 @@ const resourceTypes = [
   "forms",
   "texts",
   "folders",
+  "sounds",
   "images",
   "code",
   "impulseResponses",
@@ -788,6 +821,7 @@ const allResourceTypes = [
   "forms",
   "texts",
   "folders",
+  "sounds",
   "images",
   "code",
   "impulseResponses",
@@ -1940,10 +1974,34 @@ describe("gatherRequestedResourceActions — uses searchProjectByName to find re
       expect.anything(),
     );
   });
+
+  it("fetches a requested loose sound into the study's sounds directory", async () => {
+    const constants = jest.requireMock("../preprocess/constants") as any;
+    constants.userRepoFiles.requestedSounds = ["siren.wav"];
+    const user = makeUser();
+    mockSearch.mockResolvedValue({ id: "42", name: "EasyEyesResources" });
+    mockLoadFromStorage.mockReturnValue(makeApiClient({}));
+
+    const result = await gatherRequestedResourceActions(user, false, null);
+
+    expect(result).toContainEqual({
+      action: "create",
+      file_path: "sounds/siren.wav",
+      content: "base64font",
+      encoding: "base64",
+    });
+    const { getBase64FileDataFromGitLab } = jest.requireMock(
+      "../preprocess/fileUtils",
+    );
+    expect(getBase64FileDataFromGitLab).toHaveBeenCalledWith(
+      42,
+      expect.stringContaining("sounds/siren.wav"),
+      expect.anything(),
+    );
+  });
 });
 
 // ─── gatherRequestedResourceActions — archive re-zipped inside a wrapping folder ───
-
 describe("gatherRequestedResourceActions — nested export archive", () => {
   let savedUserRepoFiles: any;
 

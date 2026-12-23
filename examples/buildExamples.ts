@@ -234,16 +234,17 @@ const constructForEXperiment = async (
     result = await compile();
   }
 
-  const { user } = result;
+  const { user, requestedResources: resources } = result;
   const experimentLanguage = user.currentExperiment?._language ?? "English";
   const languageDirection = user.currentExperiment?.languageDirection ?? "ltr";
 
-  console.log(color.dim("Requested FORMS"), result.requestedForms);
-  console.log(color.dim("Requested FONTS"), result.requestedFontList);
-  console.log(color.dim("Requested TEXTS"), result.requestedTextList);
-  console.log(color.dim("Requested FOLDERS"), result.requestedFolderList);
-  console.log(color.dim("Requested IMAGES"), result.requestedImageList);
-  console.log(color.dim("Requested CODE"), result.requestedCodeList);
+  console.log(color.dim("Requested FORMS"), resources.forms);
+  console.log(color.dim("Requested FONTS"), resources.fonts);
+  console.log(color.dim("Requested TEXTS"), resources.texts);
+  console.log(color.dim("Requested FOLDERS"), resources.folders);
+  console.log(color.dim("Requested SOUNDS"), resources.sounds);
+  console.log(color.dim("Requested IMAGES"), resources.images);
+  console.log(color.dim("Requested CODE"), resources.code);
 
   // Extract remote variable fonts from user.currentExperiment
   const remoteVariableFonts: string[] = [];
@@ -280,17 +281,17 @@ const constructForEXperiment = async (
 
   console.log(
     color.dim("Requested IMPULSE RESPONSES"),
-    result.requestedImpulseResponseList,
+    resources.impulseResponses,
   );
   console.log(
     color.dim("Requested FREQUENCY RESPONSES"),
-    result.requestedFrequencyResponseList,
+    resources.frequencyResponses,
   );
   console.log(
     color.dim("Requested TARGET SOUND LISTS"),
-    result.requestedTargetSoundLists,
+    resources.targetSoundLists,
   );
-  console.log(color.dim("Requested PHRASES"), result.requestedPhraseFile);
+  console.log(color.dim("Requested PHRASES"), resources.phraseFile);
   console.log(color.dim("Requested LANGUAGE"), experimentLanguage);
   console.log(color.dim("Requested LANGUAGE DIRECTION"), languageDirection);
 
@@ -443,19 +444,16 @@ const constructForEXperiment = async (
   // Copy ONLY the files this experiment requests. (Previously this copied
   // the entire shared dirs — 187MB fonts + 140MB folders — into every
   // generated example, ~366MB × 17 tables per `npm run examples`.)
-  copyRequested("fonts", dir, result.requestedFontList);
-  copyRequested("forms", dir, Object.values(result.requestedForms ?? {}));
-  copyRequested("texts", dir, result.requestedTextList);
-  copyRequested("folders", dir, result.requestedFolderList);
-  copyRequested("images", dir, result.requestedImageList);
-  copyRequested("code", dir, result.requestedCodeList);
-  copyRequested("impulseResponses", dir, result.requestedImpulseResponseList);
-  copyRequested(
-    "frequencyResponses",
-    dir,
-    result.requestedFrequencyResponseList,
-  );
-  copyRequested("targetSoundLists", dir, result.requestedTargetSoundLists);
+  copyRequested("fonts", dir, resources.fonts);
+  copyRequested("forms", dir, Object.values(resources.forms ?? {}));
+  copyRequested("texts", dir, resources.texts);
+  copyRequested("folders", dir, resources.folders);
+  copyRequested("sounds", dir, resources.sounds);
+  copyRequested("images", dir, resources.images);
+  copyRequested("code", dir, resources.code);
+  copyRequested("impulseResponses", dir, resources.impulseResponses);
+  copyRequested("frequencyResponses", dir, resources.frequencyResponses);
+  copyRequested("targetSoundLists", dir, resources.targetSoundLists);
   // models/ has no compile-time requested list (loaded on demand) — small, copy fully.
   copyFolder("../models", dir);
 

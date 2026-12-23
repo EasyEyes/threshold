@@ -4,7 +4,7 @@
  * (easyeyes.app/compiler). Parses the table exactly like the web entry point
  * (`preprocessExperimentFile` in preprocess/main.ts) and runs the SAME
  * validation checks, sourcing resources from local subfolders of
- * `resourcesRoot` (fonts/, forms/, texts/, folders/, images/, code/,
+ * `resourcesRoot` (fonts/, forms/, texts/, folders/, sounds/, images/, code/,
  * impulseResponses/, frequencyResponses/, targetSoundLists/, phrases/)
  * instead of the experimenter's EasyEyesResources GitLab repo.
  *
@@ -33,6 +33,11 @@ import type {
 
 import type { GlossaryCompilerAudit } from "../preprocess/glossaryAudit";
 import { loadLocalAnalysisIndex } from "./localAnalysisIndex";
+import {
+  emptyRequestedResources,
+  type CompilationStatus,
+  type RequestedResources,
+} from "../preprocess/compilationResult";
 
 export interface LocalCompileOptions {
   /** Optional saved completed audit; validated exactly like the API response. */
@@ -47,12 +52,7 @@ export interface LocalCompileOptions {
 
 export interface LocalCompileResult {
   user: any;
-  requestedForms: any;
-  requestedFontList: string[];
-  requestedTextList: string[];
-  requestedFolderList: string[];
-  requestedImageList: string[];
-  requestedCodeList: string[];
+  requestedResources: RequestedResources;
   fileStringList: string[][];
   /** Errors sorted by parameter name, exactly like the web compiler page. */
   blockingErrors: Alert[];
@@ -60,10 +60,6 @@ export interface LocalCompileResult {
   glossaryAuditVersionMismatch: boolean;
   /** Descriptions of web-compiler checks that cannot run locally. */
   skippedChecks: string[];
-  requestedImpulseResponseList: string[];
-  requestedFrequencyResponseList: string[];
-  requestedTargetSoundLists: string[];
-  requestedPhraseFile: string;
   tableName: string;
 }
 
@@ -164,21 +160,12 @@ const rejectedTableResult = (
   skippedChecks: string[],
 ): LocalCompileResult => ({
   user: {},
-  requestedForms: {},
-  requestedFontList: [],
-  requestedTextList: [],
-  requestedFolderList: [],
-  requestedImageList: [],
-  requestedCodeList: [],
+  requestedResources: emptyRequestedResources(),
   fileStringList: [],
   blockingErrors: [SPREADSHEET_REJECTED(tableName, error)],
   warnings: [],
   glossaryAuditVersionMismatch: false,
   skippedChecks,
-  requestedImpulseResponseList: [],
-  requestedFrequencyResponseList: [],
-  requestedTargetSoundLists: [],
-  requestedPhraseFile: "",
   tableName,
 });
 
@@ -198,6 +185,7 @@ export const compileExperimentTableLocally = async (
     forms: listDir(resourcesRoot, "forms"),
     texts: listDir(resourcesRoot, "texts"),
     folders: listDir(resourcesRoot, "folders"),
+    sounds: listDir(resourcesRoot, "sounds"),
     images: listDir(resourcesRoot, "images"),
     impulseResponses: listDir(resourcesRoot, "impulseResponses"),
     frequencyResponses: listDir(resourcesRoot, "frequencyResponses"),
@@ -244,19 +232,10 @@ export const compileExperimentTableLocally = async (
       easyeyesResources,
       (
         user: any,
-        requestedForms: any,
-        requestedFontList: string[],
-        requestedTextList: string[],
-        requestedFolderList: string[],
-        requestedImageList: string[],
-        requestedCodeList: string[],
+        requestedResources: RequestedResources,
         fileStringList: string[][],
         errorList: Alert[],
-        requestedImpulseResponseList: string[],
-        requestedFrequencyResponseList: string[],
-        requestedTargetSoundLists: string[],
-        requestedPhraseFile: string,
-        compileStatus: { glossaryAuditVersionMismatch: boolean },
+        compileStatus: CompilationStatus,
       ) => {
         // Same split + sort as the web compiler page (source/Table.js):
         // warnings never block; blocking errors sorted by parameter list,
@@ -270,22 +249,13 @@ export const compileExperimentTableLocally = async (
         });
         resolvePromise({
           user,
-          requestedForms,
-          requestedFontList,
-          requestedTextList,
-          requestedFolderList,
-          requestedImageList,
-          requestedCodeList,
+          requestedResources,
           fileStringList,
           blockingErrors,
           warnings,
           glossaryAuditVersionMismatch:
             compileStatus.glossaryAuditVersionMismatch,
           skippedChecks,
-          requestedImpulseResponseList,
-          requestedFrequencyResponseList,
-          requestedTargetSoundLists,
-          requestedPhraseFile,
           tableName,
         });
       },

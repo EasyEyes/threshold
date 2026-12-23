@@ -8,6 +8,7 @@ import {
   checkFontPresence,
   checkTextPresence,
   checkSoundFolderPresence,
+  checkSoundBackgroundPresence,
   checkCodePresence,
   checkImagePresence,
   checkImpulseResponsePresence,
@@ -37,6 +38,7 @@ import {
   getTextList,
   getCodeList,
   getFolderNames,
+  getSoundBackgroundValues,
   addNewInternalParam,
   getImageNames,
   getImpulseResponseList,
@@ -58,6 +60,7 @@ import {
   SPREADSHEET_REJECTED,
 } from "./alerts";
 import { splitIntoBlockFiles } from "./blockGen";
+import { soundBackgroundResourceRequest } from "../components/soundBackgroundRef";
 import {
   processTypekitFonts,
   validateGoogleFontVariableSettings,
@@ -98,6 +101,10 @@ import {
   type ResourceAvailabilities,
 } from "./resourceCatalog";
 import {
+  emptyRequestedResources,
+  type RequestedResources,
+} from "./compilationResult";
+import {
   resolveLanguageValues,
   resolveNamedValues,
   syncResolvedRows,
@@ -134,7 +141,7 @@ export const preprocessExperimentFile = async (
   } catch (error) {
     if (!(error instanceof SpreadsheetError)) throw error;
     errors.push(SPREADSHEET_REJECTED(file.name, error));
-    await callback(user, {}, [], [], [], [], [], [], errors, [], [], [], "", {
+    await callback(user, emptyRequestedResources(), [], errors, {
       glossaryAuditVersionMismatch: false,
     });
     return;
@@ -1038,6 +1045,21 @@ export const prepareExperimentFileForThreshold = async (
 
     // ! validate requested Folders;
     const folderList: any = getFolderNames(parsed);
+    const soundBackgroundValues = getSoundBackgroundValues(parsed);
+    const requestedSoundList: string[] = [
+      ...new Set(
+        soundBackgroundValues
+          .map((value) => soundBackgroundResourceRequest(value).looseFile)
+          .filter((file): file is string => Boolean(file)),
+      ),
+    ];
+    if (validateResourcesBool)
+      errors.push(
+        ...checkSoundBackgroundPresence(
+          soundBackgroundValues,
+          availability.sounds,
+        ),
+      );
     const maskerAndTargetFolders: any = {
       maskerSoundFolder: folderList.maskerSoundFolder,
       targetSoundFolder: folderList.targetSoundFolder,
@@ -1297,25 +1319,24 @@ export const prepareExperimentFileForThreshold = async (
     }
 
     /* --------------------------------- Errors --------------------------------- */
+    const requestedResources: RequestedResources = {
+      forms: requestedForms,
+      fonts: requestedFontList,
+      texts: requestedTextList,
+      folders: requestedFolderList,
+      sounds: requestedSoundList,
+      images: requestedImageList,
+      code: requestedCodeList,
+      impulseResponses: requestedImpulseResponseList,
+      frequencyResponses: requestedFrequencyResponseList,
+      targetSoundLists: requestedTargetSoundLists,
+      phraseFile: requestedPhraseFile,
+      namedPhraseFile: requestedNamedPhraseFile,
+    };
     // Warnings (kind === "warning") do not block compilation; only real errors do.
     const hasBlockingError = errors.some((e: any) => e.kind === "error");
     if (hasBlockingError) {
-      await deliverResult(
-        user,
-        requestedForms,
-        requestedFontList,
-        requestedTextList,
-        requestedFolderList,
-        requestedImageList,
-        requestedCodeList,
-        [],
-        errors,
-        requestedImpulseResponseList,
-        requestedFrequencyResponseList,
-        requestedTargetSoundLists,
-        requestedPhraseFile,
-        { ...compileStatus, requestedNamedPhraseFile },
-      );
+      await deliverResult(user, requestedResources, [], errors, compileStatus);
     } else {
       durations.currentDuration = EstimateDurationForScientistPage(parsed);
       durations._online2Minutes =
@@ -1343,21 +1364,12 @@ export const prepareExperimentFileForThreshold = async (
       ).compatibilityRequirements[0];
       await deliverResult(
         user,
-        requestedForms,
-        requestedFontList,
-        requestedTextList,
-        requestedFolderList,
-        requestedImageList,
-        requestedCodeList,
+        requestedResources,
         splitIntoBlockFiles(df, space),
         // Pass through any non-blocking warnings so they are shown to the
         // experimenter even though compilation proceeded normally.
         errors.filter((e: any) => e.kind === "warning"),
-        requestedImpulseResponseList,
-        requestedFrequencyResponseList,
-        requestedTargetSoundLists,
-        requestedPhraseFile,
-        { ...compileStatus, requestedNamedPhraseFile },
+        compileStatus,
       );
     }
   } catch (e: any) {
@@ -1377,18 +1389,9 @@ export const prepareExperimentFileForThreshold = async (
     });
     await deliverResult(
       user,
-      {},
-      [],
-      [],
-      [],
-      [],
-      [],
+      emptyRequestedResources(),
       [],
       errors,
-      [],
-      [],
-      [],
-      "",
       compileStatus,
     );
   }

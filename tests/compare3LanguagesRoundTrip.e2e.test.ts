@@ -191,7 +191,7 @@ describe("Compare3Languages source archive round trip", () => {
     const zipBuffer = await buildSourceArchive(true);
     const result = await compileFromArchive(zipBuffer, TABLE);
     expect(result.blockingErrors).toEqual([]);
-    expect(result.requestedTextList).toEqual(
+    expect(result.requestedResources.texts).toEqual(
       expect.arrayContaining(URDU_CORPORA),
     );
   }, 60000);

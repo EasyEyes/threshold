@@ -58,6 +58,7 @@ import {
   IMAGE_FOLDER_INVALID_NUMBER_OF_FILES,
   IMAGE_FOLDER_INVALID_NUMBER_OF_OPTIONS,
   INVALID_FOLDER_STRUCTURE,
+  SOUND_BACKGROUND_ARCHIVE_MEMBER_INVALID,
   VOCODER_FOLDER_INVALID_STRUCTURE,
   VOCODER_FOLDER_MISSING_PHRASE_CONTENT,
   VOCODER_TALKER_COLLISION,
@@ -78,6 +79,7 @@ import {
   vocoderPhraseCategories,
   vocoderWordPairOptions,
 } from "../components/vocoderPhraseScript";
+import { matchingSoundBackgroundArchiveEntries } from "../components/soundBackgroundRef";
 import {
   folderStructureRequestKey,
   type FolderStructureFile,
@@ -657,6 +659,33 @@ export const getFontFilesForValidationLocal = async (
   return await readFilesAsArrayBuffers(fontDirectory, fontNames);
 };
 
+const folderStructureCheckSoundBackground = async (
+  folder: FolderStructureFile,
+): Promise<Alert | null> => {
+  const fileName = folder.soundBackgroundFile;
+  if (!fileName) return null;
+  const archiveName = `${folder.folderName}.zip`;
+  try {
+    const zip = await new JSZip().loadAsync(folder.file, { base64: true });
+    const matches = matchingSoundBackgroundArchiveEntries(
+      Object.keys(zip.files),
+      fileName,
+    );
+    if (matches.length === 1) return null;
+    return SOUND_BACKGROUND_ARCHIVE_MEMBER_INVALID(
+      archiveName,
+      fileName,
+      matches.length === 0 ? "missing" : "ambiguous",
+    );
+  } catch {
+    return SOUND_BACKGROUND_ARCHIVE_MEMBER_INVALID(
+      archiveName,
+      fileName,
+      "unreadable",
+    );
+  }
+};
+
 //folders Object[]:  [{name: "", file: File}, {name: "", file: File}]
 export const folderStructureCheck = async (
   folders: FolderStructureFile[],
@@ -667,7 +696,10 @@ export const folderStructureCheck = async (
 
   await Promise.all(
     (folders as FolderStructureFile[]).map(async (folder) => {
-      if (folder.targetKind === "sound") {
+      if (folder.parameter === "soundBackground") {
+        const error = await folderStructureCheckSoundBackground(folder);
+        if (error) errors.push(error);
+      } else if (folder.targetKind === "sound") {
         const error = await folderStructureCheckSound(folder);
         if (error) errors.push(error);
       } else if (folder.targetKind === "vocoderPhrase") {

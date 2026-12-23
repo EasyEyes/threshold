@@ -10,6 +10,7 @@
  *
  * @jest-environment node
  */
+import JSZip from "jszip";
 import { glossaryAuditFixture } from "./helpers/glossaryAudit";
 import { localCompileTestOptions } from "./helpers/localCompile";
 import { phraseAnalysisIndexFixture } from "./helpers/phraseAnalysis";
@@ -69,6 +70,15 @@ const writeResource = (rel: string, content: string | Buffer): void => {
   const p = path.join(tmpRoot, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, content);
+};
+
+const makeSoundArchive = async (
+  files: Record<string, string>,
+): Promise<Buffer> => {
+  const zip = new JSZip();
+  for (const [name, contents] of Object.entries(files))
+    zip.file(name, contents);
+  return zip.generateAsync({ type: "nodebuffer" });
 };
 
 const compile = async (tablePath: string) =>
@@ -149,6 +159,23 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
     const result = await compile(table);
     expect(errorNames(result)).toEqual([]);
     expect(result.fileStringList.length).toBeGreaterThan(0);
+  });
+
+  it("loose soundBackground compiles, requests sounds/, and preserves the public value", async () => {
+    writeResource("sounds/siren.wav", "audio bytes");
+    const table = writeTable(
+      "loose-background.csv",
+      makeTable({ soundBackground: "siren.wav" }),
+    );
+    const result = await compile(table);
+    expect(errorNames(result)).toEqual([]);
+    expect(result.requestedResources.sounds).toEqual(["siren.wav"]);
+    expect(result.requestedResources.folders).toEqual([]);
+    const block = result.fileStringList.find(
+      ([, name]) => name === "block_1.csv",
+    )?.[0];
+    expect(block).toContain("siren.wav");
+    expect(block).not.toContain("siren.zip/siren.wav");
   });
 
   it("xlsx and csv of the same table compile identically", async () => {
@@ -338,7 +365,7 @@ describe("GREEN: valid tables compile clean (preserve current behavior)", () => 
     const result = await compile(table);
 
     expect(errorNames(result)).not.toContain("Form file is missing");
-    expect(result.requestedForms).toEqual({
+    expect(result.requestedResources.forms).toEqual({
       consentForm: "Consent.pdf",
       debriefForm: "Debrief.pdf",
     });
@@ -399,6 +426,102 @@ describe("RED: resource-presence checks must run locally (web parity)", () => {
     );
     const result = await compile(table);
     expect(errorNames(result)).toContain("JavaScript code file is missing");
+  });
+
+  it("legacy bare soundBackground ZIP alone is missing, with a migration hint", async () => {
+    writeResource("folders/siren.zip", "legacy zip");
+    const table = writeTable(
+      "legacy-background.csv",
+      makeTable({ soundBackground: "siren.wav" }),
+    );
+    const result = await compile(table);
+    expect(errorNames(result)).toContain("Sound file not found");
+    expect(result.blockingErrors[0].hint).toContain("siren.zip/siren.wav");
+    expect(result.fileStringList).toEqual([]);
+  });
+
+  it("bare soundBackground uses a present loose file without inspecting the same-stem ZIP", async () => {
+    writeResource("sounds/siren.wav", "loose audio");
+    writeResource("folders/siren.zip", "unrelated archive");
+    const table = writeTable(
+      "unambiguous-background.csv",
+      makeTable({ soundBackground: "siren.wav" }),
+    );
+    const result = await compile(table);
+    expect(errorNames(result)).toEqual([]);
+    expect(result.requestedResources.sounds).toEqual(["siren.wav"]);
+    expect(result.fileStringList.length).toBeGreaterThan(0);
+  });
+
+  it("explicit soundBackground archive requests folders/ without a loose sound", async () => {
+    writeResource(
+      "folders/cafe.zip",
+      await makeSoundArchive({ "noise.wav": "audio bytes" }),
+    );
+    const table = writeTable(
+      "archive-background.csv",
+      makeTable({ soundBackground: "cafe/noise.wav" }),
+    );
+    const result = await compile(table);
+    expect(errorNames(result)).toEqual([]);
+    expect(result.requestedResources.sounds).toEqual([]);
+    expect(result.requestedResources.folders).toEqual(["cafe.zip"]);
+    expect(result.fileStringList[0][0]).toContain("cafe/noise.wav");
+  });
+
+  it("rejects an existing background archive that lacks the requested member", async () => {
+    writeResource(
+      "folders/cafe.zip",
+      await makeSoundArchive({ "other.wav": "audio bytes" }),
+    );
+    const table = writeTable(
+      "missing-background-member.csv",
+      makeTable({ soundBackground: "cafe/noise.wav" }),
+    );
+
+    const result = await compile(table);
+
+    expect(result.blockingErrors).not.toEqual([]);
+    expect(result.blockingErrors[0]?.message).toContain("noise.wav");
+    expect(result.fileStringList).toEqual([]);
+  });
+
+  it("rejects ambiguous background archive members during compilation", async () => {
+    writeResource(
+      "folders/cafe.zip",
+      await makeSoundArchive({
+        "one/noise.wav": "first",
+        "two/noise.wav": "second",
+      }),
+    );
+    const table = writeTable(
+      "ambiguous-background-member.csv",
+      makeTable({ soundBackground: "cafe/noise.wav" }),
+    );
+
+    const result = await compile(table);
+
+    expect(
+      result.blockingErrors.some((error) => /ambiguous/i.test(error.message)),
+    ).toBe(true);
+    expect(result.fileStringList).toEqual([]);
+  });
+
+  it("rejects an unreadable background archive during compilation", async () => {
+    writeResource("folders/cafe.zip", "not a zip");
+    const table = writeTable(
+      "unreadable-background-archive.csv",
+      makeTable({ soundBackground: "cafe/noise.wav" }),
+    );
+
+    const result = await compile(table);
+
+    expect(
+      result.blockingErrors.some((error) =>
+        /could not be read/i.test(error.message),
+      ),
+    ).toBe(true);
+    expect(result.fileStringList).toEqual([]);
   });
 
   it("missing sound folder zip → Sound folder is missing", async () => {

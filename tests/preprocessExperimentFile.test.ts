@@ -38,7 +38,7 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
     );
 
     expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback.mock.calls[0][8]).toEqual([
+    expect(callback.mock.calls[0][3]).toEqual([
       expect.objectContaining({
         name: "Spreadsheet has multiple tables",
         kind: "error",
@@ -47,7 +47,7 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
       }),
     ]);
     // No blocks were generated.
-    expect(callback.mock.calls[0][7]).toEqual([]);
+    expect(callback.mock.calls[0][2]).toEqual([]);
   });
 
   it("reports an unsupported extension", async () => {
@@ -63,7 +63,7 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
       callback,
     );
 
-    expect(callback.mock.calls[0][8]).toEqual([
+    expect(callback.mock.calls[0][3]).toEqual([
       expect.objectContaining({ name: "Unsupported spreadsheet format" }),
     ]);
   });
@@ -84,13 +84,13 @@ describe("preprocessExperimentFile spreadsheet formats", () => {
       );
 
       expect(callback).toHaveBeenCalledTimes(1);
-      expect(callback.mock.calls[0][8]).toEqual([
+      expect(callback.mock.calls[0][3]).toEqual([
         expect.objectContaining({
           name: "Cannot read spreadsheet",
           kind: "error",
         }),
       ]);
-      expect(callback.mock.calls[0][7]).toEqual([]);
+      expect(callback.mock.calls[0][2]).toEqual([]);
     },
   );
 });

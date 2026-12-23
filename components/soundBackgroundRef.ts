@@ -1,35 +1,85 @@
-/**
- * soundBackground names a file inside a zip in EasyEyesResources `folders/`.
- * `cafe/noise.wav` is `folders/cafe.zip` → `noise.wav`.
- * `cafe.wav` is `folders/cafe.zip` → a file named cafe.
- */
-export interface SoundBackgroundRef {
-  folder: string;
-  file: string;
-}
+import { hasAudioExtension } from "./audioFile";
 
-const AUDIO_EXT = /\.(wav|aac)$/i;
+/**
+ * A bare filename names a loose sound in EasyEyesResources `sounds/`.
+ * `cafe/noise.wav` names `noise.wav` inside `folders/cafe.zip`.
+ * There is deliberately no implicit bare-filename → same-stem-ZIP fallback.
+ */
+export type SoundBackgroundRef =
+  | { kind: "loose"; file: string }
+  | { kind: "archive"; folder: string; file: string };
+
+const safeRelativePath = (value: string): boolean =>
+  value.length > 0 &&
+  !value.startsWith("/") &&
+  !value.includes("\\") &&
+  !value.split("/").some((part) => !part || part === "." || part === "..");
 
 export const parseSoundBackground = (
   value: unknown,
 ): SoundBackgroundRef | null => {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  if (!trimmed) return null;
+  if (!trimmed || !safeRelativePath(trimmed)) return null;
   const slash = trimmed.indexOf("/");
-  if (slash >= 0) {
-    const folder = trimmed
-      .slice(0, slash)
-      .replace(/\.zip$/i, "")
-      .trim();
-    const file = trimmed.slice(slash + 1).trim();
-    if (!folder || !file) return null;
-    return { folder, file };
-  }
-  const folder = trimmed.replace(/\.zip$/i, "").replace(AUDIO_EXT, "");
-  if (!folder) return null;
-  return { folder, file: trimmed };
+  if (slash < 0)
+    return hasAudioExtension(trimmed) ? { kind: "loose", file: trimmed } : null;
+
+  const folder = trimmed
+    .slice(0, slash)
+    .replace(/\.zip$/i, "")
+    .trim();
+  const file = trimmed.slice(slash + 1).trim();
+  if (!folder || !safeRelativePath(file) || !hasAudioExtension(file))
+    return null;
+  return { kind: "archive", folder, file };
 };
+
+/** The one media URL preloaded and fetched for a parsed reference. */
+export const soundBackgroundMediaPath = (ref: SoundBackgroundRef): string =>
+  ref.kind === "loose"
+    ? `sounds/${encodeURIComponent(ref.file)}`
+    : `folders/${encodeURIComponent(ref.folder)}.zip`;
+
+/** Resource locations derived once for compiler, Studio, and source export. */
+export interface SoundBackgroundResourceRequest {
+  ref: SoundBackgroundRef | null;
+  looseFile: string | null;
+  archiveFolder: string | null;
+}
+
+export const soundBackgroundResourceRequest = (
+  value: unknown,
+): SoundBackgroundResourceRequest => {
+  const ref = parseSoundBackground(value);
+  return {
+    ref,
+    looseFile: ref?.kind === "loose" ? ref.file : null,
+    archiveFolder: ref?.kind === "archive" ? ref.folder : null,
+  };
+};
+
+/**
+ * Exact, case-sensitive member-path matches. A single wrapping directory is
+ * tolerated, so `noise.wav` matches both `noise.wav` and `cafe/noise.wav`.
+ * Multiple matches are returned together and must be rejected as ambiguous.
+ */
+export const matchingSoundBackgroundArchiveEntries = (
+  entryNames: string[],
+  file: string,
+): string[] =>
+  entryNames.filter((name) => {
+    const base = name.split("/").pop() ?? "";
+    if (
+      !name ||
+      name.endsWith("/") ||
+      /__MACOSX/i.test(name) ||
+      base.startsWith(".") ||
+      !hasAudioExtension(name)
+    )
+      return false;
+    return name === file || name.endsWith(`/${file}`);
+  });
 
 export type SoundBackgroundPhase = "preStimulus" | "stimulus" | "response";
 

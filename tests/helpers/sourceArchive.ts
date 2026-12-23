@@ -14,10 +14,11 @@ import { buildArchiveResources } from "../../preprocess/archiveResources";
 import { isResourceReferenced } from "../../preprocess/exportBeforeCompile";
 import { parseSpreadsheetBytes } from "../../preprocess/spreadsheet/spreadsheet";
 import type { Alert } from "../../preprocess/alerts";
+import type { RequestedResources } from "../../preprocess/compilationResult";
 
 export interface ArchiveCompileResult {
   blockingErrors: Alert[];
-  requestedTextList: string[];
+  requestedResources: RequestedResources;
   blockFileCount: number;
 }
 
@@ -63,18 +64,13 @@ export const compileFromArchive = async (
       easyeyesResources,
       (
         _user: any,
-        _requestedForms: any,
-        _fonts: string[],
-        requestedTextList: string[],
-        _folders: string[],
-        _images: string[],
-        _code: string[],
+        requestedResources: RequestedResources,
         fileStringList: string[][],
         errorList: Alert[],
       ) => {
         resolvePromise({
           blockingErrors: errorList.filter((e) => e.kind === "error"),
-          requestedTextList,
+          requestedResources,
           blockFileCount: fileStringList.length,
         });
       },

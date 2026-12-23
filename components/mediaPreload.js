@@ -1,4 +1,8 @@
 import { readi18nPhrases } from "./readPhrases.js";
+import {
+  parseSoundBackground,
+  soundBackgroundMediaPath,
+} from "./soundBackgroundRef.ts";
 
 // Session-owned media bytes: consumers never depend on HTTP cache retention.
 const entries = new Map();
@@ -30,14 +34,8 @@ export const collectStudyMedia = (reader) => {
     add("targetSoundFolder", "folders/", ".zip");
     add("maskerSoundFolder", "folders/", ".zip");
     const background = get("soundBackground");
-    if (typeof background === "string" && background.trim()) {
-      const head = background
-        .trim()
-        .split("/")[0]
-        .replace(/\.zip$/i, "");
-      const folder = head.replace(/\.(wav|aac)$/i, "");
-      if (folder) urls.add(`folders/${folder}.zip`);
-    }
+    const backgroundRef = parseSoundBackground(background);
+    if (backgroundRef) urls.add(soundBackgroundMediaPath(backgroundRef));
     add("targetSoundList", "targetSoundLists/");
     add("showImage", "images/");
   }

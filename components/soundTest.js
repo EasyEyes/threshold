@@ -1,4 +1,5 @@
 import { fetchMedia } from "./mediaPreload.js";
+import { hasAudioExtension, stripAudioExtension } from "./audioFile";
 import JSZip from "jszip";
 import { renderMarkdown } from "./markdownInline";
 import {
@@ -648,10 +649,9 @@ const populateSoundFiles = async (
             zip.forEach((relativePath, zipEntry) => {
               var name = zipEntry.name;
 
-              const ext = name.substring(name.lastIndexOf(".") + 1);
-              if (ext !== "wav" && ext !== "aac") return;
+              if (!hasAudioExtension(name)) return;
 
-              name = name.substring(0, name.lastIndexOf("."));
+              name = stripAudioExtension(name);
               soundFiles.push({
                 name: name,
                 file: zipEntry.async("arraybuffer").then((data) => {
@@ -687,10 +687,9 @@ const populateSoundFiles = async (
             zip.forEach((relativePath, zipEntry) => {
               var name = zipEntry.name;
 
-              const ext = name.substring(name.lastIndexOf(".") + 1);
-              if (ext !== "wav" && ext !== "aac") return;
+              if (!hasAudioExtension(name)) return;
 
-              name = name.substring(0, name.lastIndexOf("."));
+              name = stripAudioExtension(name);
               soundFiles.push({
                 name: name,
                 file: zipEntry.async("arraybuffer").then((data) => {
