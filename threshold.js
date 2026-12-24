@@ -405,6 +405,7 @@ import {
 import { preparePopup } from "./components/popup.js";
 import { mountParticipantApp } from "./src/app/bootstrap";
 import { createParticipantUI } from "./src/engine/participantUI";
+import { isBreakDeviceStudy } from "./src/engine/breakPilot";
 import { showReactBreak } from "./src/features/break/showReactBreak";
 // Take a break
 import {
@@ -1039,12 +1040,18 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
   // ! POPUPS for take a break & proportion correct
   preparePopup(rc.language.value, thisExperimentInfo.name);
+  const reactBreakEnabled = simulateActive
+    ? window.__SIM_OPTIONS__?.reactBreak === true
+    : import.meta.env.DEV &&
+      import.meta.env.MODE === "development" &&
+      isBreakDeviceStudy(
+        import.meta.env.VITE_VERIFY_REACT_BREAK,
+        window.location,
+      );
   const participantUI = createParticipantUI(
     thisExperimentInfo.name,
     participantApp,
-    simulateActive && window.__SIM_OPTIONS__?.reactBreak === true
-      ? { breakScreen: showReactBreak }
-      : {},
+    reactBreakEnabled ? { breakScreen: showReactBreak } : {},
   );
   prepareTrialBreakProgressBar();
 

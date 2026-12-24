@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import Papa from "papaparse";
 import { ensureSimTableBuilt } from "../sim/e2e/helpers/runSimTable";
@@ -7,11 +7,11 @@ const name = "letter-repeated-breaks-sim";
 const dialog = "#participant-ui-root [data-renderer=react]";
 test.setTimeout(120_000);
 test.beforeAll(() => ensureSimTableBuilt({ name }));
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
+async function openStudy(page: Page, reactBreak = true) {
+  await page.addInitScript((pilot) => {
     const w = window as any;
     w.__SIM_SEED__ = 1;
-    w.__SIM_OPTIONS__ = { reactBreak: true };
+    if (pilot) w.__SIM_OPTIONS__ = { reactBreak: true };
     // The simulator drives the trials. Playwright owns all break and pause
     // actions, including the optional feedback prompt on the Quit path.
     window.addEventListener(
@@ -20,7 +20,9 @@ test.beforeEach(async ({ page }) => {
         if (
           !event.isTrusted &&
           event.key === "Enter" &&
-          document.querySelector("#participant-ui-root [role=dialog]")
+          document.querySelector(
+            '.popup-container[data-visit-id][data-ready="true"]',
+          )
         )
           event.stopImmediatePropagation();
       },
@@ -32,25 +34,29 @@ test.beforeEach(async ({ page }) => {
         if (
           !event.isTrusted &&
           (event.target as Element)?.closest?.(
-            "#ee-interaction-pause, .ee-why-quit-popup, #participant-ui-root",
+            "#ee-interaction-pause, .ee-why-quit-popup, .popup-container[data-visit-id]",
           )
         )
           event.stopImmediatePropagation();
       },
       true,
     );
-  });
+  }, reactBreak);
   await page.goto(
     `/examples/generated/${name}/index.html?preview-deploy=https://easyeyes.app`,
     { waitUntil: "commit" },
   );
-  await expect(page.locator(dialog)).toBeVisible({ timeout: 75000 });
-});
+  const first = page.locator(
+    reactBreak ? dialog : ".popup-container[data-visit-id]:visible",
+  );
+  await expect(first).toBeVisible({ timeout: 75000 });
+  return first;
+}
 
 test("B6/B7: pause preserves the first visit and a recalibration restart discards the next one", async ({
   page,
 }) => {
-  const first = page.locator(dialog);
+  const first = await openStudy(page);
   const id = await first.getAttribute("data-visit-id");
   await expect(first).toBeFocused();
   await page.evaluate(() => document.exitFullscreen());
@@ -94,6 +100,7 @@ test("B6/B7: pause preserves the first visit and a recalibration restart discard
 test("B4/B5/B11: quit on a break produces one termination row and releases the next key", async ({
   page,
 }) => {
+  await openStudy(page);
   const saves: string[] = [];
   page.on("download", (d) => saves.push(d.suggestedFilename()));
   await page.evaluate(() => document.exitFullscreen());
@@ -121,4 +128,28 @@ test("B4/B5/B11: quit on a break produces one termination row and releases the n
     ),
   ).toBe(true);
   expect(saves.filter((file) => file.endsWith(".csv"))).toHaveLength(1);
+});
+
+test("V5/B7: a fresh legacy run discards the break when recalibration finishes", async ({
+  page,
+}) => {
+  const active = await openStudy(page, false);
+  await page.evaluate(() =>
+    (window as any).__recalibrationHooks.onRecalibrateStart(),
+  );
+  await expect(active).toHaveAttribute("data-ready", "true");
+  await page.keyboard.press("Enter");
+  await expect(active).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__recalibrationHooks.onRecalibrateEnd(),
+  );
+  await expect(active).toHaveCount(0);
+  await expect(active).toBeVisible({ timeout: 25000 });
+  expect(
+    await page.evaluate(() => (window as any).__simEePopupVisits),
+  ).toMatchObject([
+    { renderer: "legacy", kind: "break", outcome: "cancelled" },
+    { renderer: "legacy", kind: "break" },
+  ]);
+  expect(await page.evaluate(() => (window as any).__getBlockNumber())).toBe(1);
 });

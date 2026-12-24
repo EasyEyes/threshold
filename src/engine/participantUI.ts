@@ -50,7 +50,7 @@ export function createParticipantUI(
         !!delay || !canClick(responseType),
         !!delay,
       );
-      const proceeded = await addPopupLogic(
+      const result = await addPopupLogic(
         keyName,
         responseType,
         null,
@@ -58,7 +58,8 @@ export function createParticipantUI(
         language,
         delay,
       );
-      return { kind: proceeded ? "completed" : "terminated" };
+      if (result === "restarted") return { kind: "restarted" };
+      return { kind: result ? "completed" : "terminated" };
     } catch (error) {
       return { kind: "failed", error };
     }

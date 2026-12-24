@@ -362,3 +362,35 @@ test("B5: stopping a summary quits before resetting the block counters", async (
   disposeStudyInteractions();
   await expect(result).resolves.toBe("quit");
 });
+
+test.each([125, 500])(
+  "V5/B7: legacy fallback abandons a break at %i ms without quitting or affecting the summary",
+  async (elapsed) => {
+    const ui = createParticipantUI(keyName, undefined);
+    const keypad = makeKeypad();
+    const previous = keypad.receiver.onData;
+    const request = {
+      title: "Break",
+      subText: "Proceed",
+      responseType: 6,
+      language: "fr",
+      minimumDurationMs: 500,
+      keypad,
+    };
+    const pending = ui.showBreak(request);
+    const oldReturn = keypad.receiver.onData;
+    await jest.advanceTimersByTimeAsync(elapsed);
+    ui.restartBlock();
+    expect(container.style.display).toBe("none");
+    await expect(pending).resolves.toEqual({ kind: "restarted" });
+    expect(keypad.receiver.onData).toBe(previous);
+    expect(status.currentFunction).toBe("trialRoutineEnd");
+    const summary = ui.showBlockSummary({ ...request, title: "Summary" });
+    ui.restartBlock();
+    oldReturn({ response: "return" });
+    await jest.advanceTimersByTimeAsync(500);
+    expect(container.style.display).toBe("block");
+    press("Enter");
+    await expect(summary).resolves.toEqual({ kind: "completed" });
+  },
+);

@@ -5,6 +5,7 @@ import { canClick, canType } from "./response";
 import { hideCursor, safeExecuteFunc, showCursor } from "./utils";
 import { status } from "./global";
 import { interactionInputIsBlocked } from "./interaction/inputGate";
+import { isRecalibrationActive } from "./recalibration";
 import { cancelPopupVisit, openPopupVisit } from "./interaction/popupVisit";
 import { renderMarkdown } from "./markdownInline";
 
@@ -73,7 +74,7 @@ export const showPopup = (
  * @param {import("./keypad").KeypadHandler | undefined} keypad
  * @param {string} L
  * @param {{ minimumDurationMs: number, subText: string }} [delay]
- * @returns {Promise<boolean>} True only for Proceed.
+ * @returns {Promise<boolean | "restarted">} Only true invokes Proceed.
  */
 export const addPopupLogic = async (
   keyName,
@@ -99,11 +100,12 @@ export const addPopupLogic = async (
       delay ? "break" : "summary",
       "legacy",
       () => finish(false),
+      delay ? () => finish("restarted") : undefined,
     );
     container.dataset.visitId = String(visit.id);
     container.dataset.ready = "false";
 
-    const finish = (proceeded, error) => {
+    const finish = (result, error) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
@@ -118,12 +120,18 @@ export const addPopupLogic = async (
       if (restoreCursor) hideCursor();
       if (document.activeElement === button && previousFocus?.isConnected)
         previousFocus.focus({ preventScroll: true });
-      visit.close(error ? "failed" : proceeded ? "completed" : "cancelled");
+      visit.close(
+        error ? "failed" : result === true ? "completed" : "cancelled",
+      );
       if (error) reject(error);
-      else resolve(proceeded);
+      else resolve(result);
     };
     const acceptsInput = () =>
-      ready && !finished && !status.terminated && !interactionInputIsBlocked();
+      ready &&
+      !finished &&
+      !status.terminated &&
+      !(delay && isRecalibrationActive()) &&
+      !interactionInputIsBlocked();
     const proceed = () => {
       if (acceptsInput()) finish(true);
     };
@@ -178,8 +186,8 @@ export const addPopupLogic = async (
     } catch (error) {
       finish(false, error);
     }
-  }).then((proceeded) => {
-    if (proceeded) safeExecuteFunc(func);
-    return proceeded;
+  }).then((result) => {
+    if (result === true) safeExecuteFunc(func);
+    return result;
   });
 };
