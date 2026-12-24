@@ -2,6 +2,8 @@ import { skipTrialOrBlock, status, thisExperimentInfo, rc } from "./global";
 import { loggerText } from "./utils";
 import { paramReader } from "../parameters/paramReader.ts";
 import { readi18nPhrases } from "./readPhrases";
+import { interactionInputIsBlocked } from "./interaction/inputGate";
+import { onStudyTermination } from "./interaction/termination";
 
 /**
  * Isolate trial skipping behavior, so that it can be used in the modal enviroment
@@ -37,33 +39,37 @@ export const handleResponseTimeoutSec = (frameN, t) => {
   }
 };
 
-/**
- * Create button, for fixation screen, as controlled by responseSkipButtonBool.
- */
+let disposeSkipButton;
+
 export const addSkipTrialButton = () => {
+  removeSkipTrialButton();
   const responseSkipTrialButtonBool = paramReader.read(
     "responseSkipTrialButtonBool",
     status.block_condition,
   );
-  if (
-    responseSkipTrialButtonBool &&
-    !document.getElementById("skipTrialButton")
-  ) {
+  if (responseSkipTrialButtonBool && !status.terminated) {
     const button = document.createElement("button");
     button.id = "skipTrialButton";
     button.className =
       "btn btn-outline-secondary threshold-button threshold-beep-button";
     const label = readi18nPhrases("T_skipTrial", rc.language.value);
     button.innerText = label;
-    button.addEventListener("click", skipTrial);
+    const onClick = () => {
+      if (!interactionInputIsBlocked()) skipTrial();
+    };
+    button.addEventListener("click", onClick);
     document.body.appendChild(button);
+    disposeSkipButton = () => {
+      disposeSkipButton = undefined;
+      unregister();
+      button.removeEventListener("click", onClick);
+      button.remove();
+    };
+    const unregister = onStudyTermination(disposeSkipButton);
   }
 };
-/**
- * Remove responseSkipButtonBool button.
- */
 export const removeSkipTrialButton = () => {
-  document.getElementById("skipTrialButton")?.remove();
+  disposeSkipButton?.();
 };
 
 export const createSkipBlockKeyHandler = () => {

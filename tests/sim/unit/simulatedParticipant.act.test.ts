@@ -595,6 +595,31 @@ describe("act — EasyEyes take-a-break popup", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  test("uses the ready React button inside the active visit without relying on onclick or a legacy ID", () => {
+    const button = buildPopup("study");
+    const container = button.parentElement!;
+    container.removeAttribute("id");
+    container.dataset.renderer = "react";
+    container.dataset.visitId = "12";
+    container.dataset.ready = "false";
+    button.removeAttribute("id");
+    button.onclick = null;
+    const clicks = jest.fn();
+    const keydown = jest.fn();
+    button.addEventListener("click", clicks);
+    document.addEventListener("keydown", keydown);
+    try {
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(clicks).not.toHaveBeenCalled();
+      container.dataset.ready = "true";
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(clicks).toHaveBeenCalledTimes(1);
+      expect(keydown).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", keydown);
+    }
+  });
+
   test("still clicks the legacily-named threshold popup", () => {
     const btn = buildPopup("threshold");
     const spy = jest.spyOn(btn, "click");
@@ -690,6 +715,19 @@ describe("dialogDomSignature — EasyEyes popup re-arms the polling key", () => 
   test("visible popup with hidden Proceed → ee:<id>:0", () => {
     buildPopup("studyA");
     expect(dialogDomSignature(null)).toBe("ee:studyA-container:0");
+  });
+
+  test("a new visit and its readiness re-arm the same popup host", () => {
+    const { wrapper, btn } = buildPopup("studyA");
+    btn.style.display = "block";
+    wrapper.dataset.visitId = "1";
+    wrapper.dataset.ready = "false";
+    const waiting = dialogDomSignature(null);
+    wrapper.dataset.ready = "true";
+    const ready = dialogDomSignature(null);
+    expect(ready).not.toEqual(waiting);
+    wrapper.dataset.visitId = "2";
+    expect(dialogDomSignature(null)).not.toEqual(ready);
   });
 
   test("Proceed revealed → ee:<id>:1 (key changes, sim re-arms)", () => {

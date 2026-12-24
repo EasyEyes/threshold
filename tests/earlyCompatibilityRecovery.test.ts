@@ -10,6 +10,7 @@
  */
 import { runDeviceCompatibilityFlow } from "../components/compatibilityFlow";
 import { status } from "../components/global";
+import * as sound from "../components/soundOutput";
 
 const decisiveNeeds = ["_needBrowser"];
 const decisiveEvaluation = {
@@ -162,6 +163,25 @@ beforeEach(() => {
   (status as any).currentFunction = "";
   jest.clearAllMocks();
   (showTitlePage as jest.Mock).mockImplementation(async () => {});
+});
+
+test("E8: cancelled block-zero setup cannot start a session watch or advance", async () => {
+  (checkSystemCompatibility as jest.Mock).mockResolvedValue(compatibleVerdict);
+  (displayCompatibilityMessage as jest.Mock).mockResolvedValue(
+    reportResult(true),
+  );
+  const page = jest
+    .spyOn(sound, "runSoundOutputBlock0Page")
+    .mockResolvedValue(false);
+  const watch = jest.spyOn(sound, "startSoundOutputReconnectWatch");
+  try {
+    const result = await settleFlow(runDeviceCompatibilityFlow(flowArgs()));
+    expect(page).toHaveBeenCalledTimes(1);
+    expect(watch).not.toHaveBeenCalled();
+    expect(result.proceedBool).toBe(false);
+  } finally {
+    jest.restoreAllMocks();
+  }
 });
 
 describe("early rejection that the report page settles", () => {

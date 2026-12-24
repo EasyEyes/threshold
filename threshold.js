@@ -273,6 +273,7 @@ import {
   canType,
   getResponseType,
   keypadActive,
+  removePhraseIdentification,
   resetResponseType,
 } from "./components/response.js";
 
@@ -401,11 +402,11 @@ import {
 } from "./components/readingAddons.js";
 
 // POPUP
-import {
-  preparePopup,
-  showPopup,
-  showPopupProceed,
-} from "./components/popup.js";
+import { preparePopup } from "./components/popup.js";
+import { mountParticipantApp } from "./src/app/bootstrap";
+import { createParticipantUI } from "./src/engine/participantUI";
+import { isBreakDeviceStudy } from "./src/engine/breakPilot";
+import { showReactBreak } from "./src/features/break/showReactBreak";
 // Take a break
 import {
   hideTrialBreakProgressBar,
@@ -414,7 +415,6 @@ import {
 } from "./components/takeABreak.js";
 
 import { initializeEscHandlingDiv } from "./components/escapeHandling.js";
-import { addPopupLogic } from "./components/popup.js";
 
 import {
   doubleCheckSizeToSpacing,
@@ -533,6 +533,10 @@ import {
   resetStimulusReuseCount,
   logHeapToFormspree,
 } from "./components/letter.js";
+import {
+  letterClickTimeSec,
+  letterResponseTimes,
+} from "./components/letterResponseTiming";
 import {
   readTrialLevelRepeatedLetterParams,
   registerResponseForRepeatedLetters,
@@ -756,7 +760,13 @@ startInteractionObservation({
   window,
   document,
 });
-if (import.meta.hot) import.meta.hot.dispose(stopInteractionObservation);
+const participantApp = mountParticipantApp(
+  document.getElementById("participant-ui-root"),
+);
+if (import.meta.hot) {
+  import.meta.hot.dispose(stopInteractionObservation);
+  import.meta.hot.dispose(() => participantApp?.unmount());
+}
 // Chaos e2e (?chaos=<seed> or __SIM_OPTIONS__.chaos): throw once, at a
 // deterministic point in the startup/flow sequence (the Nth distinct
 // routine name), so e2e can verify every failure path ends in a specific
@@ -1033,7 +1043,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   /* -------------------------------------------------------------------------- */
 
   // ! POPUPS for take a break & proportion correct
-  preparePopup(rc.language.value, thisExperimentInfo.name); // Try to use only one popup ele for both (or even more) popup features
+  preparePopup(rc.language.value, thisExperimentInfo.name);
+  const reactBreakEnabled = simulateActive
+    ? window.__SIM_OPTIONS__?.reactBreak === true
+    : import.meta.env.DEV &&
+      import.meta.env.MODE === "development" &&
+      isBreakDeviceStudy(
+        import.meta.env.VITE_VERIFY_REACT_BREAK,
+        window.location,
+      );
+  const participantUI = createParticipantUI(
+    thisExperimentInfo.name,
+    participantApp,
+    reactBreakEnabled ? { breakScreen: showReactBreak } : {},
+  );
   prepareTrialBreakProgressBar();
 
   /* -------------------------------------------------------------------------- */
@@ -2047,6 +2070,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         skipTrialOrBlock.skipBlock = true;
         skipTrialOrBlock.restartBlock = true;
         skipTrialOrBlock.blockId = status.block;
+        participantUI.restartBlock();
         // Deterministic sim signal: a completed recalibration flushed any
         // input the sim dispatched without changing (phase, trial), so re-arm
         // the simulated participant's dedupe (it re-acts, like a participant).
@@ -4191,6 +4215,13 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     };
   }
 
+  // NEXT runs tasks without painting. After an early answer the letter has
+  // left the draw list, but its last frame would stay behind an awaited popup.
+  function renderEarlyLetterOffsetBeforePopup() {
+    if (targetKind.current === "letter" && letterRespondedEarly)
+      psychoJS.window.render();
+  }
+
   async function trialsLoopEnd() {
     setCurrentFn("trialsLoopEnd");
     const blockConditionsThisBlock = paramReader.block_conditions.filter(
@@ -4224,23 +4255,23 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       blockPercentCorrect !== null
     ) {
       // Proportion correct
-      showPopup(
-        thisExperimentInfo.name,
-        replacePlaceholders(
+      renderEarlyLetterOffsetBeforePopup();
+      const result = await participantUI.showBlockSummary({
+        title: replacePlaceholders(
           readi18nPhrases("T_proportionCorrectPopup", rc.language.value),
           `${blockPercentCorrect}`,
         ),
-        instructionsText.trialBreak(rc.language.value, responseType.current),
-        !canClick(responseType.current), // Only show Proceed button if clicking is enabled
-        false, // Show Proceed text always
-      );
-      await addPopupLogic(
-        thisExperimentInfo.name,
-        responseType.current,
-        null,
-        keypad.handler,
-        rc.language.value,
-      );
+        subText: instructionsText.trialBreak(
+          rc.language.value,
+          responseType.current,
+        ),
+        responseType: responseType.current,
+        keypad: keypad.handler,
+        language: rc.language.value,
+      });
+      if (status.terminated || result.kind === "terminated")
+        return Scheduler.Event.QUIT;
+      if (result.kind === "failed") throw result.error;
     }
     // Reset trial counters
     status.trialCorrect_thisBlock = 0;
@@ -4518,12 +4549,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     };
   }
 
+  function removeTrialResponseControls() {
+    removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
+    vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+    removePhraseIdentification();
+  }
+
   function blockSchedulerFinalRoutineEnd() {
     return async function () {
       setCurrentFn("blockSchedulerFinalRoutineEnd");
       loggerText("blockSchedulerFinalRoutineEnd");
-      removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-      vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+      removeTrialResponseControls();
       return Scheduler.Event.NEXT;
     };
   }
@@ -7908,6 +7944,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         keypad.handler.setSensitive();
       }
 
+      removeSkipTrialButton();
       // rc.pauseDistance();
       if (toShowCursor()) {
         removeProceedButton();
@@ -7920,8 +7957,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         routineClock.reset();
         return Scheduler.Event.NEXT;
       }
-
-      removeSkipTrialButton();
 
       // Undraw backGrid and dot
       if (
@@ -8644,6 +8679,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       key_resp.rt = [];
       _key_resp_allKeys.current = [];
 
+      if (targetKind.current === "letter")
+        showCharacterSetResponse.onsetTime = undefined;
       showCharacterSetResponse.alreadyClickedCharacters = [];
 
       switchKind(targetKind.current, {
@@ -8878,8 +8915,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // aka to skip trial or skip block
       if (toShowCursor()) {
         showCursor();
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         // RSVP words are autoDraw stims that are normally undrawn later in this
         // per-frame loop. Skipping short-circuits that, so erase any word still
         // on screen to avoid it lingering into the next block.
@@ -9222,6 +9258,14 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             ...theseKeys.map((k) => k.name),
           );
         }
+      } else if (
+        targetKind.current === "letter" &&
+        t >= timeWhenRespondable &&
+        showCharacterSetResponse.onsetTime === undefined
+      ) {
+        // Click-only trials reach the same response window without starting
+        // the keyboard. Set the onset once, even across multiple frames.
+        showCharacterSetResponse.onsetTime = performance.now();
       }
       // Input from clickable character set
       // *showCharacterSetResponse* updates
@@ -9234,16 +9278,19 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             showCharacterSetResponse.current;
 
         const responses = [...showCharacterSetResponse.current];
-        const rts = showCharacterSetResponse.clickTime.map(
-          (clickTime, i) =>
-            (clickTime - showCharacterSetResponse.onsetTime[i]) / 1000,
+        const isLetter = targetKind.current === "letter";
+        const rts = showCharacterSetResponse.clickTime.map((clickTime, i) =>
+          isLetter
+            ? letterClickTimeSec(clickTime, showCharacterSetResponse.onsetTime)
+            : (clickTime - showCharacterSetResponse.onsetTime[i]) / 1000,
         );
         key_resp.keys.push(...responses);
         key_resp.rt.push(...rts);
-        // TODO record `code` and `rt`
-        const clickedKeypresses = showCharacterSetResponse.current.map(
-          (letter) => new KeyPress(undefined, undefined, letter),
-        );
+        const clickedKeypresses = responses.map((letter, i) => {
+          const key = new KeyPress(undefined, undefined, letter);
+          if (isLetter) key.rt = rts[i];
+          return key;
+        });
         _key_resp_allKeys.current.push(...clickedKeypresses);
 
         if (targetKind.current === "repeatedLetters") {
@@ -9338,7 +9385,10 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               ? target
               : repeatedLettersConfig.stims[0];
           letterRespondedEarly = true;
-          letterTiming.targetFinishSec = t;
+          // Repeated letters use trial time. A single letter uses the page
+          // clock and may still need its onset confirmed on this frame.
+          if (targetKind.current === "repeatedLetters")
+            letterTiming.targetFinishSec = t;
           endRendererLossWindow(); // stimulus over: latch the loss verdict
           letterTiming.blackoutDetectedBool =
             letterConfig.thresholdAllowedBlackoutBool
@@ -9428,8 +9478,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           // wrongSynth.play();
         }
 
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         continueRoutine = false;
       }
       // *trialCounter* updates
@@ -9892,6 +9941,13 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             stimulusParameters?.targetAndFlankersXYPx?.[0] ?? [0, 0],
             { trial: status.trial, condition: status.block_condition },
           );
+        }
+        if (
+          letterRespondedEarly &&
+          letterTiming.targetStartSec !== undefined &&
+          letterTiming.targetFinishSec === undefined
+        ) {
+          letterTiming.targetFinishSec = performance.now() / 1000;
         }
         if (
           t >= delayBeforeStimOnsetSec &&
@@ -10423,8 +10479,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           return Scheduler.Event.FLIP_REPEAT;
         }
         // a component has requested a forced-end of Routine
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         continueRoutine = true;
         return Scheduler.Event.NEXT;
       }
@@ -10992,6 +11047,16 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             thisComponent.setAutoDraw(false);
           }
         }
+        // An early response removes the letter here, before the scheduled
+        // offset can clear its timing bars. A break may start on this trial.
+        if (
+          targetKind.current === "letter" &&
+          letterRespondedEarly &&
+          showTimingBarsBool.current
+        ) {
+          drawTimingBars(true, "target", false);
+          drawTimingBars(true, "TargetRequest", false);
+        }
 
         // was no response the correct answer?!
         if (key_resp.keys == []) {
@@ -11269,10 +11334,14 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         );
         psychoJS.experiment.addData("key_resp.corr", key_resp.corr);
         psychoJS.experiment.addData("correctAns", correctAns.current);
-        // if (typeof key_resp.keys !== "undefined") {
-        if (key_resp.keys.length) {
-          // we had a response
+        if (targetKind.current === "letter") {
+          const times = letterResponseTimes(_key_resp_allKeys.current);
+          if (times !== undefined)
+            psychoJS.experiment.addData("key_resp.rt", times);
+        } else if (key_resp.keys.length) {
           psychoJS.experiment.addData("key_resp.rt", key_resp.rt.toString());
+        }
+        if (key_resp.keys.length) {
           // ie time from the end to `trialRoutineBegin` to the start of `trialRoutineEnd`
           psychoJS.experiment.addData(
             "trialRoutineDurationFromBeginSec",
@@ -11309,41 +11378,28 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       ) {
         currentBlockCreditForTrialBreak -= 1;
 
-        showPopup(
-          thisExperimentInfo.name,
-          readi18nPhrases("T_takeABreakPopup", rc.language.value),
-          "",
-          true, // Don't show proceed button for this temporary/manditory popup
-          true, // Don't show proceed text for this temporary/manditory popup
-        );
-        const takeABreakMinimumDurationSec = paramReader.read(
-          "takeABreakMinimumDurationSec",
-          status.block_condition,
-        );
-
-        return new Promise((resolve) => {
-          // After break time out...
-          setTimeout(() => {
-            // Show proceed hint and/or button
-            showPopupProceed(
-              thisExperimentInfo.name,
-              instructionsText.trialBreak(
-                rc.language.value,
-                responseType.current,
-              ),
-              canClick(responseType.current),
-            );
-            addPopupLogic(
-              thisExperimentInfo.name,
-              responseType.current,
-              () => {
-                resolve(Scheduler.Event.NEXT);
-              },
-              keypad.handler,
-              rc.language.value,
-            );
-          }, takeABreakMinimumDurationSec * 1000);
+        renderEarlyLetterOffsetBeforePopup();
+        const result = await participantUI.showBreak({
+          title: readi18nPhrases("T_takeABreakPopup", rc.language.value),
+          subText: instructionsText.trialBreak(
+            rc.language.value,
+            responseType.current,
+          ),
+          minimumDurationMs:
+            paramReader.read(
+              "takeABreakMinimumDurationSec",
+              status.block_condition,
+            ) * 1000,
+          responseType: responseType.current,
+          keypad: keypad.handler,
+          language: rc.language.value,
         });
+        if (status.terminated || result.kind === "terminated")
+          return Scheduler.Event.QUIT;
+        if (result.kind === "failed") throw result.error;
+        // Proceed and restart both return before the trial counter and retry
+        // writes. For a restart the scheduler drains the abandoned block.
+        return Scheduler.Event.NEXT;
       }
 
       // if trialBreak is ongoing

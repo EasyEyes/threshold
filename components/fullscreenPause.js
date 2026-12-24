@@ -222,7 +222,9 @@ export const initFullscreenPauseOverlay = () => {
       handlesFullscreenRecovery: true,
       isInputBlocked: interactionInputIsBlocked,
       allowsInputEvent: (event) =>
-        !!event.target?.closest?.("#ee-interaction-pause"),
+        !!event.target?.closest?.(
+          _quitInFlight ? ".ee-why-quit-popup" : "#ee-interaction-pause",
+        ),
     });
     const onEscape = (event) => {
       if (_managedPause?.isPresenting()) return;
@@ -423,6 +425,9 @@ const _askWhyQuit = async () => {
   } catch (_e) {
     // Event manager may not exist during early startup.
   }
+  // The pause controller has closed. Keypad messages bypass DOM capture,
+  // so keep the underlying interaction blocked during the feedback prompt.
+  const releaseInput = blockInteractionInput();
   try {
     const result = await Swal.fire({
       html: renderMarkdown(question),
@@ -452,6 +457,7 @@ const _askWhyQuit = async () => {
     console.warn("Why-quit feedback popup failed:", e);
     return "";
   } finally {
+    releaseInput();
     unblockKeys();
   }
 };

@@ -178,7 +178,12 @@ import {
   removeClickableCharacterSet,
 } from "../components/showCharacterSet";
 import { KeypadHandler } from "../components/keypad";
-import { setupPhraseIdentification } from "../components/response";
+import {
+  removePhraseIdentification,
+  setupPhraseIdentification,
+  showPhraseIdentification,
+} from "../components/response";
+import { disposeStudyInteractions } from "../components/interaction/termination";
 import { _key_resp_allKeys } from "../components/global";
 
 const freshRegister = () => ({
@@ -530,8 +535,39 @@ describe("keypad press answers an rsvp phrase-identification item", () => {
       "1_reading",
       24,
     );
-    document.body.appendChild(screen);
+    showPhraseIdentification(screen);
+    return screen;
   };
+
+  afterEach(() => disposeStudyInteractions());
+
+  it("releases the RSVP grid on trial exit without losing the recorded answer", () => {
+    const other = document.createElement("button");
+    other.className = "responseScreen";
+    document.body.appendChild(other);
+    const screen = mountPhrases(["cat", "dog"]);
+    receiverFor()._onReceiverData({ response: "cat" });
+    removePhraseIdentification();
+    removePhraseIdentification();
+    expect(screen.isConnected).toBe(false);
+    expect(phraseIdentificationResponse.current).toEqual(["cat"]);
+    expect(other.isConnected).toBe(true);
+  });
+
+  it("ignores late clicks after replacement or study termination", () => {
+    const old = mountPhrases(["cat", "dog"]);
+    const current = mountPhrases(["fire", "calm"]);
+    old
+      .querySelector<HTMLElement>(".phrase-identification-category-item")!
+      .click();
+    expect(phraseIdentificationResponse.current).toEqual([]);
+    disposeStudyInteractions();
+    expect(current.isConnected).toBe(false);
+    current
+      .querySelector<HTMLElement>(".phrase-identification-category-item")!
+      .click();
+    expect(phraseIdentificationResponse.current).toEqual([]);
+  });
 
   it("ADVERSARIAL (F2): a phrase option named 'space' is still answerable via keypad", () => {
     mountPhrases(["space", "fire"]);

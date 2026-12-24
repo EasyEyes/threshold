@@ -1,4 +1,6 @@
 import { random } from "./rng";
+import { interactionInputIsBlocked } from "./interaction/inputGate";
+import { onStudyTermination } from "./interaction/termination";
 import { renderPhraseMarkdown } from "./markdownInline";
 import mergeBuffers from "merge-audio-buffers";
 import { soundCalibrationResults } from "./global";
@@ -532,11 +534,15 @@ const getVocoderSentencePairAudio = (
   };
 };
 
+// The same register is reused across trials. Only its current grid owns it.
+const activeGrids = new WeakMap();
+
 export const vocoderPhraseSetupClickableCategory = (
   categories,
   responseRegister,
   displayPhrase = VOCODER_TARGET_DISPLAY,
 ) => {
+  vocoderPhraseRemoveClickableCategory(responseRegister);
   const responseScreen = document.createElement("div");
   responseScreen.id = "responseScreen";
   responseScreen.classList.add("responseScreen");
@@ -586,16 +592,20 @@ export const vocoderPhraseSetupClickableCategory = (
         escapeVocoderMarkdownLiteral(String(elem2)),
       );
       categoryItem.onclick = () => {
+        if (
+          activeGrids.get(responseRegister) !== dispose ||
+          interactionInputIsBlocked()
+        )
+          return;
         response[elem] = elem2;
 
-        const headerPhrase = document.getElementById("vocoder-phrase-header");
         let headerText = displayPhrase;
         for (const [category, selected] of Object.entries(response)) {
           const placeholder = `{${escapeVocoderMarkdownLiteral(category)}}`;
           const label = escapeVocoderMarkdownLiteral(String(selected));
           headerText = headerText.split(placeholder).join(label);
         }
-        headerPhrase.innerHTML = renderPhraseMarkdown(headerText);
+        phrase.innerHTML = renderPhraseMarkdown(headerText);
         const items = categoryList.children;
         for (let i = 0; i < items.length; i++) {
           if (items[i].dataset.value === String(elem2)) {
@@ -623,19 +633,20 @@ export const vocoderPhraseSetupClickableCategory = (
     container.appendChild(categoryContainer);
   });
 
-  // document.body.appendChild(phrase);
+  const dispose = () => {
+    if (activeGrids.get(responseRegister) !== dispose) return;
+    activeGrids.delete(responseRegister);
+    unregister();
+    responseScreen.remove();
+    responseRegister.current = [];
+    responseRegister.onsetTime = 0;
+    responseRegister.clickTime = [];
+  };
+  const unregister = onStudyTermination(dispose);
+  activeGrids.set(responseRegister, dispose);
   document.body.appendChild(responseScreen);
 };
 
 export const vocoderPhraseRemoveClickableCategory = (responseRegister) => {
-  responseRegister.current = [];
-  responseRegister.onsetTime = 0;
-  responseRegister.clickTime = [];
-
-  const ele = document.querySelectorAll(".responseScreen");
-  if (ele.length > 0) {
-    ele.forEach((e) => {
-      document.body.removeChild(e);
-    });
-  }
+  activeGrids.get(responseRegister)?.();
 };

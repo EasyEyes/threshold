@@ -10,6 +10,7 @@
  * @jest-environment jsdom
  */
 import { loadPhrasesForTests } from "./helpers/phrases";
+import { disposeStudyInteractions } from "../components/interaction/termination";
 import {
   _resetAudioContextSinkPatch,
   armAudioContextSinkPatch,
@@ -118,6 +119,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  disposeStudyInteractions();
   document.body.innerHTML = "";
 });
 
@@ -193,6 +195,62 @@ describe("applySinkToLiveTargets / registerSoundOutputTarget", () => {
 // Block-0 page (compat exit)
 // ---------------------------------------------------------------------------
 describe("runSoundOutputBlock0Page", () => {
+  it("E8: termination cancels the wait and releases the page and header together", async () => {
+    setSoundOutputSelection("headphones", AIRPODS);
+    lockSoundOutputSelections();
+    const paramReader = mkReader({ _needSoundOutput: ["headphone"] });
+    const root = document.createElement("div");
+    root.id = "root";
+    root.style.display = "flex";
+    document.body.appendChild(root);
+    const settled = jest.fn();
+    void runSoundOutputBlock0Page({ paramReader, rc }).then(settled);
+    await flush();
+    const proceed = $<HTMLButtonElement>(
+      "[data-ee-sound-output-block0-proceed]",
+    )!;
+    expect(proceed).not.toBeNull();
+    expect(root.style.display).toBe("none");
+
+    disposeStudyInteractions();
+    disposeStudyInteractions();
+    await flush();
+    expect(settled.mock.calls).toEqual([[false]]);
+    expect($("[data-ee-sound-output-block0]")).toBeNull();
+    expect($("#compatibility-chrome-title")).toBeNull();
+    expect(root.style.display).toBe("flex");
+    root.style.display = "grid"; // Saving now owns the root.
+    proceed.click();
+    expect(root.style.display).toBe("grid");
+  });
+
+  it("E8: cancelling during routing settles before the device responds and prevents a late mount", async () => {
+    setSoundOutputSelection("headphones", AIRPODS);
+    lockSoundOutputSelections();
+    const paramReader = mkReader({ _needSoundOutput: ["headphone"] });
+    let finishRouting!: () => void;
+    const routing = new Promise<void>((resolve) => {
+      finishRouting = resolve;
+    });
+    const target = { setSinkId: jest.fn(() => routing) };
+    registerSoundOutputTarget(target);
+    const settled = jest.fn();
+    void runSoundOutputBlock0Page({ paramReader, rc }).then(settled);
+    await flush();
+    expect(target.setSinkId).toHaveBeenCalledWith(AIRPODS.id);
+    expect(settled).not.toHaveBeenCalled();
+    expect($("[data-ee-sound-output-block0]")).toBeNull();
+
+    disposeStudyInteractions();
+    await flush();
+    const beforeDeviceReply = settled.mock.calls.slice();
+    finishRouting();
+    await flush();
+    expect(beforeDeviceReply).toEqual([[false]]);
+    expect($("[data-ee-sound-output-block0]")).toBeNull();
+    expect($("#compatibility-chrome-title")).toBeNull();
+  });
+
   it("headphone demand: shows RC_SettingSoundOutput + PutOnYour…body, routes sink, resolves on Proceed", async () => {
     setSoundOutputSelection("headphones", AIRPODS as any);
     lockSoundOutputSelections();
@@ -281,6 +339,53 @@ describe("startSoundOutputReconnectWatch", () => {
     startSoundOutputReconnectWatch({ paramReader: reader, rc, quitPsychoJS });
     return { quitPsychoJS };
   };
+
+  it("E8: a missing-device result after termination cannot cover saving", async () => {
+    armWatch();
+    await flush();
+    let reply!: (devices: MediaDeviceInfo[]) => void;
+    mediaDevicesMock.enumerateDevices.mockImplementationOnce(
+      () =>
+        new Promise<MediaDeviceInfo[]>((resolve) => {
+          reply = resolve;
+        }),
+    );
+    fireDeviceChange();
+    disposeStudyInteractions();
+    reply([]);
+    await flush();
+    expect($("[data-ee-sound-output-reconnect]")).toBeNull();
+    expect(mediaDevicesMock.handlers.devicechange).toHaveLength(0);
+  });
+
+  it("E8: termination removes the open overlay and disables its old Quit button", async () => {
+    liveDevices = [];
+    const { quitPsychoJS } = armWatch();
+    await flush();
+    const quit = $<HTMLButtonElement>("[data-ee-sound-output-reconnect-quit]")!;
+    expect(quit).not.toBeNull();
+
+    disposeStudyInteractions();
+    expect($("[data-ee-sound-output-reconnect]")).toBeNull();
+    quit.click();
+    expect(quitPsychoJS).not.toHaveBeenCalled();
+  });
+
+  it("a newer device check supersedes a delayed missing result", async () => {
+    let reply!: (devices: MediaDeviceInfo[]) => void;
+    mediaDevicesMock.enumerateDevices.mockImplementationOnce(
+      () =>
+        new Promise<MediaDeviceInfo[]>((resolve) => {
+          reply = resolve;
+        }),
+    );
+    armWatch();
+    fireDeviceChange();
+    await flush();
+    reply([]);
+    await flush();
+    expect($("[data-ee-sound-output-reconnect]")).toBeNull();
+  });
 
   it("device disappears → RC_TryToReconnectDevice screen with Quit, no Proceed", async () => {
     armWatch();
