@@ -4215,6 +4215,13 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     };
   }
 
+  // NEXT runs tasks without painting. After an early answer the letter has
+  // left the draw list, but its last frame would stay behind an awaited popup.
+  function renderEarlyLetterOffsetBeforePopup() {
+    if (targetKind.current === "letter" && letterRespondedEarly)
+      psychoJS.window.render();
+  }
+
   async function trialsLoopEnd() {
     setCurrentFn("trialsLoopEnd");
     const blockConditionsThisBlock = paramReader.block_conditions.filter(
@@ -4248,6 +4255,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       blockPercentCorrect !== null
     ) {
       // Proportion correct
+      renderEarlyLetterOffsetBeforePopup();
       const result = await participantUI.showBlockSummary({
         title: replacePlaceholders(
           readi18nPhrases("T_proportionCorrectPopup", rc.language.value),
@@ -11039,6 +11047,16 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             thisComponent.setAutoDraw(false);
           }
         }
+        // An early response removes the letter here, before the scheduled
+        // offset can clear its timing bars. A break may start on this trial.
+        if (
+          targetKind.current === "letter" &&
+          letterRespondedEarly &&
+          showTimingBarsBool.current
+        ) {
+          drawTimingBars(true, "target", false);
+          drawTimingBars(true, "TargetRequest", false);
+        }
 
         // was no response the correct answer?!
         if (key_resp.keys == []) {
@@ -11360,6 +11378,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       ) {
         currentBlockCreditForTrialBreak -= 1;
 
+        renderEarlyLetterOffsetBeforePopup();
         const result = await participantUI.showBreak({
           title: readi18nPhrases("T_takeABreakPopup", rc.language.value),
           subText: instructionsText.trialBreak(

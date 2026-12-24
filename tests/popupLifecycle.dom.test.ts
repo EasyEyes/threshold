@@ -69,6 +69,8 @@ function runBreak() {
   expect(end).toBeGreaterThan(start);
   const addData = jest.fn();
   const context = {
+    // The two real canvases are checked in letterEarlyResponse.e2e.test.ts.
+    renderEarlyLetterOffsetBeforePopup: jest.fn(),
     participantUI: createParticipantUI(keyName, undefined),
     status,
     currentBlockCreditForTrialBreak: 1,
@@ -339,6 +341,7 @@ test("B5: stopping a summary quits before resetting the block counters", async (
   expect(start).toBeGreaterThan(0);
   expect(end).toBeGreaterThan(start);
   const context = {
+    renderEarlyLetterOffsetBeforePopup: jest.fn(),
     participantUI: createParticipantUI(keyName, undefined),
     thisExperimentInfo: { name: keyName },
     status,

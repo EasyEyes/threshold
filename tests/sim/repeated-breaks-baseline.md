@@ -143,6 +143,43 @@ The 30 targets met the configured duration and lateness limits. The callback est
 - The final build passed the Rust and TypeScript checks and listed all 11 emitted files in the manifest. The production bundle omitted the development flag and device-study URL.
 - Both locally served production templates saved ten valid response times each. Each matched the legacy reference on 97 event payloads, 10 loop records and 18 selected fields across 15 rows. React breaks became ready after 502.19–506.86 ms. The separate 250% bookkeeping issue remained. Both runs completed despite a short-link lookup returning HTTP 403. The local harness supplied cached catalogs and simulated device access.
 
+### Early letter responses before a popup (T1–T4)
+
+On Threshold `24ab674f`, an early keypress on trial 4 left both **Target Request** and **Target** white during the second break. Both had turned black during the first break after a normal response. This happened with the React pilot and with legacy breaks.
+
+Clearing the bars alone exposed a second problem. The target and flankers were still visible behind the break, and an early response on trial 5 left them behind the block summary. Removing a stimulus from the [PsychoJS draw list](../../psychojs/src/core/MinimalStim.js) only affects the next render. The [scheduler](../../psychojs/src/util/Scheduler.js) continues through `NEXT` without painting. Waiting for a popup in that sequence kept the previous frame on screen.
+
+The [engine](../../threshold.js) now clears the two markers when it removes an early letter. Before waiting for either popup after an early single-letter response, it renders the updated scene. The scheduler return, response clocks, eligibility rules, QUEST and trial counters are unchanged.
+
+The [Chromium regression](../e2e/letterEarlyResponse.e2e.test.ts) samples the timing canvas and the letter region of the PsychoJS canvas separately. It enables the bars only in the browser copy of block 1. The original seed and study files stay unchanged.
+
+| Case  | What Chromium verified                                                                                                                                                                                                                               |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1    | The first break after a normal offset showed no letter pixels. Both enabled bars were black.                                                                                                                                                         |
+| T2–T3 | On trial 4, the letter pixels and both white markers were present at the trusted `c` keydown. The next break showed neither the letters nor white markers.                                                                                           |
+| T4    | Trial 5 displayed a new letter. A trusted `d` keydown ended it early. The legacy summary had no remaining letters or white markers. The downloaded CSV had ten trial rows, with one correct response on each early trial and both accepted by QUEST. |
+
+All three runs passed in Chromium, with bars enabled for React and legacy and disabled for a fresh legacy run. The test attaches a screenshot of the second break. A canvas read shows what the browser rendered. Only an independent recording can establish when the panel displayed those pixels.
+
+### Local verification after T1–T4
+
+- All 14 Playwright checks passed. The 30 saved response times agreed with the trusted browser inputs. All 30 ordinary targets met the configured duration and lateness limits. The separate E7 key arrived 86.37 ms after onset. The early duration was 92.32 ms and the following duration was 300.09 ms.
+- The callback estimate flagged four missed callbacks on the first trial of React block 1 and four on the first trial of legacy block 2 in the mixed runs. Their longest intervals were 24.25 ms and 24.99 ms. The click-only run had no flagged gaps. The estimate cannot count physical frame drops.
+- The focused suite passed 304 tests. Both seeded browser regressions passed, covering repeated breaks and [summary eligibility](e2e/percentCorrect-anyCondition.e2e.test.ts). Full Jest passed 6,544 tests and skipped 130 with the same three [known failures](#local-verification-on-2026-12-24). The three new snapshot entries were removed after verifying that the file otherwise matched its original contents.
+- The production build and all 11 manifest entries passed. The device path and development flag were absent from the emitted JavaScript. A separate strict TypeScript check of the two edited test files found the same 15 diagnostics in `popupLifecycle.dom.test.ts` as on `24ab674f` and none in the browser test. The production type check excludes tests.
+- Both local production templates matched the saved reference on 97 event payloads, 10 loop records and 18 fields across 15 rows. Each saved ten valid times and one CSV. React breaks became ready after 502.13–506.46 ms. Both runs used simulated devices and cached catalogs, encountered the same nonblocking short-link HTTP 403 and displayed the known 250% summary.
+
+### Calibration support by template (C1)
+
+The [calibration setup](../../components/useCalibration.js) passes `onRecalibrateStart` and `onRecalibrateEnd` to `trackDistance`. The local production runs loaded these versions. A separate Chrome check inspected the pinned scripts and exercised the available restart method with simulated tracking callbacks and no camera.
+
+| Template                                     | Remote Calibrator | Local evidence                                                                                                                                           |
+| -------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Stepper](../../index.html)                  | 0.9.174           | Tracking and restart were available. The restart method called the start hook once and the end hook once when the first of two simulated frames arrived. |
+| [Non-stepper](../../index-stepper-bool.html) | 0.8.881           | Tracking was available. The library had no `_restartViewingDistanceTracking` method and neither callback name was present in the loaded script.          |
+
+The direct simulator hooks bypass this difference. Keep the non-stepper restart check open until the supported behavior is resolved. Neither run verified a physical camera, deployed calibration or deployed React selection. For a non-stepper test, use a separate copy of the device table with `_stepperBool=FALSE`, `_calibrateDistance=object` and `_language=en`. The [compiler](../../preprocess/main.ts) requires `object` or `blindspot` for this template. Keep distance calibration enabled.
+
 ### Physical device procedure
 
 The keypad test above compiles the [device study](../e2e/letter-break-devices.csv) without simulation. To exercise React on this study only, start the local server from Threshold.
@@ -153,5 +190,7 @@ VITE_VERIFY_REACT_BREAK=1 VITE_NO_OPEN=1 npx vite --host localhost --port 55476 
 
 1. Open the [local device study](http://localhost:55476/examples/generated/letter-break-devices/index.html?preview-deploy=https://easyeyes.app&rngSeed=1). Verify the three blocks use keyboard, mixed input and keypad only. Calibration and timing bars are enabled. The local startup check stopped before camera access.
 2. Repeat with a fresh session after restarting the server with `VITE_VERIFY_REACT_BREAK=0`. Use the same seed, devices and actions. Check the first input after each break, pause, restart and summary. Confirm that each action advances at most once and that Quit saves once.
-3. For both renderers, record the display, refresh rate, browser, build and timing limits. Compare independently measured first frames, stimulus onset, duration, dropped frames and input times with the trial rows. Include a response while the letter is visible and one after it disappears. Match the time origin for each input mode. Keep the timing evidence with the CSV for each run.
-4. Check pairing and Return on a physical phone. Verify calibration and a mid-break recalibration on deployed participant templates before changing the default. The local setting only works on `localhost` at this exact study path in development mode.
+3. For both renderers, record the display, refresh rate, browser, build and timing limits. Match the independent trace to each CSV row by run, block visit and trial. Include a normal response and early responses immediately before a break and a summary. Check the actual letter region as well as both markers. The markers alone cannot establish that the letters disappeared or detect every repeated frame.
+4. Compare the interval between the rising edges of **Target Request** and **Target** with `targetMeasuredLatenessSec`. Compare the width of the **Target** pulse with `targetMeasuredDurationSec` and the independently observed letter duration. Use the row's `thresholdAllowedLatenessSec` and `thresholdAllowedDurationRatio` for ordinary trials. Record early offsets separately. Use an independent frame trace for dropped frames and match each input to the appropriate [response clock](#letter-response-times). Keep the raw traces with the CSV.
+5. Pair a physical phone. In block 3 try Return before 500 ms, desktop Enter after readiness and a fresh phone Return. Only the last action should advance. Confirm that the next letter reaches the trial once and that the summary later requires a separate Return. Record press and delivery separately because the keypad message lacks a physical press timestamp.
+6. Check initial calibration on both deployed templates. Test mid-break recalibration where available, including the abandoned block, fresh visit and input handoff. Record the actual renderer and library version. The local setting only works on `localhost` at this exact study path in development mode. An ordinary deployed run exercises the legacy renderer.
