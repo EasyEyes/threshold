@@ -273,6 +273,7 @@ import {
   canType,
   getResponseType,
   keypadActive,
+  removePhraseIdentification,
   resetResponseType,
 } from "./components/response.js";
 
@@ -401,11 +402,9 @@ import {
 } from "./components/readingAddons.js";
 
 // POPUP
-import {
-  preparePopup,
-  showPopup,
-  showPopupProceed,
-} from "./components/popup.js";
+import { preparePopup } from "./components/popup.js";
+import { mountParticipantApp } from "./src/app/bootstrap";
+import { createParticipantUI } from "./src/engine/participantUI";
 // Take a break
 import {
   hideTrialBreakProgressBar,
@@ -414,7 +413,6 @@ import {
 } from "./components/takeABreak.js";
 
 import { initializeEscHandlingDiv } from "./components/escapeHandling.js";
-import { addPopupLogic } from "./components/popup.js";
 
 import {
   doubleCheckSizeToSpacing,
@@ -756,7 +754,13 @@ startInteractionObservation({
   window,
   document,
 });
-if (import.meta.hot) import.meta.hot.dispose(stopInteractionObservation);
+const participantApp = mountParticipantApp(
+  document.getElementById("participant-ui-root"),
+);
+if (import.meta.hot) {
+  import.meta.hot.dispose(stopInteractionObservation);
+  import.meta.hot.dispose(() => participantApp?.unmount());
+}
 // Chaos e2e (?chaos=<seed> or __SIM_OPTIONS__.chaos): throw once, at a
 // deterministic point in the startup/flow sequence (the Nth distinct
 // routine name), so e2e can verify every failure path ends in a specific
@@ -1033,7 +1037,11 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   /* -------------------------------------------------------------------------- */
 
   // ! POPUPS for take a break & proportion correct
-  preparePopup(rc.language.value, thisExperimentInfo.name); // Try to use only one popup ele for both (or even more) popup features
+  preparePopup(rc.language.value, thisExperimentInfo.name);
+  const participantUI = createParticipantUI(
+    thisExperimentInfo.name,
+    participantApp,
+  );
   prepareTrialBreakProgressBar();
 
   /* -------------------------------------------------------------------------- */
@@ -4224,23 +4232,22 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       blockPercentCorrect !== null
     ) {
       // Proportion correct
-      showPopup(
-        thisExperimentInfo.name,
-        replacePlaceholders(
+      const result = await participantUI.showBlockSummary({
+        title: replacePlaceholders(
           readi18nPhrases("T_proportionCorrectPopup", rc.language.value),
           `${blockPercentCorrect}`,
         ),
-        instructionsText.trialBreak(rc.language.value, responseType.current),
-        !canClick(responseType.current), // Only show Proceed button if clicking is enabled
-        false, // Show Proceed text always
-      );
-      await addPopupLogic(
-        thisExperimentInfo.name,
-        responseType.current,
-        null,
-        keypad.handler,
-        rc.language.value,
-      );
+        subText: instructionsText.trialBreak(
+          rc.language.value,
+          responseType.current,
+        ),
+        responseType: responseType.current,
+        keypad: keypad.handler,
+        language: rc.language.value,
+      });
+      if (status.terminated || result.kind === "terminated")
+        return Scheduler.Event.QUIT;
+      if (result.kind === "failed") throw result.error;
     }
     // Reset trial counters
     status.trialCorrect_thisBlock = 0;
@@ -4518,12 +4525,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     };
   }
 
+  function removeTrialResponseControls() {
+    removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
+    vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+    removePhraseIdentification();
+  }
+
   function blockSchedulerFinalRoutineEnd() {
     return async function () {
       setCurrentFn("blockSchedulerFinalRoutineEnd");
       loggerText("blockSchedulerFinalRoutineEnd");
-      removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-      vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+      removeTrialResponseControls();
       return Scheduler.Event.NEXT;
     };
   }
@@ -7908,6 +7920,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         keypad.handler.setSensitive();
       }
 
+      removeSkipTrialButton();
       // rc.pauseDistance();
       if (toShowCursor()) {
         removeProceedButton();
@@ -7920,8 +7933,6 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         routineClock.reset();
         return Scheduler.Event.NEXT;
       }
-
-      removeSkipTrialButton();
 
       // Undraw backGrid and dot
       if (
@@ -8878,8 +8889,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // aka to skip trial or skip block
       if (toShowCursor()) {
         showCursor();
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         // RSVP words are autoDraw stims that are normally undrawn later in this
         // per-frame loop. Skipping short-circuits that, so erase any word still
         // on screen to avoid it lingering into the next block.
@@ -9428,8 +9438,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           // wrongSynth.play();
         }
 
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         continueRoutine = false;
       }
       // *trialCounter* updates
@@ -10423,8 +10432,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           return Scheduler.Event.FLIP_REPEAT;
         }
         // a component has requested a forced-end of Routine
-        removeClickableCharacterSet(showCharacterSetResponse, showCharacterSet);
-        vocoderPhraseRemoveClickableCategory(showCharacterSetResponse);
+        removeTrialResponseControls();
         continueRoutine = true;
         return Scheduler.Event.NEXT;
       }
@@ -11309,41 +11317,26 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       ) {
         currentBlockCreditForTrialBreak -= 1;
 
-        showPopup(
-          thisExperimentInfo.name,
-          readi18nPhrases("T_takeABreakPopup", rc.language.value),
-          "",
-          true, // Don't show proceed button for this temporary/manditory popup
-          true, // Don't show proceed text for this temporary/manditory popup
-        );
-        const takeABreakMinimumDurationSec = paramReader.read(
-          "takeABreakMinimumDurationSec",
-          status.block_condition,
-        );
-
-        return new Promise((resolve) => {
-          // After break time out...
-          setTimeout(() => {
-            // Show proceed hint and/or button
-            showPopupProceed(
-              thisExperimentInfo.name,
-              instructionsText.trialBreak(
-                rc.language.value,
-                responseType.current,
-              ),
-              canClick(responseType.current),
-            );
-            addPopupLogic(
-              thisExperimentInfo.name,
-              responseType.current,
-              () => {
-                resolve(Scheduler.Event.NEXT);
-              },
-              keypad.handler,
-              rc.language.value,
-            );
-          }, takeABreakMinimumDurationSec * 1000);
+        const result = await participantUI.showBreak({
+          title: readi18nPhrases("T_takeABreakPopup", rc.language.value),
+          subText: instructionsText.trialBreak(
+            rc.language.value,
+            responseType.current,
+          ),
+          minimumDurationMs:
+            paramReader.read(
+              "takeABreakMinimumDurationSec",
+              status.block_condition,
+            ) * 1000,
+          responseType: responseType.current,
+          keypad: keypad.handler,
+          language: rc.language.value,
         });
+        if (status.terminated || result.kind === "terminated")
+          return Scheduler.Event.QUIT;
+        if (result.kind === "failed") throw result.error;
+        // Keep the original early return before the trial counter and retry writes.
+        return Scheduler.Event.NEXT;
       }
 
       // if trialBreak is ongoing

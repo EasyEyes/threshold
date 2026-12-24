@@ -383,6 +383,7 @@ const constructForEXperiment = async (
     <div id="esc-key-handling-div"><\/div>
     <div id="rc-panel-holder"><\/div>
     <div id="root"><\/div>
+    <div id="participant-ui-root"><\/div>
 
     <!-- Global error handling for script loading -->
     <script>

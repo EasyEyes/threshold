@@ -692,6 +692,19 @@ describe("dialogDomSignature — EasyEyes popup re-arms the polling key", () => 
     expect(dialogDomSignature(null)).toBe("ee:studyA-container:0");
   });
 
+  test("a new visit and its readiness re-arm the same popup host", () => {
+    const { wrapper, btn } = buildPopup("studyA");
+    btn.style.display = "block";
+    wrapper.dataset.visitId = "1";
+    wrapper.dataset.ready = "false";
+    const waiting = dialogDomSignature(null);
+    wrapper.dataset.ready = "true";
+    const ready = dialogDomSignature(null);
+    expect(ready).not.toEqual(waiting);
+    wrapper.dataset.visitId = "2";
+    expect(dialogDomSignature(null)).not.toEqual(ready);
+  });
+
   test("Proceed revealed → ee:<id>:1 (key changes, sim re-arms)", () => {
     const { btn } = buildPopup("studyA");
     btn.style.display = "block";

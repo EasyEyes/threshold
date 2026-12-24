@@ -155,6 +155,8 @@ exports[`Part A: example tables letter-recalibrate-multiblock-sim.csv — error 
 
 exports[`Part A: example tables letter-recalibrate-sim.csv — error output is unchanged 1`] = `[]`;
 
+exports[`Part A: example tables letter-repeated-breaks-sim.csv — error output is unchanged 1`] = `[]`;
+
 exports[`Part A: example tables letter-sim.csv — error output is unchanged 1`] = `[]`;
 
 exports[`Part A: example tables letter-tracking-heap45-buffer-sim.csv — error output is unchanged 1`] = `[]`;

@@ -18,7 +18,7 @@
     "coverage": "tsx server/coverageRun.ts",
     "coverage:sim": "rm -f coverage/browser/*.json && EE_COVERAGE=1 tsx server/simulate.cli.ts image-identify-sim reading-identify-sim rsvpReading-identify-sim --no-build --jobs=1 || echo 'sim tier failed; tracking jest only'",
     "coverage:report": "tsx server/coverageReport.ts && npm run coverage:track",
-    "format": "prettier --write \"**/*.{js,css,html,md,ts}\"",
+    "format": "prettier --write \"**/*.{js,css,html,md,ts,tsx}\"",
     "prepare": "husky install && npm run setup:psychojs:if-needed && npm run setup:canvas",
     "setup:canvas": "npm rebuild canvas || true",
     "check:rust": "sh server/check-rust.sh",
@@ -46,7 +46,7 @@
     "build:repair": "node --experimental-strip-types tools/repair/buildPage.ts",
     "build:outcomes": "node --experimental-strip-types tools/outcomes/buildPage.ts",
     "coverage:track": "tsx server/coverageTrack.ts",
-    "coverage:jest": "jest --coverage --coverageReporters=text --coverageReporters=json --coverageDirectory=coverage/jest --collectCoverageFrom='components/**/*.{js,ts}' --collectCoverageFrom='!components/addons/**' --collectCoverageFrom='threshold.js' --collectCoverageFrom='first.js'"
+    "coverage:jest": "jest --coverage --coverageReporters=text --coverageReporters=json --coverageDirectory=coverage/jest --collectCoverageFrom='components/**/*.{js,ts,tsx}' --collectCoverageFrom='src/**/*.{ts,tsx}' --collectCoverageFrom='!components/addons/**' --collectCoverageFrom='threshold.js' --collectCoverageFrom='first.js'"
   },
   "repository": {
     "type": "git",
@@ -70,9 +70,12 @@
     "@types/marked": "^5.0.2",
     "@types/node": "^24.19.2",
     "@types/papaparse": "^5.3.11",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
     "@types/webfontloader": "^1.6.37",
     "@typescript-eslint/eslint-plugin": "^6.10.0",
     "@typescript-eslint/parser": "^6.10.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "canvas": "^3.2.3",
     "dataframe-js": "^1.4.4",
     "dotenv": "^16.3.1",
@@ -101,7 +104,7 @@
     "wasm-opt": "^2.0.1"
   },
   "lint-staged": {
-    "*.{js,css,html,md,ts}": "prettier --write"
+    "*.{js,css,html,md,ts,tsx}": "prettier --write"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.11.0",
@@ -121,6 +124,8 @@
     "mathjs": "^11.9.0",
     "merge-audio-buffers": "^1.0.0",
     "papaparse": "^5.4.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "stats.js": "^0.17.0",
     "sweetalert2": "^11.14.0",
     "virtual-keypad": "^5.17.0",

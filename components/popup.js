@@ -2,9 +2,16 @@
 
 import { readi18nPhrases } from "./readPhrases";
 import { canClick, canType } from "./response";
-import { safeExecuteFunc, showCursor } from "./utils";
+import { hideCursor, safeExecuteFunc, showCursor } from "./utils";
 import { status } from "./global";
+import { interactionInputIsBlocked } from "./interaction/inputGate";
+import { onStudyTermination } from "./interaction/termination";
+import { simulateActive } from "./simulatedState";
 import { renderMarkdown } from "./markdownInline";
+
+// The host is shared by breaks and summaries, but their input and waits are not.
+const activeVisits = new WeakMap();
+let nextVisitId = 0;
 
 export const preparePopup = (L, keyName) => {
   // keyName can be 'trial-break' or 'proportion-correct'
@@ -52,109 +59,152 @@ export const showPopup = (
   hideProceedButton = false,
   hideSubText = false,
 ) => {
-  document.getElementById(`${keyName}-container`).style.display = "block";
+  const container = document.getElementById(`${keyName}-container`);
+  activeVisits.get(container)?.cancel();
   document.getElementById(`${keyName}-title`).innerHTML = renderMarkdown(title);
-  document.getElementById(`${keyName}-sub-text`).innerHTML =
-    renderMarkdown(subText);
-
-  // if (hideSubTextAndProceed) hidePopupProceed(keyName, subText);
-  // else showPopupProceed(keyName, subText, true);
-  toggleSubTextVisibility(hideSubText, keyName);
-  toggleProceedButtonVisibility(hideProceedButton, keyName);
-};
-const toggleSubTextVisibility = (hideSubText, keyName) => {
-  document.getElementById(`${keyName}-sub-text`).style.display = hideSubText
-    ? "none"
-    : "block";
-};
-
-const toggleProceedButtonVisibility = (hideProceedButton, keyName) => {
+  const hint = document.getElementById(`${keyName}-sub-text`);
+  hint.innerHTML = renderMarkdown(subText);
+  hint.style.display = hideSubText ? "none" : "block";
   document.getElementById(`${keyName}-continue-button`).style.display =
     hideProceedButton ? "none" : "block";
+  container.style.display = "block";
 };
 
-export const hidePopup = (keyName) => {
-  document.getElementById(`${keyName}-container`).style.display = "none";
-};
-
-export const showPopupProceed = (keyName, subText, canClick) => {
-  const hintEle = document.getElementById(`${keyName}-sub-text`);
-  hintEle.innerHTML = renderMarkdown(subText);
-  hintEle.style.display = "block";
-  if (canClick)
-    document.getElementById(`${keyName}-continue-button`).style.display =
-      "block";
-  else
-    document.getElementById(`${keyName}-continue-button`).style.display =
-      "none";
-};
-
-export const hidePopupProceed = (keyName, subText) => {
-  const hintEle = document.getElementById(`${keyName}-sub-text`);
-  hintEle.innerHTML = subText;
-  document.getElementById(`${keyName}-continue-button`).style.display = "none";
-};
-
-/* -------------------------------------------------------------------------- */
-
+/**
+ * A break owns its timer from the instant it opens.
+ * @param {string} keyName
+ * @param {number} responseType
+ * @param {(() => void) | null} func
+ * @param {import("./keypad").KeypadHandler | undefined} keypad
+ * @param {string} L
+ * @param {{ minimumDurationMs: number, subText: string }} [delay]
+ * @returns {Promise<boolean>} True only for Proceed.
+ */
 export const addPopupLogic = async (
   keyName,
   responseType,
   func = null,
   keypad = undefined,
   L,
+  delay = undefined,
 ) => {
-  // Breadcrumb for the wait itself: a tab closed while the popup is up
-  // reads popup:<keyName>, not the last flushed row's routine.
-  const prevFn = status.currentFunction;
-  status.currentFunction = `popup:${keyName}`;
-  return new Promise((resolve) => {
-    const proceed = () => {
-      document.getElementById(`${keyName}-continue-button`).onclick = () => {
-        /* nothing */
-      };
-      hidePopupProceed(keyName);
-      hidePopup(keyName);
-      status.currentFunction = prevFn;
+  const container = document.getElementById(`${keyName}-container`);
+  const button = document.getElementById(`${keyName}-continue-button`);
+  const hint = document.getElementById(`${keyName}-sub-text`);
+  const previousFocus = document.activeElement;
+  const previousFn = status.currentFunction;
+  const breadcrumb = `popup:${keyName}`;
+  status.currentFunction = breadcrumb;
 
-      if (keypad && keypad.receiver)
-        keypad.receiver.onData = keypad.onDataCallback;
-      safeExecuteFunc(func);
-      document.removeEventListener("keydown", handleKeyResponse);
-      resolve();
-    };
-    const handleVirtualKeyPress = () => {
-      const onDataCallback = (message) => {
-        if (message) {
-          if (
-            ["return", readi18nPhrases("T_RETURN", L).toLowerCase()].includes(
-              message.response.toLowerCase(),
-            )
-          ) {
-            proceed();
-          }
+  return new Promise((resolve, reject) => {
+    let timer;
+    let receiver;
+    let previousHandler;
+    let restoreCursor = false;
+    let ready = false;
+    let finished = false;
+    const visit = { id: ++nextVisitId, cancel: () => finish(false) };
+    activeVisits.set(container, visit);
+    container.dataset.visitId = String(visit.id);
+    container.dataset.ready = "false";
+    const record = simulateActive
+      ? {
+          id: visit.id,
+          kind: delay ? "break" : "summary",
+          openedAtMs: performance.now(),
         }
-      };
-      if (keypad && keypad.inUse(status.block)) {
-        keypad.receiver.onData = onDataCallback;
-      }
-    };
+      : null;
+    if (record) (window.__simEePopupVisits ??= []).push(record);
 
-    const handleKeyResponse = (e) => {
-      e.preventDefault();
-      if (e.key === "Enter") {
-        e.stopPropagation();
+    const finish = (proceeded, error) => {
+      if (finished) return;
+      finished = true;
+      activeVisits.delete(container);
+      unregister();
+      clearTimeout(timer);
+      document.removeEventListener("keydown", handleKey);
+      if (receiver && receiver.onData === handleKeypad)
+        receiver.onData = previousHandler;
+      if (button.onclick === proceed) button.onclick = null;
+      container.dataset.ready = "false";
+      container.style.display = "none";
+      button.style.display = "none";
+      hint.style.display = "none";
+      if (status.currentFunction === breadcrumb)
+        status.currentFunction = previousFn;
+      if (restoreCursor) hideCursor();
+      if (document.activeElement === button && previousFocus?.isConnected)
+        previousFocus.focus({ preventScroll: true });
+      if (record) {
+        record.outcome = error
+          ? "failed"
+          : proceeded
+          ? "completed"
+          : "cancelled";
+        record.disposedAtMs = performance.now();
+      }
+      if (error) reject(error);
+      else resolve(proceeded);
+    };
+    const acceptsInput = () =>
+      ready && !finished && !status.terminated && !interactionInputIsBlocked();
+    const proceed = () => {
+      if (acceptsInput()) finish(true);
+    };
+    const handleKey = (event) => {
+      if (event.key !== "Enter" || !acceptsInput()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      proceed();
+    };
+    const handleKeypad = (message) => {
+      if (!acceptsInput() || typeof message?.response !== "string") return;
+      const key = message.response.toLowerCase();
+      if (
+        key === "return" ||
+        key === readi18nPhrases("T_RETURN", L).toLowerCase()
+      )
         proceed();
-        document.removeEventListener("keydown", handleKeyResponse);
+    };
+    const enableProceed = () => {
+      if (finished) return;
+      try {
+        if (delay) {
+          hint.innerHTML = renderMarkdown(delay.subText);
+          hint.style.display = "block";
+        }
+        if (canClick(responseType)) {
+          restoreCursor = document.body.classList.contains("hide-cursor");
+          showCursor();
+          button.style.display = "block";
+          button.onclick = proceed;
+        }
+        if (canType(responseType))
+          document.addEventListener("keydown", handleKey);
+        ready = true;
+        container.dataset.ready = "true";
+        if (record) record.readyAtMs = performance.now();
+      } catch (error) {
+        finish(false, error);
       }
     };
 
-    handleVirtualKeyPress();
-    if (canClick(responseType)) {
-      showCursor();
-      document.getElementById(`${keyName}-continue-button`).onclick = proceed;
+    const unregister = onStudyTermination(visit.cancel);
+    if (status.terminated) return visit.cancel();
+    try {
+      // Keep early Return messages out of the underlying trial's input queue.
+      if (keypad?.inUse(status.block)) {
+        receiver = keypad.receiver;
+        previousHandler = receiver.onData;
+        receiver.onData = handleKeypad;
+      }
+      if (delay) timer = setTimeout(enableProceed, delay.minimumDurationMs);
+      else enableProceed();
+    } catch (error) {
+      finish(false, error);
     }
-    if (canType(responseType))
-      document.addEventListener("keydown", handleKeyResponse);
+  }).then((proceeded) => {
+    if (proceeded) safeExecuteFunc(func);
+    return proceeded;
   });
 };

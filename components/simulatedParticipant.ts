@@ -282,9 +282,10 @@ export const midrunDialogKey = (dialogs: string | null, text: string): string =>
 const isShown = (el: HTMLElement | null): boolean =>
   !!el && el.style.display === "block";
 
-/** showPopupProceed always reveals the hint after the minimum break; the
- * button is revealed only for clickable responses. Either marks readiness. */
+/** Older participant builds expose readiness only through the hint or button. */
 const popupProceedReady = (eePopup: HTMLElement): boolean => {
+  if (eePopup.dataset.ready !== undefined)
+    return eePopup.dataset.ready === "true";
   const keyName = eePopup.id.replace(/-container$/, "");
   return (
     isShown(document.getElementById(`${keyName}-sub-text`)) ||
@@ -320,8 +321,11 @@ export function dialogDomSignature(dialogOpen: string | null): string {
   const eePopup = [
     ...document.querySelectorAll<HTMLElement>(".popup-container"),
   ].find(isShown);
+  const visit = eePopup?.dataset.visitId;
   const eeSegment = eePopup
-    ? `ee:${eePopup.id}:${popupProceedReady(eePopup) ? 1 : 0}`
+    ? `ee:${eePopup.id}:${visit ? visit + ":" : ""}${
+        popupProceedReady(eePopup) ? 1 : 0
+      }`
     : "";
   if (!dialogOpen) return eeSegment;
   const radios = document.querySelectorAll(".swal2-radio input").length;
@@ -682,8 +686,7 @@ export function act(
       "";
     if (title && !titles.includes(title)) titles.push(title);
     const continueBtn = document.getElementById(`${keyName}-continue-button`);
-    // Respect the minimum break: no key/click until showPopupProceed reveals
-    // the hint (typed responses) or button (clickable responses).
+    // Respect the minimum break before attempting either input path.
     if (popupProceedReady(eePopup)) {
       if (continueBtn && isShown(continueBtn) && continueBtn.onclick) {
         dispatchClick(continueBtn, `#${keyName}-continue-button (popup)`);
