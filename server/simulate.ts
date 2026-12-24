@@ -109,14 +109,7 @@ export interface SimulateResult {
   /** Title texts of custom EasyEyes popups (#threshold-container) seen. */
   eePopupTitles: string[];
   /** One record per popup, including repeated titles and interrupted visits. */
-  eePopupVisits: Array<{
-    id: number;
-    kind: "break" | "summary";
-    openedAtMs: number;
-    readyAtMs?: number;
-    outcome?: "completed" | "cancelled" | "failed";
-    disposedAtMs?: number;
-  }>;
+  eePopupVisits: import("../components/interaction/popupVisit").PopupVisitRecord[];
   /** Visible compatibility-report ✓/✗ checklist contents (report page). */
   compatFactTexts: string[];
   /** Full texts of Swal popups, recorded in-page by the simulated participant. */

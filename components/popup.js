@@ -5,13 +5,8 @@ import { canClick, canType } from "./response";
 import { hideCursor, safeExecuteFunc, showCursor } from "./utils";
 import { status } from "./global";
 import { interactionInputIsBlocked } from "./interaction/inputGate";
-import { onStudyTermination } from "./interaction/termination";
-import { simulateActive } from "./simulatedState";
+import { cancelPopupVisit, openPopupVisit } from "./interaction/popupVisit";
 import { renderMarkdown } from "./markdownInline";
-
-// The host is shared by breaks and summaries, but their input and waits are not.
-const activeVisits = new WeakMap();
-let nextVisitId = 0;
 
 export const preparePopup = (L, keyName) => {
   // keyName can be 'trial-break' or 'proportion-correct'
@@ -60,7 +55,7 @@ export const showPopup = (
   hideSubText = false,
 ) => {
   const container = document.getElementById(`${keyName}-container`);
-  activeVisits.get(container)?.cancel();
+  cancelPopupVisit(keyName);
   document.getElementById(`${keyName}-title`).innerHTML = renderMarkdown(title);
   const hint = document.getElementById(`${keyName}-sub-text`);
   hint.innerHTML = renderMarkdown(subText);
@@ -92,10 +87,6 @@ export const addPopupLogic = async (
   const button = document.getElementById(`${keyName}-continue-button`);
   const hint = document.getElementById(`${keyName}-sub-text`);
   const previousFocus = document.activeElement;
-  const previousFn = status.currentFunction;
-  const breadcrumb = `popup:${keyName}`;
-  status.currentFunction = breadcrumb;
-
   return new Promise((resolve, reject) => {
     let timer;
     let receiver;
@@ -103,24 +94,18 @@ export const addPopupLogic = async (
     let restoreCursor = false;
     let ready = false;
     let finished = false;
-    const visit = { id: ++nextVisitId, cancel: () => finish(false) };
-    activeVisits.set(container, visit);
+    const visit = openPopupVisit(
+      keyName,
+      delay ? "break" : "summary",
+      "legacy",
+      () => finish(false),
+    );
     container.dataset.visitId = String(visit.id);
     container.dataset.ready = "false";
-    const record = simulateActive
-      ? {
-          id: visit.id,
-          kind: delay ? "break" : "summary",
-          openedAtMs: performance.now(),
-        }
-      : null;
-    if (record) (window.__simEePopupVisits ??= []).push(record);
 
     const finish = (proceeded, error) => {
       if (finished) return;
       finished = true;
-      activeVisits.delete(container);
-      unregister();
       clearTimeout(timer);
       document.removeEventListener("keydown", handleKey);
       if (receiver && receiver.onData === handleKeypad)
@@ -130,19 +115,10 @@ export const addPopupLogic = async (
       container.style.display = "none";
       button.style.display = "none";
       hint.style.display = "none";
-      if (status.currentFunction === breadcrumb)
-        status.currentFunction = previousFn;
       if (restoreCursor) hideCursor();
       if (document.activeElement === button && previousFocus?.isConnected)
         previousFocus.focus({ preventScroll: true });
-      if (record) {
-        record.outcome = error
-          ? "failed"
-          : proceeded
-          ? "completed"
-          : "cancelled";
-        record.disposedAtMs = performance.now();
-      }
+      visit.close(error ? "failed" : proceeded ? "completed" : "cancelled");
       if (error) reject(error);
       else resolve(proceeded);
     };
@@ -183,13 +159,12 @@ export const addPopupLogic = async (
           document.addEventListener("keydown", handleKey);
         ready = true;
         container.dataset.ready = "true";
-        if (record) record.readyAtMs = performance.now();
+        visit.ready();
       } catch (error) {
         finish(false, error);
       }
     };
 
-    const unregister = onStudyTermination(visit.cancel);
     if (status.terminated) return visit.cancel();
     try {
       // Keep early Return messages out of the underlying trial's input queue.

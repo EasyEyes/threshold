@@ -64,6 +64,8 @@
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@sentry/vite-plugin": "^2.22.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/file-saver": "^2.0.7",
     "@types/inquirer": "^9.0.0",
     "@types/jest": "^29.5.14",
@@ -109,7 +111,9 @@
   "dependencies": {
     "@ffmpeg/core": "^0.11.0",
     "@ffmpeg/ffmpeg": "^0.11.6",
+    "@reduxjs/toolkit": "^2.17.0",
     "@sentry/browser": "^10.32.1",
+    "@xstate/react": "^6.1.0",
     "arraybuffer-to-audiobuffer": "^0.0.5",
     "axios": "^1.6.1",
     "brotli": "^1.3.3",
@@ -126,11 +130,14 @@
     "papaparse": "^5.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-redux": "^9.3.2",
+    "rxjs": "^7.8.2",
     "stats.js": "^0.17.0",
     "sweetalert2": "^11.14.0",
     "virtual-keypad": "^5.17.0",
     "webfontloader": "^1.6.28",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz",
+    "xstate": "^5.33.5"
   },
   "engines": {
     "node": ">=24.22.1 <25",

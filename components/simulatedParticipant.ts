@@ -685,11 +685,24 @@ export function act(
       document.getElementById(`${keyName}-title`)?.textContent?.trim() ??
       "";
     if (title && !titles.includes(title)) titles.push(title);
-    const continueBtn = document.getElementById(`${keyName}-continue-button`);
+    // React delegates events to the root. Prefer the active visit's button
+    // and keep the experiment-specific ID fallback for older templates.
+    const continueBtn =
+      eePopup.querySelector<HTMLElement>(".popup-continue-button") ??
+      document.getElementById(`${keyName}-continue-button`);
     // Respect the minimum break before attempting either input path.
     if (popupProceedReady(eePopup)) {
-      if (continueBtn && isShown(continueBtn) && continueBtn.onclick) {
-        dispatchClick(continueBtn, `#${keyName}-continue-button (popup)`);
+      if (
+        continueBtn &&
+        isShown(continueBtn) &&
+        (eePopup.dataset.ready === "true" || continueBtn.onclick)
+      ) {
+        dispatchClick(
+          continueBtn,
+          continueBtn.id
+            ? `#${continueBtn.id} (popup)`
+            : `popup visit ${eePopup.dataset.visitId}`,
+        );
       } else {
         // addPopupLogic listens on document, not window.
         dispatchKey("Enter", "document");

@@ -595,6 +595,31 @@ describe("act — EasyEyes take-a-break popup", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  test("uses the ready React button inside the active visit without relying on onclick or a legacy ID", () => {
+    const button = buildPopup("study");
+    const container = button.parentElement!;
+    container.removeAttribute("id");
+    container.dataset.renderer = "react";
+    container.dataset.visitId = "12";
+    container.dataset.ready = "false";
+    button.removeAttribute("id");
+    button.onclick = null;
+    const clicks = jest.fn();
+    const keydown = jest.fn();
+    button.addEventListener("click", clicks);
+    document.addEventListener("keydown", keydown);
+    try {
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(clicks).not.toHaveBeenCalled();
+      container.dataset.ready = "true";
+      act(state({ phase: "reading" }), rng, () => {});
+      expect(clicks).toHaveBeenCalledTimes(1);
+      expect(keydown).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", keydown);
+    }
+  });
+
   test("still clicks the legacily-named threshold popup", () => {
     const btn = buildPopup("threshold");
     const spy = jest.spyOn(btn, "click");

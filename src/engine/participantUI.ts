@@ -1,3 +1,4 @@
+import { restartPopupVisit } from "../../components/interaction/popupVisit";
 import { addPopupLogic, showPopup } from "../../components/popup";
 import { canClick } from "../../components/response";
 import type { KeypadHandler } from "../../components/keypad";
@@ -11,12 +12,17 @@ interface PopupRequest {
   language: string;
 }
 
-type BreakRequest = PopupRequest & { minimumDurationMs: number };
-type Result =
+export type BreakRequest = PopupRequest & { minimumDurationMs: number };
+export type ParticipantResult =
   | { kind: "completed" }
   | { kind: "terminated" }
+  | { kind: "restarted" }
   | { kind: "failed"; error: unknown };
-type Pilot<T> = (request: T, app: ParticipantApp) => Promise<boolean>;
+type Pilot<T> = (
+  request: T,
+  app: ParticipantApp,
+  keyName: string,
+) => Promise<ParticipantResult>;
 
 interface PilotRenderers {
   breakScreen?: Pilot<BreakRequest>;
@@ -33,29 +39,25 @@ export function createParticipantUI(
     request: T,
     pilot: Pilot<T> | undefined,
     delay?: { minimumDurationMs: number; subText: string },
-  ): Promise<Result> {
+  ): Promise<ParticipantResult> {
     try {
-      let proceeded;
-      if (app && pilot) {
-        proceeded = await pilot(request, app);
-      } else {
-        const { title, subText, responseType, keypad, language } = request;
-        showPopup(
-          keyName,
-          title,
-          delay ? "" : subText,
-          !!delay || !canClick(responseType),
-          !!delay,
-        );
-        proceeded = await addPopupLogic(
-          keyName,
-          responseType,
-          null,
-          keypad,
-          language,
-          delay,
-        );
-      }
+      if (app && pilot) return await pilot(request, app, keyName);
+      const { title, subText, responseType, keypad, language } = request;
+      showPopup(
+        keyName,
+        title,
+        delay ? "" : subText,
+        !!delay || !canClick(responseType),
+        !!delay,
+      );
+      const proceeded = await addPopupLogic(
+        keyName,
+        responseType,
+        null,
+        keypad,
+        language,
+        delay,
+      );
       return { kind: proceeded ? "completed" : "terminated" };
     } catch (error) {
       return { kind: "failed", error };
@@ -63,6 +65,7 @@ export function createParticipantUI(
   }
 
   return {
+    restartBlock: () => restartPopupVisit(keyName),
     showBreak: (request: BreakRequest) =>
       run(request, breakScreen, {
         minimumDurationMs: request.minimumDurationMs,

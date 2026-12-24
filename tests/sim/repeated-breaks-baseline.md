@@ -26,3 +26,41 @@ The reference run used Threshold `63ac4b78`, glossary 57.1 and phrases 76.1. Eac
 Both production templates completed locally in Chromium. The non-stepper run used `_stepperBool=FALSE`, `_calibrateDistance=object` and `_language=en`. Its pinned Remote Calibrator 0.8.881 needed the legacy language field names at initialization. The study disables distance calibration.
 
 Compared with the reference, both runs matched all 97 logical event payloads and 10 loop records. All 15 CSV rows matched on 18 selected fields covering block, condition, routine, proposed and actual level, QUEST statistics, response, correctness and retry state. The regression checks key fields and the popup sequence. Physical display timing, a connected keypad and deployed calibration still require separate checks.
+
+## React break pilot (Phases 2.3–2.6)
+
+The regression above now runs the pilot and then starts a fresh legacy session. To opt in, pass `simOptions: { reactBreak: true }` to the simulator before startup. Threshold selects React only when simulation is active and `window.__SIM_OPTIONS__?.reactBreak === true`. Ordinary sessions still use the legacy break. Both paths use the legacy summary and preserve the early return and the 250% result described above.
+
+Run the following checks from Threshold in addition to the seeded regression.
+
+```sh
+npm test -- --runInBand --runTestsByPath tests/breakMachine.test.ts tests/breakInput.dom.test.ts tests/reactBreak.dom.test.tsx
+VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakLifecycle.e2e.test.ts --output=/tmp/threshold-react-break
+npm run build
+```
+
+| Cases      | Local evidence                                                                                                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1–B3      | A controlled clock starts the delay on mount. Early input is discarded. Click and Enter produce one completion and the next summary requires its own action.                                                                                                                    |
+| B4–B5, B11 | Tests cover cancellation during mount, at 499 ms and at 500 ms, repeated termination and keypad input while feedback is open. In Chromium, confirming Quit closed the break, released Enter and saved one CSV with one `fullscreenQuit` row and `experimentCompleteBool=FALSE`. |
+| B6–B7      | A fullscreen pause counts toward the 500 ms delay. Resume preserves the visit and requires a fresh action. The browser test invoked the recalibration hooks and saw a new visit in block 1 with no summary for the abandoned block.                                             |
+| B8–B9      | A simulated keypad receiver ignored keyboard Enter and stale callbacks, then accepted a localized Return. The typing-only dialog showed the translated hint without a button. Tests also checked direction, focus and cursor restoration.                                       |
+| B10        | A simulated render failure, a missing receiver and a failed receiver assignment returned an error and released the resources acquired by that visit.                                                                                                                            |
+
+### Local production build
+
+Both participant templates ran in Chromium with seed 1, glossary 57.1 and phrases 76.1. The local harness served the compiled study conditions, supplied empty compatibility and recruitment metadata and simulated device access. A short-link lookup returned HTTP 403 and did not prevent completion. The upload manifest included all 11 emitted files.
+
+Each completed pilot run showed four React breaks and two legacy summaries. Both templates and a separate pause and resume run matched the legacy adapter at `3a89d8d9` on 97 event payloads, 10 loop records and all 18 selected fields in 15 CSV rows. Each run saved one CSV and left the participant UI host empty.
+
+### Browser timing and remaining checks
+
+The table gives ranges in milliseconds for three consecutive runs of the same local production bundle. Each run had four breaks and ten trials with a 300 ms target. The first two measurements start at `openedAtMs`. The first frame is the first `requestAnimationFrame` callback that observed the dialog. Readiness comes from `readyAtMs`. The last two columns use `targetMeasuredDurationSec` and `targetMeasuredLatenessSec` from the CSV.
+
+| Break and template | First frame observed |         Ready | Target duration | Target lateness |
+| ------------------ | -------------------: | ------------: | --------------: | --------------: |
+| Legacy, stepper    |            5.28–5.94 | 500.90–501.68 |   296.60–300.97 |       5.82–8.45 |
+| React, stepper     |            5.66–5.92 | 502.61–506.14 |   299.47–300.20 |       4.33–7.00 |
+| React, non-stepper |            5.01–5.96 | 502.31–505.98 |   299.20–301.08 |       4.50–7.51 |
+
+The simulator left `key_resp.rt` empty for block 1 and recorded `NaN` for block 2 in all three runs. Browser callbacks alone cannot establish physical display onset. Before enabling the React break by default, verify stimulus onset, duration, dropped frames and response timestamps against the study's timing limits on representative devices. Also check a connected keypad and deployed calibration. Keep the legacy summary until the break passes these checks.

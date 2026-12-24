@@ -285,10 +285,10 @@ test("H3: select one renderer per run and preserve the legacy summary and rollba
     language: "fr",
     minimumDurationMs: 1,
   };
-  const renderer = jest.fn(async () => true);
+  const renderer = jest.fn(async () => ({ kind: "completed" }) as const);
   const pilots = { breakScreen: renderer };
   const ui = createParticipantUI(keyName, app, pilots);
-  const replacement = jest.fn(async () => false);
+  const replacement = jest.fn(async () => ({ kind: "terminated" }) as const);
   pilots.breakScreen = replacement;
   await expect(ui.showBreak(request)).resolves.toEqual({ kind: "completed" });
   expect(renderer).toHaveBeenCalledTimes(1);

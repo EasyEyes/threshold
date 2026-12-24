@@ -405,6 +405,7 @@ import {
 import { preparePopup } from "./components/popup.js";
 import { mountParticipantApp } from "./src/app/bootstrap";
 import { createParticipantUI } from "./src/engine/participantUI";
+import { showReactBreak } from "./src/features/break/showReactBreak";
 // Take a break
 import {
   hideTrialBreakProgressBar,
@@ -1041,6 +1042,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   const participantUI = createParticipantUI(
     thisExperimentInfo.name,
     participantApp,
+    simulateActive && window.__SIM_OPTIONS__?.reactBreak === true
+      ? { breakScreen: showReactBreak }
+      : {},
   );
   prepareTrialBreakProgressBar();
 
@@ -2055,6 +2059,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         skipTrialOrBlock.skipBlock = true;
         skipTrialOrBlock.restartBlock = true;
         skipTrialOrBlock.blockId = status.block;
+        participantUI.restartBlock();
         // Deterministic sim signal: a completed recalibration flushed any
         // input the sim dispatched without changing (phase, trial), so re-arm
         // the simulated participant's dedupe (it re-acts, like a participant).
@@ -11335,7 +11340,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         if (status.terminated || result.kind === "terminated")
           return Scheduler.Event.QUIT;
         if (result.kind === "failed") throw result.error;
-        // Keep the original early return before the trial counter and retry writes.
+        // Proceed and restart both return before the trial counter and retry
+        // writes. For a restart the scheduler drains the abandoned block.
         return Scheduler.Event.NEXT;
       }
 
