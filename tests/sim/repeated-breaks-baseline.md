@@ -36,7 +36,7 @@ Run the following checks from Threshold in addition to the seeded regression.
 ```sh
 npm test -- --runInBand --runTestsByPath tests/breakMachine.test.ts tests/breakInput.dom.test.ts tests/reactBreak.dom.test.tsx
 VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakLifecycle.e2e.test.ts --output=/tmp/threshold-react-break
-npm run build
+SENTRY_AUTH_TOKEN='' npm run build
 ```
 
 | Cases      | Local evidence                                                                                                                                                                                                                                                                  |
@@ -67,20 +67,20 @@ The simulator left `key_resp.rt` empty for block 1 and recorded `NaN` for block 
 
 ## Phase 2.6 follow-up
 
-**Phase 2.7 remains blocked.** Both renderers lost response times even when Chromium delivered the input. Independent device measurements and deployed calibration are still outstanding.
+**Phase 2.7 remains blocked.** The [letter timing correction](#letter-response-times) passed the local browser checks for both renderers. Independent display and input measurements, a physical keypad and deployed calibration are still outstanding. Ordinary participant sessions still use the legacy break and summary.
 
 ### Repeat the local checks
 
-Use the Node version in `.nvmrc` and run from Threshold. Run the browser tests separately from builds that regenerate the study files.
+Use the Node version in `.nvmrc` and run from Threshold. Run the browser tests separately from builds that regenerate the study files. The empty `SENTRY_AUTH_TOKEN` in the local build command above prevents automatic source map uploads.
 
 ```sh
-VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakKeypad.e2e.test.ts tests/e2e/reactBreakTiming.e2e.test.ts tests/e2e/reactBreakLifecycle.e2e.test.ts tests/e2e/skipTrialLifecycle.e2e.test.ts --workers=1 --output=/tmp/threshold-break-check
-EE_REQUIRE_RESPONSE_TIMES=1 VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakTiming.e2e.test.ts --workers=1 --output=/tmp/threshold-break-rt
+VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakKeypad.e2e.test.ts tests/e2e/reactBreakTiming.e2e.test.ts tests/e2e/letterEarlyResponse.e2e.test.ts tests/e2e/reactBreakLifecycle.e2e.test.ts tests/e2e/skipTrialLifecycle.e2e.test.ts --workers=1 --output=/tmp/threshold-break-check
+VITE_NO_OPEN=1 npx playwright test tests/e2e/reactBreakTiming.e2e.test.ts tests/e2e/letterEarlyResponse.e2e.test.ts --workers=1 --output=/tmp/threshold-break-rt
 ```
 
-The [timing test](../e2e/reactBreakTiming.e2e.test.ts) intercepts the simulator's trial choices and sends the same keys and clicks through Playwright. It pairs each trusted browser event with its trial and checks the saved key, correctness, target duration and lateness. Each renderer produces a `timing.json` attachment. The first command reports unusable response times. The second requires a finite, non-negative `key_resp.rt` on every trial.
+The [timing test](../e2e/reactBreakTiming.e2e.test.ts) intercepts the simulator's trial choices and sends the same keys and clicks through Playwright. It pairs each trusted browser event with its trial and checks the saved key, response time, correctness, target duration and lateness. Each run produces a `timing.json` attachment. The second command runs the timing cases alone. Both commands now require valid times by default.
 
-Both runs produced five empty keyboard times and five `NaN` click times. All ten input events in each run had timestamps after the response controls opened. In [the letter trial](../../threshold.js), typed keys enter `_key_resp_allKeys.current`, while the response-time write depends on `key_resp.keys.length`. The click path indexes `showCharacterSetResponse.onsetTime[i]` after setting a single numeric onset. Review these engine paths separately before changing recorded data.
+Before the engine correction, both runs produced five empty keyboard times and five `NaN` click times. In [the letter trial](../../threshold.js), typed keys entered `_key_resp_allKeys.current`, while the response-time write depended on the click list `key_resp.keys`. The click path indexed `showCharacterSetResponse.onsetTime[i]` after setting a single numeric onset.
 
 The [keypad test](../e2e/reactBreakKeypad.e2e.test.ts) connects the phone and receiver libraries over a local WebRTC data channel. The phone runs in an iframe with audio disabled. The test replaces the scheduler and public pairing service. Early Return, desktop Enter and Return during a pause did not advance the keypad-only break. After a restart, separate Return actions completed the new break and the legacy summary. The trial queue received only the next letter.
 
@@ -88,7 +88,7 @@ The legacy break used to accept Enter during recalibration and could leave a pen
 
 ### Local results on 2026-12-24
 
-All 40 targets across both Chromium runs met the study's duration and lateness limits. Each row covers ten trials, with times in milliseconds. The callback estimate counts unusually long gaps between consecutive `requestAnimationFrame` callbacks within each target, using the trial's median interval as a reference. It cannot establish how many frames reached the display.
+Before the engine correction, all 40 targets across the four Chromium runs met the study's duration and lateness limits. Each row covers ten trials, with times in milliseconds. The callback estimate counts unusually long gaps between consecutive `requestAnimationFrame` callbacks within each target, using the trial's median interval as a reference. It cannot establish how many frames reached the display.
 
 | Break                | Target duration | Target lateness | Longest callback gap | Estimated missed callbacks |
 | -------------------- | --------------: | --------------: | -------------------: | -------------------------: |
@@ -103,6 +103,46 @@ The two gaps occurred in block 1 on trials 2 and 4 and did not recur in the stri
 - The focused Jest run passed 243 tests. With Node 24.22.1 the full suite passed 6,539 tests, skipped 130 and reproduced the three earlier failures involving `VocodedWord.zip`, the `reading-color-sim.csv` snapshot and the Urdu source texts in `Compare3Languages`.
 - The production build included all 11 files in the upload manifest. Even with the device flag set, the emitted participant code omitted the flag and the device URL. Both local production templates again matched 97 events, 10 loop records and 18 fields across 15 rows. React breaks became ready after 502.44–507.13 ms.
 
+### Letter response times
+
+The [engine correction](../../components/letterResponseTiming.ts) applies only to `targetKind=letter`. It saves `key_resp.rt` in seconds in the same order as `key_resp.keys`. Duplicate keys keep their positions. An unavailable time stays empty, including a keypad message with no measured press time. A measured zero is valid. The two trial-duration fields keep their previous write conditions.
+
+- **R1.** A typed response uses PsychoJS's `KeyPress.rt`, measured from the keyboard clock reset on the screen flip to keydown.
+- **R2.** A click uses the existing click handler timestamp minus the single onset set when the trial becomes respondable. In mixed input this onset precedes the keyboard reset. A click-only trial sets its own onset at the same response boundary without starting the keyboard. The response window can open before the character buttons appear.
+- **R3.** [Unit tests](../letterResponseTiming.test.ts) cover invalid timestamps, zero and the order of mixed responses. An empty time never becomes the elapsed time since the page loaded.
+- **R4.** The [seeded regression](e2e/repeatedBreaks.e2e.test.ts) requires valid response times on every trial and checks that only the block with clicks has values in the two trial-duration fields. It compares the deterministic fields separately because the response times vary between runs.
+
+For each trusted input, the browser test records the event timestamp and samples the clock during event capture and bubbling. It adds the saved interval to the corresponding onset and checks that the result falls between those samples, allowing 0.1 ms for clock conversion and timer precision. The test observes the PsychoJS clock at keyboard start and reads the engine's click onset. This checks saved values against browser input handling. It does not independently measure when the display changed or a physical button moved.
+
+The additional click-only run changes only the browser's response for `block_2.csv`. The first block starts the simulator. The second sets `responseTypedBool` and `simulateParticipantBool` to false so simulation cannot enable typing. Playwright clicks fixation for each trial and verifies that the keyboard clock never restarts in this block.
+
+### Early target offset (E7)
+
+With `responseAllowedEarlyBool=TRUE`, a participant can type while the letter is visible. [The early-response test](../e2e/letterEarlyResponse.e2e.test.ts) presses `b` on the third trial, just after the first React break. On Threshold `a80ef641`, the key arrived 86.57 ms after the recorded onset and the downloaded row reported a duration of −14,435.86 ms. The engine had subtracted the page-relative onset from a trial-relative finish time.
+
+The [trial engine](../../threshold.js) now records early offset after checking for onset on that frame, using the same page clock as the normal letter offset. Repeated letters still use trial time for both measurements. The existing early-response exception to the duration limit remains in effect. This test covers an already displayed target. It does not establish timing for input before the first confirmed frame.
+
+The corrected run measured the key at 86.61 ms after target onset, the response at 91.89 ms after keyboard reset and the target duration at 92.30 ms. The row recorded one correct `b` and went to QUEST. The following target lasted 290.98 ms.
+
+### Browser comparison after the response-time correction
+
+After both corrections, all 30 saved times agreed with the observed browser event handling windows. Each row covers five keyboard responses and five clicks. The final column gives the difference between the reconstructed input time and the browser's event timestamp. All values are in milliseconds.
+
+| Break and second block |     Keyboard RT |        Click RT | Target duration | Target lateness |  Difference |
+| ---------------------- | --------------: | --------------: | --------------: | --------------: | ----------: |
+| React, mixed           | 591.710–599.855 | 610.925–615.030 | 295.955–300.190 |     4.280–6.770 | 0.260–3.195 |
+| Legacy, mixed          | 589.490–596.150 | 611.135–612.910 | 299.045–300.195 |     4.365–6.690 | 0.210–1.220 |
+| Legacy, click-only     | 589.285–593.390 | 527.560–711.050 | 295.465–300.240 |    4.455–36.125 | 0.200–0.745 |
+
+The 30 targets met the configured duration and lateness limits. The callback estimate found no missed callbacks in these presentations. A separate narrow-window check skipped the targets because their eccentricity put them outside the viewport. Confirm that trials actually ran before interpreting a completed session.
+
+### Local verification on 2026-12-24
+
+- The focused Jest run passed 304 tests. The two seeded browser regressions passed. The ten Playwright checks for the keypad, lifecycle, timing and Skip Trial passed, as did the separate E7 check.
+- With Node 24.22.1, the full suite passed 6,544 tests and skipped 130. The same three failures remained. The suite could not find `VocodedWord.zip`, the `reading-color-sim.csv` snapshot differed and four Urdu texts in `Compare3Languages` were too short. The three snapshots Jest added during the run were removed after comparison with the original file.
+- The final build passed the Rust and TypeScript checks and listed all 11 emitted files in the manifest. The production bundle omitted the development flag and device-study URL.
+- Both locally served production templates saved ten valid response times each. Each matched the legacy reference on 97 event payloads, 10 loop records and 18 selected fields across 15 rows. React breaks became ready after 502.19–506.86 ms. The separate 250% bookkeeping issue remained. Both runs completed despite a short-link lookup returning HTTP 403. The local harness supplied cached catalogs and simulated device access.
+
 ### Physical device procedure
 
 The keypad test above compiles the [device study](../e2e/letter-break-devices.csv) without simulation. To exercise React on this study only, start the local server from Threshold.
@@ -113,5 +153,5 @@ VITE_VERIFY_REACT_BREAK=1 VITE_NO_OPEN=1 npx vite --host localhost --port 55476 
 
 1. Open the [local device study](http://localhost:55476/examples/generated/letter-break-devices/index.html?preview-deploy=https://easyeyes.app&rngSeed=1). Verify the three blocks use keyboard, mixed input and keypad only. Calibration and timing bars are enabled. The local startup check stopped before camera access.
 2. Repeat with a fresh session after restarting the server with `VITE_VERIFY_REACT_BREAK=0`. Use the same seed, devices and actions. Check the first input after each break, pause, restart and summary. Confirm that each action advances at most once and that Quit saves once.
-3. For both renderers, record the display, refresh rate, browser, build and timing limits. Compare independently measured first frames, stimulus onset, duration, dropped frames and input times with the trial rows. Keep the timing evidence with the CSV for each run.
+3. For both renderers, record the display, refresh rate, browser, build and timing limits. Compare independently measured first frames, stimulus onset, duration, dropped frames and input times with the trial rows. Include a response while the letter is visible and one after it disappears. Match the time origin for each input mode. Keep the timing evidence with the CSV for each run.
 4. Check pairing and Return on a physical phone. Verify calibration and a mid-break recalibration on deployed participant templates before changing the default. The local setting only works on `localhost` at this exact study path in development mode.

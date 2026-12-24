@@ -9,10 +9,30 @@ const name = "letter-repeated-breaks-sim";
 test.beforeAll(() => ensureSimTableBuilt({ name }));
 test.setTimeout(120_000);
 
-for (const renderer of ["react", "legacy"]) {
-  test(`V3: ${renderer} breaks with browser keyboard and pointer responses`, async ({
+for (const { renderer, clickOnly } of [
+  { renderer: "react", clickOnly: false },
+  { renderer: "legacy", clickOnly: false },
+  { renderer: "legacy", clickOnly: true },
+]) {
+  const mode = clickOnly ? "click-only" : "mixed";
+  test(`V3: ${renderer} breaks with keyboard and ${mode} responses`, async ({
     page,
   }, testInfo) => {
+    if (clickOnly) {
+      // R2: block 1 starts the driver for the session. In block 2 disable
+      // both typing and the per-condition simulation override in canType().
+      await page.route("**/conditions/block_2.csv", async (route) => {
+        const response = await route.fetch();
+        const { data } = Papa.parse<Record<string, string>>(
+          await response.text(),
+          { header: true, skipEmptyLines: true },
+        );
+        expect(data).toHaveLength(1);
+        data[0].responseTypedBool = "FALSE";
+        data[0].simulateParticipantBool = "FALSE";
+        await route.fulfill({ response, body: Papa.unparse(data) });
+      });
+    }
     await page.addInitScript((pilot) => {
       const w = window as any;
       w.__SIM_SEED__ = 1;
@@ -64,6 +84,16 @@ for (const renderer of ["react", "legacy"]) {
       const { letterTiming, showCharacterSetResponse, status } = await import(
         globals
       );
+      // A key's clock resets on the flip, after the click origin is set.
+      // Observe that reset without using the response or changing the clock.
+      const keyboard = "/psychojs/src/core/Keyboard.js";
+      const { Keyboard } = await import(keyboard);
+      const start = Keyboard.prototype.start;
+      let keyboardOnsetMs: number;
+      Keyboard.prototype.start = function () {
+        keyboardOnsetMs = performance.now() - this.clock.getTime() * 1000;
+        return start.call(this);
+      };
       w.framesMs = [];
       w.responses = [];
       function sample(time: number) {
@@ -73,19 +103,34 @@ for (const renderer of ["react", "legacy"]) {
       w.frameRequest = requestAnimationFrame(sample);
       function record(event: Event, key: string) {
         if (!event.isTrusted) return;
-        w.responses.push({
+        const response = {
           block: status.block,
           trial: status.trial,
+          keyboardOnsetMs,
           input: event.type,
           key: key.toLowerCase(),
           requestedMs: letterTiming.targetRequestedTimestamp,
           confirmedMs: letterTiming.targetDrawnConfirmedTimestamp,
           startMs: letterTiming.targetStartSec * 1000,
           endMs: letterTiming.targetFinishSec * 1000,
-          responseOnsetMs: showCharacterSetResponse.onsetTime,
+          responseOnsetMs:
+            event.type === "keydown"
+              ? keyboardOnsetMs
+              : showCharacterSetResponse.onsetTime,
           eventMs: event.timeStamp,
           receivedMs: performance.now(),
-        });
+          bubbledMs: NaN,
+        };
+        w.responses.push(response);
+        // Register during capture so the bubble listener runs after both
+        // the character's click handler and PsychoJS's window key listener.
+        window.addEventListener(
+          event.type,
+          (e) => {
+            if (e === event) response.bubbledMs = performance.now();
+          },
+          { once: true },
+        );
       }
       window.addEventListener(
         "keydown",
@@ -104,9 +149,21 @@ for (const renderer of ["react", "legacy"]) {
       );
     });
     for (let index = 0; index < 10; index++) {
+      if (clickOnly && index >= 5) {
+        // The simulator normally starts each trial with Space. This block
+        // requires a real click on the stationary central fixation.
+        await page
+          .locator(
+            '#ee-state[data-phase="fixation"][data-current-function="trialInstructionRoutineEachFrame"]',
+          )
+          .waitFor({ state: "attached", timeout: 15000 });
+        const { width, height } = page.viewportSize()!;
+        await page.mouse.click(width / 2, height / 2);
+      }
       const choice = await page.waitForFunction(
         (i) => (window as any).choices[i],
         index,
+        { timeout: 30000 },
       );
       const { key, click } = await choice.jsonValue();
       if (click) await page.locator("#" + key).click();
@@ -141,6 +198,7 @@ for (const renderer of ["react", "legacy"]) {
       return {
         ...timing,
         callbacks: frameGaps(frames, timing.startMs, timing.endMs),
+        browserRtMs: timing.eventMs - timing.responseOnsetMs,
         rawRt: row["key_resp.rt"],
         savedRtMs: describeResponseTime(row["key_resp.rt"]),
         savedDurationMs: Number(row.targetMeasuredDurationSec) * 1000,
@@ -171,8 +229,20 @@ for (const renderer of ["react", "legacy"]) {
       );
       expect(timing.receivedMs).toBeGreaterThanOrEqual(timing.eventMs);
       expect(timing.eventMs).toBeGreaterThan(timing.endMs);
-      expect(timing.responseOnsetMs).toBeGreaterThan(0);
+      const previousInputMs = i ? report[i - 1].eventMs : 0;
+      expect(timing.responseOnsetMs).toBeGreaterThan(previousInputMs);
+      expect(timing.keyboardOnsetMs > previousInputMs).toBe(
+        i < 5 || !clickOnly,
+      );
       expect(timing.eventMs).toBeGreaterThan(timing.responseOnsetMs);
+      // R1/R2. Bound the saved input by capture and bubbling, allowing
+      // 0.1 ms for browser timer precision and clock conversion.
+      expect(typeof timing.savedRtMs, "Missing or invalid key_resp.rt").toBe(
+        "number",
+      );
+      const savedInputMs = timing.responseOnsetMs + timing.savedRtMs;
+      expect(savedInputMs).toBeGreaterThanOrEqual(timing.receivedMs - 0.1);
+      expect(savedInputMs).toBeLessThanOrEqual(timing.bubbledMs + 0.1);
       expect(timing.savedDurationMs).toBeGreaterThan(0);
       expect(timing.savedLatenessMs).toBeGreaterThan(0);
       const ratio =
@@ -184,27 +254,5 @@ for (const renderer of ["react", "legacy"]) {
         Number(row.thresholdAllowedLatenessSec) * 1000,
       );
     }
-    // Equivalence can hold even when both runs lack usable response times.
-    // The device check requires usable times in every saved trial.
-    const unusable = report.filter(
-      (sample) => typeof sample.savedRtMs !== "number",
-    );
-    if (unusable.length) {
-      const message =
-        renderer +
-        ": " +
-        unusable.length +
-        " saved response times missing or invalid";
-      testInfo.annotations.push({
-        type: "device verification blocked",
-        description: message,
-      });
-      console.warn(message);
-    }
-    if (process.env.EE_REQUIRE_RESPONSE_TIMES === "1")
-      expect(
-        unusable,
-        "Every trial must have a finite, non-negative key_resp.rt",
-      ).toHaveLength(0);
   });
 }

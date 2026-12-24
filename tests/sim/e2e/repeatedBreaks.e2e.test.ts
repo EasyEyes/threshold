@@ -78,6 +78,19 @@ function verifyRun(result: SimulateResult, reactBreak: boolean) {
     expect(loop.map((step) => step.nRemaining)).toEqual([4, 3, 2, 1, 0]);
     expect(blockTrials).toHaveLength(levels.length);
     blockTrials.forEach((row, i) => {
+      // R4: elapsed times vary by run, but both paths must save each one.
+      const rt = row["key_resp.rt"];
+      expect(rt?.trim()).toBeTruthy();
+      expect(Number.isFinite(Number(rt))).toBe(true);
+      expect(Number(rt)).toBeGreaterThanOrEqual(0);
+      // These fields were only recorded for the block with clicks.
+      for (const duration of [
+        row.trialRoutineDurationFromBeginSec,
+        row.trialRoutineDurationFromPreviousEndSec,
+      ]) {
+        if (block === "1") expect(duration).toBe("");
+        else expect(Number(duration)).toBeGreaterThan(0);
+      }
       expect(row["key_resp.corr"]).toBe("1");
       expect(row.trialGivenToQuest).toBe("TRUE");
       expect(Number(row.levelProposedByQUEST)).toBeCloseTo(levels[i], 7);
