@@ -39,6 +39,81 @@ describe("buildSpeechTokenEndpoint", () => {
 });
 
 describe("createSpeechTokenProvider", () => {
+  it.each(["elevenlabs-batch", "gemini-batch"] as const)(
+    "cancelling %s also stops the token request",
+    async (provider) => {
+      const controller = new AbortController();
+      const fetchImpl = jest.fn(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            init!.signal!.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
+      );
+      const issue = createSpeechCredentialProvider(provider, {
+        endpoint: "https://easyeyes.app/.netlify/functions/speech-token",
+        requestContext: () => ({
+          experimentFullPath: "owner/test",
+          pavloviaSessionToken: "test",
+        }),
+        fetchImpl,
+      });
+      const pending = issue(controller.signal);
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({
+        code: "credentialFailure",
+      });
+      await expect(issue(controller.signal)).rejects.toThrow();
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("passes the credential retry delay to the reading queue", async () => {
+    const issue = createSpeechCredentialProvider("gemini-batch", {
+      endpoint: "https://easyeyes.app/.netlify/functions/speech-token",
+      requestContext: () => ({
+        experimentFullPath: "owner/test",
+        pavloviaSessionToken: "test",
+      }),
+      fetchImpl: async () =>
+        ({
+          status: 429,
+          headers: {
+            get: (name: string) => (name === "Retry-After" ? "60" : null),
+          },
+        }) as Response,
+    });
+    await expect(issue()).rejects.toMatchObject({
+      code: "rateLimited",
+      delayMs: 60000,
+    });
+  });
+  it("only accepts the HTTPS reading route for a remote Gemini batch upload", async () => {
+    const get = (uploadUrl: string) =>
+      createSpeechCredentialProvider("gemini-batch", {
+        endpoint: "https://easyeyes.app/.netlify/functions/speech-token",
+        requestContext: () => ({
+          experimentFullPath: "owner/test",
+          pavloviaSessionToken: "session",
+        }),
+        fetchImpl: async () =>
+          ({
+            ok: true,
+            json: async () => ({ token: "test-ticket", uploadUrl }),
+          }) as Response,
+      })();
+    const url = "https://relay.run.app/v1/gemini/reading";
+    await expect(get(url)).resolves.toEqual({
+      token: "test-ticket",
+      uploadUrl: url,
+    });
+    for (const bad of [
+      url.replace("https:", "http:"),
+      url + "?x=1",
+      url.replace("reading", "stream"),
+    ])
+      await expect(get(bad)).rejects.toThrow();
+  });
   it("returns the relay address only for Chirp 3", async () => {
     const provider = createSpeechCredentialProvider("chirp3", {
       endpoint: "https://easyeyes.app/.netlify/functions/speech-token",

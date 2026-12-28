@@ -1,3 +1,4 @@
+import { PageRateLimitError } from "./retry";
 import type { PageModel } from "./wordTimings";
 
 export interface PageTranscriber {
@@ -9,9 +10,17 @@ async function post(
   url: string | URL,
   body: Blob | FormData,
   signal: AbortSignal,
+  ticket?: string,
+  language?: string,
 ) {
   const response = await fetch(url, {
     method: "POST",
+    ...(ticket && {
+      headers: {
+        "X-Speech-Ticket": ticket,
+        ...(language && { "Content-Language": language }),
+      },
+    }),
     body,
     signal,
     cache: "no-store",
@@ -19,6 +28,7 @@ async function post(
     redirect: "error",
     referrerPolicy: "no-referrer",
   });
+  if (response.status === 429) throw new PageRateLimitError(response);
   if (!response.ok) throw new Error("Page transcription failed.");
   return response.json();
 }
@@ -49,9 +59,20 @@ export function scribePageTranscriber(
 }
 
 // The relay, not the browser, owns Google authentication and model selection.
-export function geminiPageTranscriber(relay: string): PageTranscriber {
+export function geminiPageTranscriber(
+  relay:
+    | string
+    | ((signal: AbortSignal) => Promise<{ token: string; uploadUrl?: string }>),
+  language?: string,
+): PageTranscriber {
   return {
     model: "gemini-transcribe-1",
-    transcribe: (wav, signal) => post(relay, wav, signal),
+    async transcribe(wav, signal) {
+      if (typeof relay === "string") return post(relay, wav, signal);
+      const { uploadUrl, token } = await relay(signal);
+      if (!uploadUrl || !token?.trim() || signal.aborted)
+        throw new Error("Reading relay unavailable.");
+      return post(uploadUrl, wav, signal, token, language);
+    },
   };
 }

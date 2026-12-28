@@ -1,5 +1,6 @@
 import { getEasyEyesBaseUrl } from "../easyeyesBaseUrl";
 import { TranscriberError } from "./transcriber";
+import { PageRateLimitError } from "./batch/retry";
 
 export type GoogleRelayProvider = "chirp3" | "gemini-live";
 export type SpeechProvider = "elevenlabs" | "deepgram" | GoogleRelayProvider;
@@ -31,6 +32,7 @@ export const getSpeechRelayUrl = (
 export interface SpeechCredential {
   readonly token: string;
   readonly websocketUrl?: string;
+  readonly uploadUrl?: string;
 }
 
 export interface SpeechTokenRequestContext {
@@ -78,9 +80,9 @@ export const buildSpeechTokenEndpoint = (baseUrl: string): string => {
 };
 
 export const createSpeechCredentialProvider = (
-  provider: SpeechProvider,
+  provider: SpeechProvider | "elevenlabs-batch" | "gemini-batch",
   options: SpeechTokenProviderOptions,
-): (() => Promise<SpeechCredential>) => {
+): ((signal?: AbortSignal) => Promise<SpeechCredential>) => {
   if (!options || typeof options.requestContext !== "function") {
     throw new TranscriberError(
       "invalidConfiguration",
@@ -95,7 +97,8 @@ export const createSpeechCredentialProvider = (
     );
   }
 
-  return async () => {
+  return async (signal) => {
+    if (signal?.aborted) throw new Error("Credential request cancelled.");
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     if (typeof fetchImpl !== "function") {
       throw new TranscriberError(
@@ -117,6 +120,9 @@ export const createSpeechCredentialProvider = (
     }
 
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) throw new Error("Credential request cancelled.");
+    signal?.addEventListener("abort", abort, { once: true });
     const timeoutId = globalThis.setTimeout(
       () => controller.abort(),
       timeoutMs,
@@ -137,6 +143,11 @@ export const createSpeechCredentialProvider = (
         cache: "no-store",
         signal: controller.signal,
       });
+      if (
+        response.status === 429 &&
+        (provider === "elevenlabs-batch" || provider === "gemini-batch")
+      )
+        throw new PageRateLimitError(response);
       if (!response.ok) {
         throw new TranscriberError(
           "credentialFailure",
@@ -147,6 +158,7 @@ export const createSpeechCredentialProvider = (
       const body = (await response.json()) as {
         token?: unknown;
         websocketUrl?: unknown;
+        uploadUrl?: unknown;
       };
       if (typeof body.token !== "string" || !body.token.trim()) {
         throw new TranscriberError(
@@ -154,6 +166,23 @@ export const createSpeechCredentialProvider = (
           "The credential service returned an invalid response.",
           { retryable: true },
         );
+      }
+      if (provider === "gemini-batch") {
+        if (typeof body.uploadUrl !== "string")
+          throw new Error("Missing upload URL.");
+        const url = new URL(body.uploadUrl);
+        const local =
+          url.hostname === "localhost" || url.hostname === "127.0.0.1";
+        if (
+          (url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash ||
+          url.pathname !== "/v1/gemini/reading"
+        )
+          throw new Error("Invalid reading relay URL.");
+        return { token: body.token, uploadUrl: url.href };
       }
       if (isGoogleRelayProvider(provider)) {
         if (typeof body.websocketUrl !== "string")
@@ -172,6 +201,7 @@ export const createSpeechCredentialProvider = (
         { retryable: true, originalError: error },
       );
     } finally {
+      signal?.removeEventListener("abort", abort);
       globalThis.clearTimeout(timeoutId);
     }
   };
