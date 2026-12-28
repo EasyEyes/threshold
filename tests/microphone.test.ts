@@ -79,7 +79,7 @@ class FakeSource {
   readonly disconnect = jest.fn();
 }
 
-class FakeAudioContext {
+class FakeAudioContext extends EventTarget {
   state: AudioContextState = "suspended";
   readonly sampleRate = 48000;
   readonly analyser = new FakeAnalyser();
@@ -104,6 +104,85 @@ const namedError = (name: string): Error =>
   Object.assign(new Error(name), { name });
 
 describe("openMicrophone", () => {
+  it("isolates interruptions and keeps a drained page with a missing counter", async () => {
+    const stream = new FakeStream([new FakeTrack()]);
+    const context = Object.assign(new FakeAudioContext(), {
+      audioWorklet: { addModule: async () => {} },
+      createGain: () => Object.assign(new FakeSource(), { gain: { value: 1 } }),
+    });
+    const session = await openMicrophone({
+      mediaDevices: { getUserMedia: async () => asStream(stream) },
+      createAudioContext: () => asAudioContext(context),
+    });
+    const port = Object.assign(new EventTarget(), {
+      postMessage: jest.fn(),
+      start: jest.fn(),
+      close: jest.fn(),
+    });
+    const reply = (id: number, segmentSamples: number | null) =>
+      port.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "drained",
+            id,
+            segmentSamples,
+            missingSamples: id === 1 ? 128 : 0,
+          },
+        }),
+      );
+    const original = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "AudioWorkletNode",
+    );
+    Object.defineProperty(globalThis, "AudioWorkletNode", {
+      configurable: true,
+      value: class extends FakeSource {
+        readonly port = port;
+      },
+    });
+    const now = jest.spyOn(performance, "now");
+    try {
+      const source = await session.subscribeToAudioFrames(jest.fn());
+      source.startSegment!(1);
+      now.mockReturnValue(200);
+      context.state = "suspended";
+      context.dispatchEvent(new Event("statechange"));
+      now.mockReturnValue(650);
+      await context.resume();
+      context.dispatchEvent(new Event("statechange"));
+      now.mockReturnValue(900);
+      const interrupted = source.stopAndDrain!();
+      source.startSegment!(2);
+      const partial = source.stopAndDrain!();
+      source.startSegment!(3);
+      const next = source.stopAndDrain!();
+      reply(1, 10);
+      reply(2, null);
+      reply(3, 25);
+      await expect(interrupted).resolves.toEqual({
+        inputSamples: 10,
+        missingSamples: 128,
+        contextInterruptedSec: 0.45,
+      });
+      await expect(partial).resolves.toEqual({
+        inputSamples: null,
+        missingSamples: 0,
+        contextInterruptedSec: 0,
+      });
+      await expect(next).resolves.toEqual({
+        inputSamples: 25,
+        missingSamples: 0,
+        contextInterruptedSec: 0,
+      });
+    } finally {
+      now.mockRestore();
+      if (original)
+        Object.defineProperty(globalThis, "AudioWorkletNode", original);
+      else Reflect.deleteProperty(globalThis, "AudioWorkletNode");
+      await session.close();
+    }
+  });
+
   it("reports unsupported environments before creating an audio graph", async () => {
     const createAudioContext = jest.fn(() =>
       asAudioContext(new FakeAudioContext()),

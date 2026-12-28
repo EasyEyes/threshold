@@ -12,6 +12,10 @@ class EasyEyesMicrophoneCaptureProcessor extends AudioWorkletProcessor {
     this.capturing = false;
     this.port.onmessage = (event) => {
       if (event.data?.type === "start") {
+        this.segmentId = event.data.segmentId;
+        this.segmentSamples = 0;
+        this.missingSamples = 0;
+        this.nextFrame = undefined;
         this.frame = new Float32Array(this.frameSize);
         this.offset = 0;
         this.capturing = true;
@@ -22,19 +26,44 @@ class EasyEyesMicrophoneCaptureProcessor extends AudioWorkletProcessor {
         this.capturing = false;
         if (this.offset > 0) {
           const tail = this.frame.slice(0, this.offset);
-          this.port.postMessage(tail, [tail.buffer]);
+          this.sendFrame(tail);
         }
         this.offset = 0;
-        this.port.postMessage({ type: "drained", id: event.data.id });
+        const reply = { type: "drained", id: event.data.id };
+        if (this.segmentId !== undefined) {
+          reply.segmentSamples = this.segmentSamples;
+          reply.missingSamples = this.missingSamples;
+        }
+        this.port.postMessage(reply);
       }
     };
+  }
+
+  sendFrame(samples) {
+    // Streaming consumers still receive the original untagged Float32Array.
+    const message = this.segmentId === undefined
+      ? samples
+      : { segmentId: this.segmentId, samples };
+    this.port.postMessage(message, [samples.buffer]);
   }
 
   process(inputs, outputs) {
     const input = inputs[0]?.[0];
     const output = outputs[0]?.[0];
     if (output) output.fill(0);
-    if (!input || !this.capturing) return true;
+    if (!this.capturing) return true;
+    if (this.segmentId !== undefined) {
+      // Advance over the entire quantum, even when it has no input. This
+      // counts a gap once and keeps real zero-valued samples as audio.
+      const received = input?.length ?? 0;
+      const frames = output?.length ?? received;
+      if (this.nextFrame !== undefined && currentFrame > this.nextFrame)
+        this.missingSamples += currentFrame - this.nextFrame;
+      this.missingSamples += Math.max(0, frames - received);
+      this.nextFrame = currentFrame + frames;
+      this.segmentSamples += received;
+    }
+    if (!input) return true;
 
     let inputOffset = 0;
     while (inputOffset < input.length) {
@@ -48,7 +77,7 @@ class EasyEyesMicrophoneCaptureProcessor extends AudioWorkletProcessor {
 
       if (this.offset === this.frameSize) {
         const completedFrame = this.frame;
-        this.port.postMessage(completedFrame, [completedFrame.buffer]);
+        this.sendFrame(completedFrame);
         this.frame = new Float32Array(this.frameSize);
         this.offset = 0;
       }

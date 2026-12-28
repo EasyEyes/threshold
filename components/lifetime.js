@@ -39,7 +39,12 @@ import { useMatlab, closeMatlab } from "./connectMatlab";
 import { readi18nPhrases } from "./readPhrases.js";
 import { renderMarkdown } from "./markdownInline.js";
 import { PsychoJS } from "../psychojs/src/core/index.js";
-import { cancelActiveRsvpSpeechPreflight } from "./speech/speechPreflight.ts";
+import { cancelActiveMicrophonePreflight } from "./speech/ui/microphonePreflight.ts";
+import {
+  cancelReadingSpeech,
+  endReadingSpeech,
+  flushReadingSpeech,
+} from "./readingSpeech/readingSpeechRuntime.ts";
 import {
   closeActiveRsvpSpeechTrial,
   hasActiveRsvpSpeechResources,
@@ -431,6 +436,8 @@ export async function quitPsychoJS(
     }
   }
   status.terminated = true;
+  if (isCompleted) endReadingSpeech();
+  else cancelReadingSpeech();
   psychoJS.scheduler?.stop();
   stopInteractionObservation();
   disposeStudyInteractions();
@@ -442,7 +449,7 @@ export async function quitPsychoJS(
   await stopPartialSaveScheduler();
 
   // Clean up any lingering error dialogs before showing debrief/close screens
-  cancelActiveRsvpSpeechPreflight();
+  cancelActiveMicrophonePreflight();
   if (hasActiveRsvpSpeechResources()) await closeActiveRsvpSpeechTrial();
   try {
     document
@@ -638,6 +645,14 @@ export async function quitPsychoJS(
   // (doNotCloseMessage:"" suppresses quit()'s own, which would double-render).
   showSavingIndicator(rc.language.value);
   try {
+    if (isCompleted) {
+      try {
+        const pending = flushReadingSpeech();
+        if (pending) await pending;
+      } catch {
+        console.warn("Reading speech upload incomplete");
+      }
+    }
     if (recruitmentServiceData.name == "Prolific" && isCompleted) {
       let additionalMessage = ` Please go to Prolific to complete the experiment.`;
       const quitOptions = {

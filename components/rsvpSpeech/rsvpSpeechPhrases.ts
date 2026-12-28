@@ -1,9 +1,6 @@
-import { getPhrases } from "../../parameters/phrasesRegistry";
+import { readSpeechPhrase as readRsvpSpeechPhrase } from "../speech/ui/speechPhrases";
 
-export const readRsvpSpeechPhrase = (key: string, language: string): string => {
-  const phrase = getPhrases()[key];
-  return phrase?.[language]?.trim() || phrase?.en?.trim() || "";
-};
+export { readRsvpSpeechPhrase };
 
 export const rsvpSpeechFinishInstructions = (
   language: string,

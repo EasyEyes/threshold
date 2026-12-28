@@ -133,8 +133,14 @@ jest.mock("../components/externalServices.ts", () => ({
   isProlificExperiment: jest.fn(),
 }));
 
-jest.mock("../components/speech/speechPreflight.ts", () => ({
-  cancelActiveRsvpSpeechPreflight: jest.fn(),
+jest.mock("../components/speech/ui/microphonePreflight.ts", () => ({
+  cancelActiveMicrophonePreflight: jest.fn(),
+}));
+
+jest.mock("../components/readingSpeech/readingSpeechRuntime.ts", () => ({
+  endReadingSpeech: jest.fn(),
+  flushReadingSpeech: jest.fn(),
+  cancelReadingSpeech: jest.fn(),
 }));
 
 jest.mock("../components/rsvpSpeech/rsvpSpeechRuntime.ts", () => ({
@@ -257,6 +263,20 @@ describe("quitPsychoJS — the termination row keeps every known reason", () => 
 
 describe("quitPsychoJS — save-then-quit orchestration", () => {
   // ── tracer bullet ──────────────────────────────────────────────────────────
+  test.each([true, false])(
+    "only an incomplete exit cancels reading uploads (completed: %s)",
+    async (completed) => {
+      const {
+        cancelReadingSpeech,
+        endReadingSpeech,
+        flushReadingSpeech,
+      } = require("../components/readingSpeech/readingSpeechRuntime.ts");
+      await quitPsychoJS("", completed, mockParamReader, false, false);
+      expect(cancelReadingSpeech).toHaveBeenCalledTimes(completed ? 0 : 1);
+      expect(endReadingSpeech).toHaveBeenCalledTimes(completed ? 1 : 0);
+      expect(flushReadingSpeech).toHaveBeenCalledTimes(completed ? 1 : 0);
+    },
+  );
   test("calls psychoJS.quit() with skipSave: false (quit owns the awaited save)", async () => {
     const { quit } = mocks();
 

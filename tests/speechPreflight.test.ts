@@ -14,17 +14,22 @@ jest.mock("../components/global", () => ({
 
 import { rsvpSpeechPreflight } from "../components/global";
 import {
-  cancelActiveRsvpSpeechPreflight,
   isAutomaticSpeechResponseEnabledForBlock,
-  isRsvpSpeechPreflightBlocking,
   mountRsvpSpeechPreflight,
-  runSpeechPreflight,
   showRsvpSpeechPreparation,
-  type RunSpeechPreflightOptions,
+} from "../components/rsvpSpeech/rsvpSpeechPreflight";
+import {
+  cancelActiveMicrophonePreflight,
+  isMicrophonePreflightBlocking,
+  mountMicrophonePreflight,
   type SpeechPreflightCopy,
+} from "../components/speech/ui/microphonePreflight";
+import {
+  runSpeechPreflight,
+  type RunSpeechPreflightOptions,
   type SpeechPreflightPhase,
   type SpeechPreflightResult,
-} from "../components/speech/speechPreflight";
+} from "../components/speech/microphoneCheck";
 import { getPhrases } from "../parameters/phrasesRegistry";
 jest.mock("../parameters/phrasesRegistry", () => ({
   getPhrases: jest.fn(() => ({})),
@@ -118,6 +123,26 @@ const copy: SpeechPreflightCopy = {
 };
 
 describe("runSpeechPreflight", () => {
+  it("can transfer the checked microphone to reading without reopening it", async () => {
+    let ms = 0;
+    const input = new FakeMicrophoneSession((i) =>
+      alternatingFrame(i < 2 ? 0.001 : 0.05),
+    );
+    const takeCheckedInput = jest.fn();
+    const result = await runSpeechPreflight({
+      runtime,
+      takeCheckedInput,
+      openMicrophone: async () => input,
+      now: () => ms,
+      wait: async (duration) => {
+        ms += duration;
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(takeCheckedInput).toHaveBeenCalledWith(input);
+    expect(input.close).not.toHaveBeenCalled();
+    await input.close();
+  });
   it("accepts a sustained voiced-energy change and closes the session", async () => {
     let nowMs = 0;
     const session = new FakeMicrophoneSession((readIndex) =>
@@ -273,7 +298,7 @@ describe("runSpeechPreflight", () => {
 describe("mountRsvpSpeechPreflight", () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    cancelActiveRsvpSpeechPreflight();
+    cancelActiveMicrophonePreflight();
     document.body.innerHTML = "";
     rsvpSpeechPreflight.completed = false;
     rsvpSpeechPreflight.required = false;
@@ -286,8 +311,68 @@ describe("mountRsvpSpeechPreflight", () => {
   });
 
   afterEach(() => {
-    cancelActiveRsvpSpeechPreflight();
+    cancelActiveMicrophonePreflight();
     jest.useRealTimers();
+  });
+
+  it("lets a failed reading check continue without satisfying RSVP", async () => {
+    const onUnavailable = jest.fn(),
+      onPassed = jest.fn();
+    const before = { ...rsvpSpeechPreflight };
+    const dialog = mountMicrophonePreflight({
+      language: "en",
+      copy,
+      onPassed,
+      fallback: {
+        message: "Proceed without recording.",
+        proceed: onUnavailable,
+      },
+      runPreflight: async () => ({ ok: false, code: "voiceNotDetected" }),
+    });
+    const button = dialog.querySelector("button")!;
+    button.click();
+    await Promise.resolve();
+    expect(isMicrophonePreflightBlocking()).toBe(true);
+    button.click();
+    expect(onUnavailable).toHaveBeenCalledTimes(1);
+    expect(onPassed).not.toHaveBeenCalled();
+    expect(isMicrophonePreflightBlocking()).toBe(false);
+    expect(rsvpSpeechPreflight).toEqual(before);
+  });
+
+  it("keeps a successful reading check independent of both fresh and completed RSVP checks", async () => {
+    for (const completed of [false, true]) {
+      rsvpSpeechPreflight.completed = completed;
+      const before = { ...rsvpSpeechPreflight };
+      const onPassed = jest.fn();
+      const onCancel = jest.fn();
+      const dialog = mountMicrophonePreflight({
+        language: "en",
+        copy,
+        onPassed,
+        onCancel,
+        runPreflight: async ({ onInputLevel }) => {
+          onInputLevel?.("Reading microphone", 0.05);
+          return {
+            ok: true,
+            sampleRate: 48000,
+            frameDurationMs: 20,
+            noiseFloorAcRms: 0.001,
+            detectedVoiceAcRms: 0.05,
+          };
+        },
+      });
+      const button = dialog.querySelector("button")!;
+      button.click();
+      await Promise.resolve();
+      expect(isMicrophonePreflightBlocking()).toBe(true);
+      expect(rsvpSpeechPreflight).toEqual(before);
+      button.click();
+      expect(onPassed).toHaveBeenCalledWith("Reading microphone");
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(isMicrophonePreflightBlocking()).toBe(false);
+      expect(rsvpSpeechPreflight).toEqual(before);
+    }
   });
 
   it("shows the launch instructions before opening a microphone and waits for Proceed after success", async () => {
@@ -330,7 +415,7 @@ describe("mountRsvpSpeechPreflight", () => {
     expect(dialog.hasAttribute("aria-modal")).toBe(false);
     expect(runPreflight).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(button);
-    expect(isRsvpSpeechPreflightBlocking()).toBe(true);
+    expect(isMicrophonePreflightBlocking()).toBe(true);
     button.click();
     expect(dialog.getAttribute("role")).toBe("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
@@ -339,7 +424,7 @@ describe("mountRsvpSpeechPreflight", () => {
     await Promise.resolve();
 
     expect(onPassed).not.toHaveBeenCalled();
-    expect(isRsvpSpeechPreflightBlocking()).toBe(true);
+    expect(isMicrophonePreflightBlocking()).toBe(true);
     expect(dialog.querySelector("h1")?.textContent).toContain(copy.success);
     expect(dialog.dataset.phase).toBe("ready");
     expect(
@@ -477,7 +562,7 @@ describe("mountRsvpSpeechPreflight", () => {
     await Promise.resolve();
 
     expect(onPassed).not.toHaveBeenCalled();
-    expect(isRsvpSpeechPreflightBlocking()).toBe(true);
+    expect(isMicrophonePreflightBlocking()).toBe(true);
     expect(rsvpSpeechPreflight).toMatchObject({
       status: "failed",
       lastFailureCode: "voiceNotDetected",
@@ -506,11 +591,11 @@ describe("mountRsvpSpeechPreflight", () => {
     });
     document.querySelector<HTMLButtonElement>("button")?.click();
 
-    cancelActiveRsvpSpeechPreflight();
+    cancelActiveMicrophonePreflight();
 
     expect(receivedSignal?.aborted).toBe(true);
     expect(onPassed).not.toHaveBeenCalled();
-    expect(isRsvpSpeechPreflightBlocking()).toBe(false);
+    expect(isMicrophonePreflightBlocking()).toBe(false);
     expect(rsvpSpeechPreflight.status).toBe("cancelled");
     expect(document.getElementById("rsvp-speech-preflight")).toBeNull();
   });
