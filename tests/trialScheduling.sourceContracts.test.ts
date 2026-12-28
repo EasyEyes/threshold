@@ -57,6 +57,42 @@ describe("repeatedLetters trialRoutineEnd wiring (source contract)", () => {
   );
 });
 
+describe("ordinary reading after a skipped trial (source contract)", () => {
+  // If the first trial is skipped before text selection, the next trial
+  // has thisRepN = 1 but displays page 0. Both outputs must use page 0.
+  const src = thresholdSrc.replace(/\s+/g, "");
+
+  test("captures the page used for the text before advancing the cursor", () => {
+    const capture = src.indexOf(
+      "snapshot.readingPageIndex=readingPageIndex.current",
+    );
+    const selection = src.indexOf(
+      "readingThisBlockPages.get(status.block_condition)[snapshot.readingPageIndex]",
+    );
+    expect(capture).toBeGreaterThan(-1);
+    expect(selection).toBeGreaterThan(capture);
+    expect(src.indexOf("readingPageIndex.current++")).toBeGreaterThan(
+      selection,
+    );
+  });
+
+  test("uses the displayed page for ordinary reading statistics", () => {
+    expect(src).toContain(
+      'addReadingStatsToOutput(targetTask.current==="identify"?snapshot.readingPageIndex:trials.thisRepN,',
+    );
+  });
+
+  test("uses that same page for speech start, finish and word count", () => {
+    expect(src).toContain(
+      "readingSpeech.start(status.block_condition,snapshot.readingPageIndex,",
+    );
+    expect(src).toContain(
+      "readingSpeech.finish(status.block_condition,snapshot.readingPageIndex," +
+        "readingPageStats.readingPageWords.get(status.block_condition)[snapshot.readingPageIndex]",
+    );
+  });
+});
+
 describe("skipped-trial path (source contract)", () => {
   // Data integrity: a skipped trial (toShowCursor early return) must not
   // consume the block's trial budget — requeue it via addTrial when retries
