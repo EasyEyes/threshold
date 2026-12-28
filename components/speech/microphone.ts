@@ -47,6 +47,7 @@ export interface MicrophoneHealth {
 export type MicrophoneHealthListener = (health: MicrophoneHealth) => void;
 
 export interface MicrophoneAudioFrame {
+  readonly segmentId?: number;
   readonly samples: Float32Array;
   readonly sampleRate: number;
   readonly capturedAtMs: number;
@@ -56,10 +57,25 @@ export type MicrophoneAudioFrameListener = (
   frame: MicrophoneAudioFrame,
 ) => void;
 
+export interface MicrophoneSegmentStats {
+  readonly inputSamples: number | null;
+  readonly missingSamples: number | null;
+  readonly contextInterruptedSec: number;
+}
+
+function sampleCounter(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
 export interface MicrophoneAudioFrameSource {
   start(): void;
+  /** Tagged segments may start while an earlier tail is in transit. */
+  startSegment?(segmentId: number): void;
   stop(): void;
-  stopAndDrain?(): Promise<void>;
+  /** Only tagged captures report the segment's input and time counters. */
+  stopAndDrain?(): Promise<void | MicrophoneSegmentStats>;
   close(): void;
 }
 
@@ -409,9 +425,10 @@ class BrowserMicrophoneSession implements MicrophoneSession {
   private async createAudioFrameSubscription(
     listener: MicrophoneAudioFrameListener,
   ): Promise<MicrophoneAudioFrameSource> {
-    const emit = (samples: Float32Array): void => {
+    const emit = (samples: Float32Array, segmentId?: number): void => {
       if (this.closed || samples.length === 0) return;
       listener({
+        ...(segmentId !== undefined && { segmentId }),
         samples,
         sampleRate: this.audioContext.sampleRate,
         capturedAtMs: performance.now(),
@@ -456,22 +473,48 @@ class BrowserMicrophoneSession implements MicrophoneSession {
       silentOutput.gain.value = 0;
       let closed = false;
       let nextDrainId = 0;
-      let pendingDrain:
-        | { id: number; settle: (error?: Error) => void }
-        | undefined;
+      let segmented = false;
+      let interruptedAt: number | undefined;
+      let interruptedMs = 0;
+      const checkContext = () => {
+        if (this.audioContext.state !== "running") {
+          interruptedAt ??= performance.now();
+        } else if (interruptedAt !== undefined) {
+          interruptedMs += performance.now() - interruptedAt;
+          interruptedAt = undefined;
+        }
+      };
+      const drains = new Map<
+        number,
+        (error?: Error, samples?: unknown, missing?: unknown) => void
+      >();
       const handleMessage = (event: MessageEvent<unknown>): void => {
         const message = event.data;
         if (message instanceof Float32Array) emit(message);
-        else if (
-          pendingDrain &&
-          message &&
-          typeof message === "object" &&
-          "type" in message &&
-          message.type === "drained" &&
-          "id" in message &&
-          message.id === pendingDrain.id
-        )
-          pendingDrain.settle();
+        else if (message && typeof message === "object") {
+          if (
+            "type" in message &&
+            message.type === "drained" &&
+            "id" in message &&
+            typeof message.id === "number"
+          ) {
+            const settle = drains.get(message.id);
+            // The matching acknowledgement closes the segment. Counters
+            // are observations, not a condition for accepting its audio.
+            settle?.(
+              undefined,
+              "segmentSamples" in message ? message.segmentSamples : null,
+              "missingSamples" in message ? message.missingSamples : null,
+            );
+          } else if (
+            segmented &&
+            "segmentId" in message &&
+            typeof message.segmentId === "number" &&
+            "samples" in message &&
+            message.samples instanceof Float32Array
+          )
+            emit(message.samples, message.segmentId);
+        }
       };
       captureNode.port.addEventListener("message", handleMessage);
       captureNode.port.start();
@@ -483,48 +526,83 @@ class BrowserMicrophoneSession implements MicrophoneSession {
         start: () => {
           if (!closed) captureNode.port.postMessage({ type: "start" });
         },
+        startSegment: (segmentId) => {
+          if (closed) throw new Error("Microphone capture is closed.");
+          if (!segmented)
+            this.audioContext.addEventListener("statechange", checkContext);
+          segmented = true;
+          interruptedAt = undefined;
+          interruptedMs = 0;
+          if (this.audioContext.state !== "running")
+            throw new Error("Audio context is not running.");
+          captureNode.port.postMessage({ type: "start", segmentId });
+        },
         stop: () => {
           if (closed) return;
-          pendingDrain?.settle(new Error("Microphone drain was cancelled."));
+          // A stopped segment does not own any preceding segment's tail.
+          if (!segmented)
+            for (const settle of drains.values())
+              settle(new Error("Microphone drain was cancelled."));
           captureNode.port.postMessage({ type: "stop" });
         },
         stopAndDrain: () => {
-          if (closed || pendingDrain)
+          if (closed || (!segmented && drains.size))
             return Promise.reject(
               new Error("Microphone capture cannot drain."),
             );
-          return new Promise<void>((resolve, reject) => {
-            const id = ++nextDrainId;
-            const settle = (error?: Error): void => {
-              clearTimeout(timer);
-              pendingDrain = undefined;
-              if (error) reject(error);
-              else resolve();
-            };
-            const timer = setTimeout(
-              () => settle(new Error("Microphone drain timed out.")),
-              CAPTURE_DRAIN_TIMEOUT_MS,
-            );
-            pendingDrain = { id, settle };
-            try {
-              captureNode.port.postMessage({ type: "stop-and-drain", id });
-            } catch (error) {
-              settle(
-                new MicrophoneError(
-                  "audioGraphUnavailable",
-                  "Could not drain microphone audio.",
-                  error,
-                ),
+          // A later page may start before this acknowledgement arrives.
+          if (segmented) checkContext();
+          const contextInterruptedSec =
+            (interruptedMs +
+              (interruptedAt === undefined
+                ? 0
+                : performance.now() - interruptedAt)) /
+            1000;
+          return new Promise<void | MicrophoneSegmentStats>(
+            (resolve, reject) => {
+              const id = ++nextDrainId;
+              const settle = (
+                error?: Error,
+                inputSamples?: unknown,
+                missingSamples?: unknown,
+              ): void => {
+                clearTimeout(timer);
+                drains.delete(id);
+                if (error) reject(error);
+                else if (segmented)
+                  resolve({
+                    inputSamples: sampleCounter(inputSamples),
+                    missingSamples: sampleCounter(missingSamples),
+                    contextInterruptedSec,
+                  });
+                else resolve();
+              };
+              const timer = setTimeout(
+                () => settle(new Error("Microphone drain timed out.")),
+                CAPTURE_DRAIN_TIMEOUT_MS,
               );
-            }
-          });
+              drains.set(id, settle);
+              try {
+                captureNode.port.postMessage({ type: "stop-and-drain", id });
+              } catch (error) {
+                settle(
+                  new MicrophoneError(
+                    "audioGraphUnavailable",
+                    "Could not drain microphone audio.",
+                    error,
+                  ),
+                );
+              }
+            },
+          );
         },
         close: () => {
           if (closed) return;
           closed = true;
-          pendingDrain?.settle(
-            new Error("Microphone capture closed while draining."),
-          );
+          for (const settle of drains.values())
+            settle(new Error("Microphone capture closed while draining."));
+          if (segmented)
+            this.audioContext.removeEventListener("statechange", checkContext);
           captureNode.port.removeEventListener("message", handleMessage);
           captureNode.port.close();
           disconnectAudioNode(captureNode);
