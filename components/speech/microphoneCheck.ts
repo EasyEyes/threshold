@@ -45,6 +45,8 @@ interface SpeechPreflightRuntimeOptions {
 }
 
 export interface RunSpeechPreflightOptions {
+  /** On success only, the caller takes responsibility for closing the checked input. */
+  takeCheckedInput?: (input: MicrophoneSession) => void;
   signal?: AbortSignal;
   onPhaseChange?: (phase: SpeechPreflightPhase) => void;
   onInputLevel?: (
@@ -195,6 +197,7 @@ const mapFailure = (error: unknown): SpeechPreflightFailureCode => {
 };
 
 export const runSpeechPreflight = async ({
+  takeCheckedInput,
   signal,
   onPhaseChange,
   onInputLevel,
@@ -290,13 +293,19 @@ export const runSpeechPreflight = async ({
         if (maximumClippedSampleRatio > config.maximumClippedSampleRatio) {
           return { ok: false, code: "clippedInput" };
         }
-        return {
+        const passed: SpeechPreflightResult = {
           ok: true,
           sampleRate: session.sampleRate,
           frameDurationMs: session.frameDurationMs,
           noiseFloorAcRms,
           detectedVoiceAcRms: maximumVoiceAcRms,
         };
+        if (takeCheckedInput) {
+          throwIfAborted(signal);
+          takeCheckedInput(session);
+          session = undefined;
+        }
+        return passed;
       }
       await wait(config.pollIntervalMs, signal);
     } while (now() < voiceDeadline);

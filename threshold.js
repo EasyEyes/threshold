@@ -109,7 +109,7 @@ import "./components/css/popup.css";
 import "./components/css/takeABreak.css";
 import "./components/css/psychojsExtra.css";
 import "./components/css/video.css";
-import "./components/css/rsvpSpeechPreflight.css";
+import "./components/css/speechPreflight.css";
 
 ////
 /* -------------------------------------------------------------------------- */
@@ -305,12 +305,14 @@ import {
   getInstructionTextMarginPx,
 } from "./components/instructions.js";
 import {
-  cancelActiveRsvpSpeechPreflight,
+  cancelActiveMicrophonePreflight,
+  isMicrophonePreflightBlocking,
+} from "./components/speech/ui/microphonePreflight.ts";
+import {
   isAutomaticSpeechResponseEnabledForBlock,
-  isRsvpSpeechPreflightBlocking,
   mountRsvpSpeechPreflight,
   showRsvpSpeechPreparation,
-} from "./components/speech/speechPreflight.ts";
+} from "./components/rsvpSpeech/rsvpSpeechPreflight.ts";
 
 import {
   getCorrectSynth,
@@ -3322,7 +3324,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
     if (toShowCursor()) {
       continueRoutine = false;
-      cancelActiveRsvpSpeechPreflight();
+      cancelActiveMicrophonePreflight();
       try {
         instructions.setAutoDraw(false);
         instructions2.setAutoDraw(false);
@@ -3333,7 +3335,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
     if (
       (!continueRoutine || clickedContinue.current) &&
-      !isRsvpSpeechPreflightBlocking()
+      !isMicrophonePreflightBlocking()
     ) {
       if (await requireFullscreenForTrialInitiation(rc)) {
         continueRoutine = true;
@@ -3356,7 +3358,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
     continueRoutine = true;
 
     if (
-      !isRsvpSpeechPreflightBlocking() &&
+      !isMicrophonePreflightBlocking() &&
       keypad.handler &&
       keypad.handler.inUse(status.block) &&
       _key_resp_allKeys.current
@@ -3455,7 +3457,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       },
       rsvpReading: () => {
         if (
-          !isRsvpSpeechPreflightBlocking() &&
+          !isMicrophonePreflightBlocking() &&
           canType(responseType.current) &&
           psychoJS.eventManager.getKeys({ keyList: ["return"] }).length > 0 &&
           frameN > 2
@@ -5066,7 +5068,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       frameN = -1;
       continueRoutine = true;
       clickedContinue.current = false;
-      cancelActiveRsvpSpeechPreflight();
+      cancelActiveMicrophonePreflight();
       rsvpSpeechPreflight.required = false;
       rsvpSpeechPreflight.block = undefined;
 
@@ -5526,7 +5528,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       setCurrentFn("initInstructionRoutineEachFrame");
       if (customInstructionText.current.includes("#NONE")) {
         removeProceedButton();
-        if (!isRsvpSpeechPreflightBlocking()) return Scheduler.Event.NEXT;
+        if (!isMicrophonePreflightBlocking()) return Scheduler.Event.NEXT;
       }
       return _instructionRoutineEachFrame();
     };
@@ -5535,7 +5537,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
   function initInstructionRoutineEnd() {
     return async function () {
       setCurrentFn("initInstructionRoutineEnd");
-      cancelActiveRsvpSpeechPreflight();
+      cancelActiveMicrophonePreflight();
       instructions.setAutoDraw(false);
       conditionName.setAutoDraw(false);
       if (keypad.handler) {

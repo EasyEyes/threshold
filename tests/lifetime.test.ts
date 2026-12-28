@@ -133,8 +133,8 @@ jest.mock("../components/externalServices.ts", () => ({
   isProlificExperiment: jest.fn(),
 }));
 
-jest.mock("../components/speech/speechPreflight.ts", () => ({
-  cancelActiveRsvpSpeechPreflight: jest.fn(),
+jest.mock("../components/speech/ui/microphonePreflight.ts", () => ({
+  cancelActiveMicrophonePreflight: jest.fn(),
 }));
 
 jest.mock("../components/rsvpSpeech/rsvpSpeechRuntime.ts", () => ({

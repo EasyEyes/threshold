@@ -1,12 +1,10 @@
-import { rsvpSpeechPreflight } from "../global";
-import { readi18nPhrases } from "../readPhrases";
-import { renderInstructionMarkdown } from "../markdownInline.js";
-import { readRsvpSpeechPhrase } from "../rsvpSpeech/rsvpSpeechPhrases";
+import { readi18nPhrases } from "../../readPhrases";
+import { renderInstructionMarkdown } from "../../markdownInline.js";
+import { readSpeechPhrase } from "./speechPhrases";
 import {
   createSpeechLevelMeter,
   createSpeechMicIcon,
-  prepareRsvpSpeechTrialUi,
-} from "../rsvpSpeech/rsvpSpeechUi";
+} from "./microphoneIndicator";
 import {
   runSpeechPreflight,
   SpeechPreflightCancelledError,
@@ -14,15 +12,15 @@ import {
   type SpeechPreflightFailureCode,
   type SpeechPreflightPhase,
   type SpeechPreflightResult,
-} from "./microphoneCheck";
-export {
-  DEFAULT_SPEECH_AUDIO_CONSTRAINTS,
-  runSpeechPreflight,
-  type RunSpeechPreflightOptions,
-  type SpeechPreflightFailureCode,
-  type SpeechPreflightPhase,
-  type SpeechPreflightResult,
-} from "./microphoneCheck";
+} from "../microphoneCheck";
+
+export type MicrophoneCheckStatus =
+  | "ready"
+  | "running"
+  | "failed"
+  | "checked"
+  | "passed"
+  | "cancelled";
 
 export interface SpeechPreflightCopy {
   introduction: string;
@@ -35,10 +33,15 @@ export interface SpeechPreflightCopy {
   failures: Record<SpeechPreflightFailureCode, string>;
 }
 
-export interface MountRsvpSpeechPreflightOptions {
-  block: number;
+export interface MicrophonePreflightOptions {
+  fallback?: { message: string; proceed: () => void };
+  onCancel?: () => void;
+  onStatus?: (
+    status: MicrophoneCheckStatus,
+    failure?: SpeechPreflightFailureCode,
+  ) => void;
   language: string;
-  onPassed: () => void;
+  onPassed: (deviceLabel?: string) => void;
   needsCheck?: boolean;
   intro?: { title?: string; text?: string; count?: string; counter?: string };
   copy?: SpeechPreflightCopy;
@@ -49,7 +52,7 @@ export interface MountRsvpSpeechPreflightOptions {
 
 const PREFLIGHT_ELEMENT_ID = "rsvp-speech-preflight";
 
-export const readRsvpSpeechPreflightCopy = (
+export const readMicrophonePreflightCopy = (
   language: string,
 ): SpeechPreflightCopy => ({
   introduction: readi18nPhrases("T_rsvpSpeechPreflightIntroduction", language),
@@ -105,13 +108,13 @@ export const readRsvpSpeechPreflightCopy = (
 });
 
 interface ActivePreflightController {
+  blocking: boolean;
   cancel: () => void;
 }
 
 let activeController: ActivePreflightController | undefined;
-let checkedDeviceLabel = "";
 
-const createSetupScreen = (language: string, counterText?: string) => {
+export const createSetupScreen = (language: string, counterText?: string) => {
   const root = document.createElement("section");
   root.className = "rsvp-speech-setup";
   root.lang = language;
@@ -128,7 +131,7 @@ const createSetupScreen = (language: string, counterText?: string) => {
   return { root, panel };
 };
 
-const createSetupBadge = () => {
+export const createSetupBadge = () => {
   const input = document.createElement("aside");
   input.className = "rsvp-speech-setup__input";
   const icon = document.createElement("span");
@@ -142,46 +145,12 @@ const createSetupBadge = () => {
   return { input, device, meter, meterLabel };
 };
 
-const createCheckmark = () => {
+export const createCheckmark = () => {
   const icon = document.createElement("span");
   icon.className = "rsvp-speech-setup__check";
   icon.setAttribute("aria-hidden", "true");
   icon.textContent = "✓";
   return icon;
-};
-
-export const showRsvpSpeechPreparation = (
-  language: string,
-  counter?: string,
-): (() => void) => {
-  const message = readRsvpSpeechPhrase("T_rsvpSpeechPreparingTrial", language);
-  if (!message) return () => {};
-  const { root, panel } = createSetupScreen(language, counter);
-  root.dataset.phase = "preparing";
-  root.classList.add("rsvp-speech-preflight--preparing");
-  const heading = document.createElement("h1");
-  heading.className = "rsvp-speech-setup__title";
-  heading.textContent = readRsvpSpeechPhrase(
-    "T_rsvpSpeechPreflightSuccess",
-    language,
-  );
-  const wait = document.createElement("div");
-  wait.className = "rsvp-speech-setup__wait";
-  wait.setAttribute("role", "status");
-  wait.textContent = message;
-  panel.append(createCheckmark(), heading, wait);
-  const { input, device, meter, meterLabel } = createSetupBadge();
-  device.textContent = checkedDeviceLabel;
-  meter.element.hidden = meterLabel.hidden = true;
-  root.append(input);
-  const timer = window.setTimeout(() => document.body.append(root), 350);
-  const close = (): void => {
-    window.clearTimeout(timer);
-    root.remove();
-    window.removeEventListener("pagehide", close);
-  };
-  window.addEventListener("pagehide", close, { once: true });
-  return close;
 };
 
 const setMessage = (
@@ -193,16 +162,26 @@ const setMessage = (
   element.setAttribute("aria-live", isError ? "assertive" : "polite");
 };
 
-export const mountRsvpSpeechPreflight = ({
-  block,
+export const mountMicrophonePreflight = ({
+  fallback,
+  onCancel,
+  onStatus,
   language,
   onPassed,
   needsCheck = true,
   intro,
-  copy = readRsvpSpeechPreflightCopy(language),
+  copy = readMicrophonePreflightCopy(language),
   runPreflight = runSpeechPreflight,
-}: MountRsvpSpeechPreflightOptions): HTMLElement => {
+}: MicrophonePreflightOptions): HTMLElement => {
   activeController?.cancel();
+  let status: MicrophoneCheckStatus = "ready";
+  const updateStatus = (
+    next: MicrophoneCheckStatus,
+    failure?: SpeechPreflightFailureCode,
+  ) => {
+    status = next;
+    onStatus?.(next, failure);
+  };
   document.getElementById(PREFLIGHT_ELEMENT_ID)?.remove();
 
   const { root: container, panel } = createSetupScreen(
@@ -252,7 +231,7 @@ export const mountRsvpSpeechPreflight = ({
   checkmark.hidden = true;
   const { input, device, meter, meterLabel } = createSetupBadge();
   meterLabel.textContent =
-    readRsvpSpeechPhrase("T_rsvpSpeechPreflightInputLevel", language) ||
+    readSpeechPhrase("T_rsvpSpeechPreflightInputLevel", language) ||
     (/^en(?:-|$)/i.test(language) ? "Input level" : "");
   meterLabel.hidden = !meterLabel.textContent;
   input.hidden = true;
@@ -276,27 +255,23 @@ export const mountRsvpSpeechPreflight = ({
   container.append(input);
   document.body.appendChild(container);
 
-  if (needsCheck) {
-    rsvpSpeechPreflight.required = true;
-    rsvpSpeechPreflight.status = "ready";
-    rsvpSpeechPreflight.block = block;
-    rsvpSpeechPreflight.lastFailureCode = undefined;
-  }
+  if (needsCheck) updateStatus("ready");
 
   let runAbortController: AbortController | undefined;
   let cancelled = false;
   const handlePageHide = (): void => controller.cancel();
 
   const controller: ActivePreflightController = {
+    blocking: needsCheck,
     cancel: () => {
       if (cancelled) return;
       cancelled = true;
       runAbortController?.abort();
       window.removeEventListener("pagehide", handlePageHide);
       container.remove();
-      if (needsCheck && !rsvpSpeechPreflight.completed) {
-        rsvpSpeechPreflight.required = false;
-        rsvpSpeechPreflight.status = "cancelled";
+      if (needsCheck && status !== "passed") {
+        onCancel?.();
+        updateStatus("cancelled");
       }
       if (activeController === controller) activeController = undefined;
     },
@@ -310,15 +285,15 @@ export const mountRsvpSpeechPreflight = ({
     event.stopPropagation();
     if (cancelled || button.disabled) return;
 
-    if (!needsCheck || rsvpSpeechPreflight.status === "checked") {
-      if (needsCheck) {
-        rsvpSpeechPreflight.completed = true;
-        rsvpSpeechPreflight.required = false;
-        rsvpSpeechPreflight.status = "passed";
-        checkedDeviceLabel = device.textContent ?? "";
-      }
+    if (fallback && status === "failed") {
       controller.cancel();
-      onPassed();
+      fallback.proceed();
+      return;
+    }
+    if (!needsCheck || status === "checked") {
+      if (needsCheck) updateStatus("passed");
+      controller.cancel();
+      onPassed(needsCheck ? device.textContent ?? "" : undefined);
       return;
     }
 
@@ -331,8 +306,7 @@ export const mountRsvpSpeechPreflight = ({
     count.hidden = description.hidden = introduction.hidden = true;
     message.hidden = false;
     runAbortController = new AbortController();
-    rsvpSpeechPreflight.status = "running";
-    rsvpSpeechPreflight.lastFailureCode = undefined;
+    updateStatus("running");
     device.textContent = "";
     meter.element.hidden = false;
     meterLabel.hidden = !meterLabel.textContent;
@@ -342,11 +316,10 @@ export const mountRsvpSpeechPreflight = ({
 
     const offerRetry = (code: SpeechPreflightFailureCode): void => {
       container.dataset.phase = "error";
-      rsvpSpeechPreflight.status = "failed";
-      rsvpSpeechPreflight.lastFailureCode = code;
-      setMessage(message, copy.failures[code], true);
+      updateStatus("failed", code);
+      setMessage(message, fallback?.message ?? copy.failures[code], true);
       step.hidden = progress.hidden = input.hidden = checkmark.hidden = true;
-      button.textContent = copy.retryButton;
+      button.textContent = fallback ? proceedLabel() : copy.retryButton;
       button.hidden = button.disabled = false;
       button.focus();
     };
@@ -392,8 +365,7 @@ export const mountRsvpSpeechPreflight = ({
         return;
       }
 
-      prepareRsvpSpeechTrialUi();
-      rsvpSpeechPreflight.status = "checked";
+      updateStatus("checked");
       setMessage(message, copy.success);
       container.dataset.phase = "ready";
       checkmark.hidden = false;
@@ -415,17 +387,9 @@ export const mountRsvpSpeechPreflight = ({
   return container;
 };
 
-export const cancelActiveRsvpSpeechPreflight = (): void => {
+export const cancelActiveMicrophonePreflight = (): void => {
   activeController?.cancel();
 };
 
-export const isRsvpSpeechPreflightBlocking = (): boolean =>
-  rsvpSpeechPreflight.required && !rsvpSpeechPreflight.completed;
-
-export const isAutomaticSpeechResponseEnabledForBlock = (
-  reader: { read: (name: string, block: number) => unknown[] },
-  block: number,
-): boolean =>
-  reader
-    .read("responseSpokenBool", block)
-    .some((value) => value === true || String(value).toLowerCase() === "true");
+export const isMicrophonePreflightBlocking = (): boolean =>
+  !!activeController?.blocking;

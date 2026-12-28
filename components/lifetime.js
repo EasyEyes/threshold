@@ -39,7 +39,7 @@ import { useMatlab, closeMatlab } from "./connectMatlab";
 import { readi18nPhrases } from "./readPhrases.js";
 import { renderMarkdown } from "./markdownInline.js";
 import { PsychoJS } from "../psychojs/src/core/index.js";
-import { cancelActiveRsvpSpeechPreflight } from "./speech/speechPreflight.ts";
+import { cancelActiveMicrophonePreflight } from "./speech/ui/microphonePreflight.ts";
 import {
   closeActiveRsvpSpeechTrial,
   hasActiveRsvpSpeechResources,
@@ -442,7 +442,7 @@ export async function quitPsychoJS(
   await stopPartialSaveScheduler();
 
   // Clean up any lingering error dialogs before showing debrief/close screens
-  cancelActiveRsvpSpeechPreflight();
+  cancelActiveMicrophonePreflight();
   if (hasActiveRsvpSpeechResources()) await closeActiveRsvpSpeechTrial();
   try {
     document

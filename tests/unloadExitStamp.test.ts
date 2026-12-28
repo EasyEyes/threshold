@@ -138,8 +138,8 @@ jest.mock("../components/externalServices.ts", () => ({
   isProlificExperiment: jest.fn(),
 }));
 
-jest.mock("../components/speech/speechPreflight.ts", () => ({
-  cancelActiveRsvpSpeechPreflight: jest.fn(),
+jest.mock("../components/speech/ui/microphonePreflight.ts", () => ({
+  cancelActiveMicrophonePreflight: jest.fn(),
 }));
 
 jest.mock("../components/rsvpSpeech/rsvpSpeechRuntime.ts", () => ({
@@ -556,7 +556,7 @@ describe("stampUnloadExit — double-fire safety (early registration + backstop)
     // first scheduled task (welcome → resources → OK). The stamp must be
     // armed in that window, not first at displayNeedsPage.
     const src = require("fs").readFileSync("threshold.js", "utf8");
-    const startThen = src.indexOf("psychoJS\n    .start(");
+    const startThen = src.search(/psychoJS\r?\n    \.start\(/);
     const needsPage = src.indexOf("async function displayNeedsPage");
     const earlyCall = src.indexOf("registerUnloadExitStamp();", startThen);
     expect(startThen).toBeGreaterThan(-1);
