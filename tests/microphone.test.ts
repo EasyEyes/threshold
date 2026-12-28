@@ -377,6 +377,32 @@ describe("openMicrophone", () => {
     expect(context.close).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["before", "after"])(
+    "cancels a suspended context %s its stream arrives",
+    async (when) => {
+      const track = new FakeTrack();
+      const context = new FakeAudioContext();
+      context.resume.mockImplementation(() => new Promise<void>(() => {}));
+      const controller = new AbortController();
+      let accept!: (stream: MediaStream) => void;
+      const stream = new Promise<MediaStream>((resolve) => {
+        accept = resolve;
+      });
+      const opening = openMicrophone({
+        openSignal: controller.signal,
+        mediaDevices: { getUserMedia: () => stream },
+        createAudioContext: () => asAudioContext(context),
+      });
+      if (when === "after") accept(asStream(new FakeStream([track])));
+      controller.abort();
+      await expect(opening).rejects.toBe(controller.signal.reason);
+      if (when === "before") accept(asStream(new FakeStream([track])));
+      await Promise.resolve();
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(context.close).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("stops an acquired stream when AudioContext resume fails", async () => {
     const track = new FakeTrack();
     const context = new FakeAudioContext();

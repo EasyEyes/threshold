@@ -37,6 +37,7 @@ jest.mock("../components/speech/batch/transcribers", () => ({
 }));
 
 const options = {
+  microphoneCheck: {} as { inputId?: string },
   condition: "1_1",
   provider: "elevenlabs-batch" as const,
   speechLanguage: "fa",
@@ -51,6 +52,7 @@ const options = {
 };
 afterEach(() => {
   cancelReadingSpeech();
+  options.microphoneCheck = {};
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
@@ -78,7 +80,7 @@ const counts = (inputSamples = 4800) => ({
   missingSamples: 0,
   contextInterruptedSec: 0,
 });
-function microphone() {
+function microphone(deviceId = "built-in", groupId = "") {
   const close = jest.fn(async () => {});
   let frame!: MicrophoneAudioFrameListener;
   let segmentId = 0;
@@ -97,6 +99,7 @@ function microphone() {
     close,
     sampleRate: 48000,
     getHealth: () => ({ state }),
+    getTrackSettings: () => ({ deviceId, groupId }),
     subscribeToAudioFrames: async (cb: MicrophoneAudioFrameListener) => {
       frame = cb;
       return source;
@@ -127,9 +130,8 @@ const result = {
   words: [{ text: "hello", type: "word", start: 0, end: 0.05 }],
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-function setup() {
+function setup(mic = microphone()) {
   const log = jest.spyOn(console, "info").mockImplementation(() => {});
-  const mic = microphone();
   jest.mocked(openMicrophone).mockResolvedValue(mic.session);
   jest.mocked(runSpeechPreflight).mockImplementation(async (opts) => {
     opts!.takeCheckedInput!(await opts!.openMicrophone!());
@@ -149,8 +151,8 @@ function setup() {
   const check = jest.mocked(mountMicrophonePreflight).mock.calls[0][0];
   return { ...mic, log, check, transcribe };
 }
-async function begin() {
-  const test = setup();
+async function begin(mic = microphone()) {
+  const test = setup(mic);
   expect(await test.check.runPreflight!({})).toMatchObject({ ok: true });
   test.check.onPassed();
   expect(test.check.language).toBe("en");
@@ -161,6 +163,117 @@ async function begin() {
   expect(options.returnToInstructions).toHaveBeenCalledTimes(1);
   return test;
 }
+
+describe("microphone check across Reading blocks", () => {
+  const permissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
+  const nextBlock = { ...options, condition: "3_1", language: "fa" };
+  const mountNext = () =>
+    mountReadingSpeech({
+      ...nextBlock,
+      microphoneCheck: options.microphoneCheck,
+    });
+  const query = jest.fn();
+  beforeEach(() => {
+    query.mockResolvedValue({ state: "granted" });
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true,
+      value: { query },
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    if (permissions)
+      Object.defineProperty(navigator, "permissions", permissions);
+    else Reflect.deleteProperty(navigator, "permissions");
+  });
+
+  test("a fresh stream on the same input needs no second voice check", async () => {
+    const first = await begin();
+    endReadingSpeech();
+    expect(first.close).toHaveBeenCalledTimes(1);
+    const next = microphone();
+    jest.mocked(openMicrophone).mockResolvedValueOnce(next.session);
+    await mountNext();
+    expect(mountMicrophonePreflight).toHaveBeenCalledTimes(1);
+    expect(next.source.startSegment).not.toHaveBeenCalled();
+    readingSpeech!.start("3_1", 0);
+    next.frame();
+    readingSpeech!.finish("3_1", 0, 10, 5);
+    await tick();
+    expect(first.transcribe).toHaveBeenCalledTimes(1);
+    expect(first.log.mock.calls[0][1].pageId).toMatch(/^3_1:0:/);
+    endReadingSpeech();
+    expect(next.close).toHaveBeenCalledTimes(1);
+    await mountReadingSpeech({ ...options, microphoneCheck: {} });
+    expect(mountMicrophonePreflight).toHaveBeenCalledTimes(2);
+  });
+
+  test.each(["denied", "prompt", undefined])(
+    "permission %s restores the check without opening a stream",
+    async (state) => {
+      await begin();
+      endReadingSpeech();
+      query.mockResolvedValueOnce({ state });
+      await mountNext();
+      expect(mountMicrophonePreflight).toHaveBeenCalledTimes(2);
+      expect(openMicrophone).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(["headset", "default"])(
+    "a changed %s device needs a new check",
+    async (id) => {
+      await begin(microphone("default", "internal"));
+      endReadingSpeech();
+      const replacement = microphone(id, "external");
+      jest.mocked(openMicrophone).mockResolvedValueOnce(replacement.session);
+      await mountNext();
+      expect(replacement.close).toHaveBeenCalledTimes(1);
+      expect(mountMicrophonePreflight).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test("recovering after a disconnect does not certify the replacement", async () => {
+    const first = await begin();
+    jest.mocked(openMicrophone).mockResolvedValueOnce(microphone().session);
+    first.health("ended");
+    await tick();
+    endReadingSpeech();
+    await mountNext();
+    expect(openMicrophone).toHaveBeenCalledTimes(2);
+    expect(mountMicrophonePreflight).toHaveBeenCalledTimes(2);
+  });
+
+  test.each(["timeout", "quit"])(
+    "a late input is released after %s",
+    async (reason) => {
+      await begin();
+      endReadingSpeech();
+      jest.useFakeTimers();
+      const late = microphone();
+      let resolve!: (input: MicrophoneSession) => void;
+      jest.mocked(openMicrophone).mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done;
+        }),
+      );
+      const mounting = mountNext();
+      await Promise.resolve();
+      expect(openMicrophone).toHaveBeenCalledTimes(2);
+      if (reason === "timeout") {
+        jest.advanceTimersByTime(3000);
+        await mounting;
+      } else cancelReadingSpeech();
+      resolve(late.session);
+      await mounting;
+      await Promise.resolve();
+      expect(late.close).toHaveBeenCalledTimes(1);
+      expect(mountMicrophonePreflight).toHaveBeenCalledTimes(
+        reason === "timeout" ? 2 : 1,
+      );
+    },
+  );
+});
 
 test("page two can finish before page one returns; both keep their own counts", async () => {
   const { close, source, log, frame, transcribe } = await begin();
