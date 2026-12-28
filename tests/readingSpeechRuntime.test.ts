@@ -195,8 +195,10 @@ test("page two can finish before page one returns; both keep their own counts", 
   expect(log.mock.calls[1][1]).toMatchObject({
     page: 1,
     readingPageWords: 10,
-    pageWpm: 50,
+    pageDurationSec: 12,
   });
+  for (const [, result] of log.mock.calls)
+    expect(result).not.toHaveProperty("pageWpm");
   expect(close).toHaveBeenCalledTimes(1);
 });
 

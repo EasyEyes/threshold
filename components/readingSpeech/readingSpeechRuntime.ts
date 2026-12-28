@@ -15,7 +15,7 @@ import {
 } from "../speech/batch/transcribers";
 import { preparePageCapture } from "./readingSpeechCapture";
 import { READING_AUDIO_BYTES, WAV_HEADER_BYTES } from "./readingSpeechWav";
-import { pageWpm, type PageAudio } from "./readingSpeechMetrics";
+import type { PageAudio } from "./readingSpeechMetrics";
 
 import { ReadingSpeechQueue } from "./readingSpeechQueue";
 import type { ReadingSpeechSettings } from "./readingSpeechSettings";
@@ -213,7 +213,6 @@ function createBlock({
         ...timing,
         ...result.recording,
         page: index + 1,
-        pageWpm: pageWpm(timing),
         model: provider.model,
         status: result.status,
         speechWpm: result.speechWpm,
