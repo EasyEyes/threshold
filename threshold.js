@@ -747,6 +747,10 @@ import {
 import { capturedVideoFrameListener } from "./components/save-snapshots/capturedVideoFrameListener";
 import { withBreadcrumb } from "./components/status";
 import {
+  flushDialogTrace,
+  installPersistentDialogTrace,
+} from "./components/dialogTrace";
+import {
   shouldObserveInteraction,
   shouldManageInteraction,
   startInteractionObservation,
@@ -755,6 +759,7 @@ import {
 } from "./components/interaction/observation";
 /* -------------------------------------------------------------------------- */
 initGlossary(glossaryData);
+installPersistentDialogTrace(() => psychoJS._experiment ?? psychoJS.experiment);
 startInteractionObservation({
   enabled: shouldObserveInteraction(
     import.meta.env.DEV,
@@ -1230,6 +1235,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // config) — then there is no ExperimentHandler and the error dialog
       // is already up; wiring would throw a second, masking error.
       if (psychoJS.experiment) {
+        flushDialogTrace();
         registerRendererHealthLogging(
           psychoJS.window._renderer?.view,
           (key, value) => psychoJS.experiment.addData(key, value),
