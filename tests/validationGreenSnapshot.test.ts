@@ -21,6 +21,7 @@ import * as fs from "fs";
 import * as path from "path";
 import Papa from "papaparse";
 import { loadGlossaryForTests } from "./helpers/glossary";
+import { mockReadingSpeechGlossary } from "./helpers/readingSpeechGlossary";
 import { ExperimentTable } from "../preprocess/experimentTable";
 import {
   validateExperimentTable,
@@ -695,11 +696,25 @@ responseClickedBool,,FALSE
 targetKind,,reading`,
       expectName: /Reading questions cannot be answered/i,
     },
+    {
+      label: "readingSpeechTask",
+      csv: `${BASE}
+readingSpeechBool,,TRUE
+targetKind,,letter
+targetTask,,identify
+thresholdParameter,,targetSizeDeg`,
+      expectName: /Incompatible reading speech task/i,
+    },
   ];
 
   for (const s of scenarios) {
     it(`${s.label} — fires its check, output unchanged`, () => {
+      const speech =
+        s.label === "readingSpeechTask"
+          ? mockReadingSpeechGlossary()
+          : undefined;
       const errors = validateExperimentTable(parse(s.csv));
+      speech?.mockRestore();
       expect(errors.map((e) => e.name)).toEqual(
         expect.arrayContaining([expect.stringMatching(s.expectName)]),
       );

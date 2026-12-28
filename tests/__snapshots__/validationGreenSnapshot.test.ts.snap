@@ -1524,6 +1524,23 @@ exports[`Part B: per-check trigger scenarios readingQuestionsClickOnly — fires
 ]
 `;
 
+exports[`Part B: per-check trigger scenarios readingSpeechTask — fires its check, output unchanged 1`] = `
+[
+  {
+    "context": "preprocessor",
+    "hint": "Check column C. Correct the task or set <span class="alert-parameter">readingSpeechBool</span> to <code class="alert-value">FALSE</code>.",
+    "kind": "error",
+    "message": "<span class="alert-parameter">readingSpeechBool</span> requires <span class="alert-parameter">targetKind</span> <code class="alert-value">reading</code> and <span class="alert-parameter">targetTask</span> <code class="alert-value">identify</code> without a question on the page. Questions after reading are allowed.",
+    "name": "Incompatible reading speech task",
+    "parameters": [
+      "readingSpeechBool",
+      "targetKind",
+      "targetTask",
+    ],
+  },
+]
+`;
+
 exports[`Part B: per-check trigger scenarios recognized — fires its check, output unchanged 1`] = `
 [
   {

@@ -27,6 +27,7 @@ import {
 } from "./experimentFileChecks";
 import { alertParameter, alertValue } from "./alertHtml";
 import { validateExperimentTable } from "./validateExperimentTable";
+import { checkReadingSpeechPhrases } from "./readingSpeech";
 import { validateFontShaping } from "./fontShapingCheck";
 import { validateFontLanguageSupport } from "./fontLanguageCheck";
 import { createFontDataCache } from "./fontDataCache";
@@ -504,6 +505,8 @@ export const prepareExperimentFileForThreshold = async (
     errors.push(
       ...validateExperimentTable(table, sourceTable, validateProlific),
     );
+    if (!errors.some((error) => error.kind === "error"))
+      errors.push(...checkReadingSpeechPhrases(table, tildeLanguageCode));
 
     if (!errors.some((error) => error.kind === "error")) {
       const references = collectStudyGlossaryReferences(glossaryReferenceRows);
