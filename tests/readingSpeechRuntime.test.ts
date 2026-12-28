@@ -40,7 +40,6 @@ const options = {
   condition: "1_1",
   provider: "elevenlabs-batch" as const,
   speechLanguage: "fa",
-  notice: "ElevenLabs",
   instruction: "Read aloud.",
   unavailable: "Unavailable",
   language: "en",
@@ -62,7 +61,6 @@ test("Gemini receives the text locale independently of the UI language", () => {
     ...options,
     provider: "gemini-batch",
     speechLanguage: "fa-IR",
-    notice: "Gemini Transcribe 1",
   });
   expect(createSpeechCredentialProvider).toHaveBeenCalledWith(
     "gemini-batch",
@@ -71,9 +69,9 @@ test("Gemini receives the text locale independently of the UI language", () => {
   expect(geminiPageTranscriber).toHaveBeenCalledWith(credentials, "fa-IR");
   expect(openMicrophone).not.toHaveBeenCalled();
   expect(scribePageTranscriber).not.toHaveBeenCalled();
-  expect(
-    jest.mocked(mountMicrophonePreflight).mock.calls[0][0].intro?.text,
-  ).toContain("Gemini Transcribe 1");
+  expect(jest.mocked(mountMicrophonePreflight).mock.calls[0][0].intro).toEqual(
+    {},
+  );
 });
 const counts = (inputSamples = 4800) => ({
   inputSamples,

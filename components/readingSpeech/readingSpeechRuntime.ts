@@ -71,7 +71,6 @@ function createBlock({
   language,
   provider: selected,
   speechLanguage,
-  notice,
   unavailable,
   requestContext,
   returnToInstructions,
@@ -238,7 +237,8 @@ function createBlock({
     mount() {
       mountMicrophonePreflight({
         language,
-        intro: { text: notice },
+        // Use the full-page check with just its shared microphone instructions.
+        intro: {},
         onCancel: releaseInput,
         fallback: { message: unavailable, proceed: returnToInstructions },
         onPassed: () => {

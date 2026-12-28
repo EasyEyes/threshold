@@ -7,7 +7,6 @@ export interface ReadingSpeechSettings {
   provider: "gemini-batch" | "elevenlabs-batch";
   speechLanguage: string;
   instruction: string;
-  notice: string;
   unavailable: string;
 }
 
@@ -79,23 +78,16 @@ export function readReadingSpeechSettings(
       if (reader.readNumber("readingNumberOfQuestions", condition) > 0)
         instruction += "\n\n" + phrase("T_readingSpeechQuestionsInstruction");
     }
-    const notice = phrase("T_readingSpeechRecordingNotice");
-    if (!notice.includes("[[XXX]]"))
-      throw new Error("Missing provider in recording notice");
     return {
       condition,
       language,
       speechLanguage,
       provider: google ? "gemini-batch" : "elevenlabs-batch",
       instruction,
-      notice: notice.replace(
-        "[[XXX]]",
-        google ? "Google Cloud (Gemini Transcribe 1)" : "ElevenLabs",
-      ),
       unavailable: phrase("T_readingSpeechMicrophoneUnavailable"),
     };
   } catch (error) {
-    // Missing configuration or disclosure must not open the mic or stop Reading.
+    // Missing configuration or task instructions must not block Reading.
     console.warn("Reading speech unavailable", condition, error);
     return;
   }

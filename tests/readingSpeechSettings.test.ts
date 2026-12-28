@@ -37,8 +37,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   jest
     .mocked(readi18nPhrases)
     .mockImplementation(
-      (name: string, language?: string) =>
-        language + ":" + name + " [[XXX]] [[N11]]",
+      (name: string, language?: string) => language + ":" + name + " [[N11]]",
     );
   return { reader, read, values };
 }
@@ -91,31 +90,32 @@ test.each([
       language: "de",
       speechLanguage,
     });
-    expect(settings?.instruction).toContain(
-      "de:T_readingSpeechInstruction [[XXX]] 4",
-    );
+    expect(settings?.instruction).toContain("de:T_readingSpeechInstruction 4");
     expect(settings?.instruction).toContain(
       "de:T_readingSpeechQuestionsInstruction",
     );
-    expect(settings?.notice).toContain(
-      readingSTTProvider === "elevenLabs" ? "ElevenLabs" : "Gemini",
+    expect(readi18nPhrases).not.toHaveBeenCalledWith(
+      "T_readingSpeechRecordingNotice",
+      block.language,
     );
+    expect(settings?.instruction).not.toMatch(/Gemini|ElevenLabs/i);
     expect(read.mock.calls.every(([, bc]) => bc === block.condition)).toBe(
       true,
     );
   },
 );
-test("unknown provider, invalid language or a missing notice cannot open the mic", () => {
+test("unknown provider, invalid language or missing task instructions cannot open the mic", () => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
   for (const override of [
     { readingSTTProvider: "other" },
     { fontLanguage: "bad code" },
-    {},
   ]) {
     const { reader } = setup(override);
-    jest.mocked(readi18nPhrases).mockReturnValue("No disclosure");
     expect(readReadingSpeechSettings(reader, block)).toBeUndefined();
   }
+  const { reader } = setup();
+  jest.mocked(readi18nPhrases).mockReturnValue("");
+  expect(readReadingSpeechSettings(reader, block)).toBeUndefined();
 });
 test("page questions prevent capture even in a mislabeled reading row", () => {
   const { reader } = setup();
@@ -134,7 +134,7 @@ test("custom block instructions (including #NONE) do not require default copy", 
     hasCustomInstruction: () => true,
   });
   expect(settings?.instruction).toBe("");
-  expect(settings?.notice).toContain("Gemini");
+  expect(settings?.provider).toBe("gemini-batch");
   expect(readi18nPhrases).not.toHaveBeenCalledWith(
     "T_readingSpeechInstruction",
     "de",
