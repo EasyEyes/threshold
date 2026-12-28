@@ -187,7 +187,7 @@ test("page two can finish before page one returns; both keep their own counts", 
   expect(log.mock.calls[0][1]).toMatchObject({
     page: 2,
     readingPageWords: 9,
-    status: "estimated",
+    status: "success",
   });
   endReadingSpeech();
   resolve(result);
@@ -211,7 +211,7 @@ test("an 88 s page at 48 kHz is not discarded at the old 8 MiB boundary", async 
   await tick();
   expect(transcribe).toHaveBeenCalledTimes(1);
   expect(transcribe.mock.calls[0][0].size).toBe(44 + 48000 * 88 * 2);
-  expect(log.mock.calls[0][1].status).toBe("estimated");
+  expect(log.mock.calls[0][1].status).toBe("success");
 }, 20000);
 
 test.each([true, false])(
@@ -249,7 +249,7 @@ test.each([true, false])(
       contextInterruptedSec: 0.3,
       missingInputSamples: 1200,
       sampleCountDifference: 50,
-      status: success ? "estimated" : "providerFailed",
+      status: success ? "success" : "providerFailed",
       speechWpm: success ? 12000 : null,
     });
     expect(reported).not.toHaveProperty("flags");
@@ -294,7 +294,7 @@ test.each(["hidden", "fullscreen", "skip"])(
       "[Reading speech]",
       expect.objectContaining({
         page: 2,
-        status: "estimated",
+        status: "success",
         readingPageWords: 8,
       }),
     );
@@ -318,12 +318,12 @@ test("the next page records immediately and can finish before the first tail arr
   expect(source.startSegment).toHaveBeenCalledTimes(2);
   endReadingSpeech();
   await tick();
-  expect(log.mock.calls[0][1]).toMatchObject({ page: 2, status: "estimated" });
+  expect(log.mock.calls[0][1]).toMatchObject({ page: 2, status: "success" });
   expect(close).not.toHaveBeenCalled();
   release();
   await tick();
   expect(transcribe).toHaveBeenCalledTimes(2);
-  expect(log.mock.calls[1][1]).toMatchObject({ page: 1, status: "estimated" });
+  expect(log.mock.calls[1][1]).toMatchObject({ page: 1, status: "success" });
   expect(close).toHaveBeenCalledTimes(1);
 });
 
@@ -385,7 +385,7 @@ test("rapid page turns with both uploads busy drain in order after the block end
     expect(log.mock.calls[i][1]).toMatchObject({
       page: i + 1,
       readingPageWords: 10 + i,
-      status: "estimated",
+      status: "success",
     });
     expect(log.mock.calls[i][1]).not.toHaveProperty("words");
   }

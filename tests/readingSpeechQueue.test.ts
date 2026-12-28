@@ -54,8 +54,8 @@ test("byte budget is shared, reports overflow, and is reclaimed", async () => {
   const first = queue.enqueue(timing, audio, client);
   const second = queue.enqueue(timing, audio, client);
   expect((await second).status).toBe("queueFull");
-  expect((await first).status).toBe("estimated");
-  expect((await queue.enqueue(timing, audio, client)).status).toBe("estimated");
+  expect((await first).status).toBe("success");
+  expect((await queue.enqueue(timing, audio, client)).status).toBe("success");
   expect(client.transcribe).toHaveBeenCalledTimes(2);
 });
 
@@ -129,7 +129,7 @@ test("each part has its own deadline and only the throttled part is retried", as
   expect(parts[0]).not.toBe(parts[1]);
   expect(parts[1]).toBe(parts[2]);
   expect(await result).toMatchObject({
-    status: "estimated",
+    status: "success",
     speechDurationSec: 46,
   });
 });
@@ -178,7 +178,7 @@ test("an unresponsive provider cannot hold an upload slot after its timeout", as
   expect((await Promise.all(results)).map((r) => r.status)).toEqual([
     "providerFailed",
     "providerFailed",
-    "estimated",
+    "success",
   ]);
   expect(queue.size).toBe(0);
   expect(client.transcribe.mock.calls[0][1].aborted).toBe(true);

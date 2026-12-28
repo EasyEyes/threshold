@@ -80,7 +80,7 @@ test("large Gemini pages preserve every sample and the pause between parts", asy
   const original = Buffer.from(await recording.wav.arrayBuffer()).subarray(44);
   expect(Buffer.concat(parts).equals(original)).toBe(true);
   expect(result).toMatchObject({
-    status: "estimated",
+    status: "success",
     words: [
       { startSec: 1, endSec: 48 },
       { startSec: 52.2, endSec: 99 },
@@ -93,7 +93,7 @@ test("large Gemini pages preserve every sample and the pause between parts", asy
 test("the relay limit does not split a direct ElevenLabs upload", async () => {
   const recording = longPage();
   const provider = mock({ words: [scribeWord(1, 99)] });
-  expect(await run(provider, recording)).toMatchObject({ status: "estimated" });
+  expect(await run(provider, recording)).toMatchObject({ status: "success" });
   expect(provider.transcribe).toHaveBeenCalledTimes(1);
   expect(provider.transcribe).toHaveBeenCalledWith(
     recording.wav,
@@ -140,7 +140,7 @@ test("the page numerator, interior silence and final word times survive late del
     ],
   });
   expect(await result).toMatchObject({
-    status: "estimated",
+    status: "success",
     firstStartSec: 1,
     lastEndSec: 11,
     afterSpeechSec: 1,
@@ -157,7 +157,7 @@ test("Gemini combines finalized parts in order; offset zero is valid", async () 
     ),
   );
   expect(result).toMatchObject({
-    status: "estimated",
+    status: "success",
     firstStartSec: 0,
     lastEndSec: 10,
     speechWpm: 60,
@@ -187,7 +187,7 @@ test.each([
   async (provider) => {
     const result = await run(provider);
     expect(result).toMatchObject({
-      status: "estimated",
+      status: "success",
       firstStartSec: 1,
       lastEndSec: 3,
       speechWpm: 300,
@@ -202,7 +202,7 @@ test("speech estimation does not depend on the display clock", async () => {
     mock({ words: [scribeWord(1, 2), scribeWord(10, 11)] }),
     new AbortController().signal,
   );
-  expect(result).toMatchObject({ status: "estimated", speechWpm: 60 });
+  expect(result).toMatchObject({ status: "success", speechWpm: 60 });
 });
 
 test.each([

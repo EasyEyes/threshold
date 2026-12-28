@@ -47,7 +47,7 @@ export type ReadingSpeechResult =
       speechWpm: null;
     }
   | {
-      status: "estimated";
+      status: "success";
       firstStartSec: number;
       lastEndSec: number;
       afterSpeechSec: number;
@@ -150,7 +150,7 @@ export async function estimateReadingSpeech(
   const speechWpm = (60 * count) / speechDurationSec;
   if (!Number.isFinite(speechWpm)) return invalid;
   return {
-    status: "estimated",
+    status: "success",
     firstStartSec,
     lastEndSec,
     afterSpeechSec: seconds - lastEndSec,

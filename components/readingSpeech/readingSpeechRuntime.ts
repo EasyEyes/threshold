@@ -216,7 +216,7 @@ function createBlock({
         model: provider.model,
         status: result.status,
         speechWpm: result.speechWpm,
-        ...(result.status === "estimated" && {
+        ...(result.status === "success" && {
           firstStartSec: result.firstStartSec,
           lastEndSec: result.lastEndSec,
           speechDurationSec: result.speechDurationSec,
