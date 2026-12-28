@@ -41,6 +41,11 @@ import { renderMarkdown } from "./markdownInline.js";
 import { PsychoJS } from "../psychojs/src/core/index.js";
 import { cancelActiveMicrophonePreflight } from "./speech/ui/microphonePreflight.ts";
 import {
+  cancelReadingSpeech,
+  endReadingSpeech,
+  flushReadingSpeech,
+} from "./readingSpeech/readingSpeechRuntime.ts";
+import {
   closeActiveRsvpSpeechTrial,
   hasActiveRsvpSpeechResources,
 } from "./rsvpSpeech/rsvpSpeechRuntime.ts";
@@ -431,6 +436,8 @@ export async function quitPsychoJS(
     }
   }
   status.terminated = true;
+  if (isCompleted) endReadingSpeech();
+  else cancelReadingSpeech();
   psychoJS.scheduler?.stop();
   stopInteractionObservation();
   disposeStudyInteractions();
@@ -638,6 +645,14 @@ export async function quitPsychoJS(
   // (doNotCloseMessage:"" suppresses quit()'s own, which would double-render).
   showSavingIndicator(rc.language.value);
   try {
+    if (isCompleted) {
+      try {
+        const pending = flushReadingSpeech();
+        if (pending) await pending;
+      } catch {
+        console.warn("Reading speech upload incomplete");
+      }
+    }
     if (recruitmentServiceData.name == "Prolific" && isCompleted) {
       let additionalMessage = ` Please go to Prolific to complete the experiment.`;
       const quitOptions = {

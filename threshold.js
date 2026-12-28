@@ -143,6 +143,7 @@ import {
   instructionsConfig,
   instructionFont,
   readingPageIndex,
+  readingPageStats,
   showConditionNameConfig,
   fontCharacterSet,
   font,
@@ -583,6 +584,12 @@ import {
   readRsvpSpeechFinishSettings,
 } from "./components/rsvpSpeech/rsvpSpeechRuntime.ts";
 import { getActiveRsvpSpeechDiagnosticTrial } from "./components/rsvpSpeech/rsvpSpeechDiagnostics.ts";
+import {
+  readingSpeech,
+  endReadingSpeech,
+  mountReadingSpeech,
+} from "./components/readingSpeech/readingSpeechRuntime.ts";
+import { readReadingSpeechSettings } from "./components/readingSpeech/readingSpeechSettings.ts";
 import { readRsvpSpeechPhrase } from "./components/rsvpSpeech/rsvpSpeechPhrases.ts";
 import {
   hideRsvpSpeechTrialUi,
@@ -3397,7 +3404,8 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       reading: async () => {
         if (
           psychoJS.eventManager.getKeys({ keyList: ["space"] }).length > 0 &&
-          frameN > 2
+          frameN > 2 &&
+          !isMicrophonePreflightBlocking()
         ) {
           // Reading has no Proceed button, so SPACE is its only gesture for
           // connecting the ColorCAL and returning to full screen.
@@ -4195,6 +4203,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
   async function trialsLoopEnd() {
     setCurrentFn("trialsLoopEnd");
+    if (readingSpeech) endReadingSpeech();
     const blockConditionsThisBlock = paramReader.block_conditions.filter(
       (bc) => Number(bc.split("_")[0]) === status.block,
     );
@@ -5108,6 +5117,14 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         !rsvpSpeechPreflight.completed &&
         isAutomaticSpeechResponseEnabledForBlock(paramReader, status.block);
       let rsvpSpeechIntro;
+      let readingSpeechSettings;
+      let blockInstruction;
+      const readBlockInstruction = () =>
+        (blockInstruction ??= getCustomInstructionText(
+          "block",
+          paramReader,
+          status.block,
+        ));
 
       // Block #1 prepends the initial sound-check instructions. snapshot.block is
       // 1-based (getBlocksTrialList), so block #1 is `=== 1`.
@@ -5368,9 +5385,20 @@ const experiment = (howManyBlocksAreThereInTotal) => {
               `Reading reached the end of the corpus. Showing ${pagesThisBlock} page(s) instead of the requested readingPages=${readingPagesRequested}.`,
             );
 
+          readingSpeechSettings = readReadingSpeechSettings(paramReader, {
+            condition: firstCondition,
+            targetKind: targetKind.current,
+            targetTask: targetTask.current,
+            simulated: simulateActive,
+            hasPageQuestion: areQuestionAndAnswerParametersPresent,
+            hasCustomInstruction: () => !!readBlockInstruction().length,
+            pages: pagesThisBlock,
+            language: L,
+          });
           _instructionSetup(
             initialInstructions +
-              instructionsText.readingEdu(L, pagesThisBlock),
+              (readingSpeechSettings?.instruction ??
+                instructionsText.readingEdu(L, pagesThisBlock)),
             status.block,
             true,
             1.0,
@@ -5488,11 +5516,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       updateColor(trialCounter, "instruction", status.block);
       trialCounter.setAutoDraw(true);
 
-      customInstructionText.current = getCustomInstructionText(
-        "block",
-        paramReader,
-        status.block,
-      );
+      customInstructionText.current = readBlockInstruction();
       if (customInstructionText.current.length)
         _instructionSetup(
           customInstructionText.current,
@@ -5515,6 +5539,17 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           onPassed: () => {
             clickedContinue.current = true;
           },
+        });
+      } else if (readingSpeechSettings) {
+        mountReadingSpeech({
+          ...readingSpeechSettings,
+          requestContext: () => ({
+            experimentFullPath: psychoJS.config?.experiment?.fullpath ?? "",
+            pavloviaSessionToken: psychoJS.config?.session?.token ?? "",
+          }),
+          // Return to Reading's instructions. Only its normal Space handler
+          // initiates the block (including any requested ColorCAL setup).
+          returnToInstructions: () => psychoJS.eventManager.clearKeys(),
         });
       }
 
@@ -9070,6 +9105,16 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             responseType.current = 1;
           },
           reading: () => {
+            if (
+              readingSpeech &&
+              readingThisBlockPages.get(status.block_condition)?.[
+                readingPageIndex.current - 1
+              ]
+            )
+              readingSpeech.start(
+                status.block_condition,
+                readingPageIndex.current - 1,
+              );
             // VERIFY if we actually need "space" also included. Including here to be conservative?
             const spaceStrs = [
               "space",
@@ -10616,6 +10661,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           trialComponents
             .filter((c) => typeof c.setAutoDraw === "function")
             .forEach((c) => c.setAutoDraw(false));
+        readingSpeech?.skip();
         // A skipped trial is not a completed trial: retry it if allowed,
         // so skipped trials don't consume the block's trial budget and end
         // the block early (bug: NaN% popup mid-block). Skipping the block
@@ -11003,6 +11049,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         // NOTE Only means what it's called in `reading` mode
         timing.stimulusOnsetToOffset =
           routineClock.getTime() - timing.clickToStimulusOnsetSec;
+        if (readingSpeech && targetKind.current === "reading")
+          readingSpeech.finish(
+            status.block_condition,
+            trials.thisRepN,
+            readingPageStats.readingPageWords.get(status.block_condition)[
+              trials.thisRepN
+            ],
+            timing.stimulusOnsetToOffset,
+          );
 
         const aCorrectResponseGiven =
           !!key_resp.corr ||
