@@ -1,34 +1,61 @@
 import { float32ToPcm16 } from "../speech/audioCapture";
-import type { MicrophoneSession } from "../speech/microphone";
-import type { PageAudio } from "./readingSpeechMetrics";
+import type {
+  MicrophoneSegmentStats,
+  MicrophoneSession,
+} from "../speech/microphone";
+import type { PageAudio, RecordingMeasurements } from "./readingSpeechMetrics";
+import { wavHeader } from "./readingSpeechWav";
 
-function wavHeader(rate: number, samples: number) {
-  const view = new DataView(new ArrayBuffer(44));
-  function tag(offset: number, text: string) {
-    for (let i = 0; i < text.length; i++)
-      view.setUint8(offset + i, text.charCodeAt(i));
-  }
-  tag(0, "RIFF");
-  view.setUint32(4, 36 + samples * 2, true);
-  tag(8, "WAVEfmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, "data");
-  view.setUint32(40, samples * 2, true);
-  return view.buffer;
+type Segment = {
+  id: number;
+  chunks: ArrayBuffer[];
+  samples: number;
+  startMs: number;
+  mutedAtMs?: number;
+  mutedMs: number;
+  failure?: "captureGap" | "captureLimit";
+};
+
+function measureRecording(
+  page: Segment,
+  stopMs: number,
+  sampleRate: number,
+  stats: MicrophoneSegmentStats | void,
+): RecordingMeasurements {
+  const interval = (stopMs - page.startMs) / 1000;
+  const duration = page.samples / sampleRate;
+  const difference = interval - duration;
+  // These observations can describe the same interruption. Never sum them
+  // or use them to stretch the recording or adjust a provider timestamp.
+  return {
+    recordingStartMs: page.startMs,
+    recordingStopMs: stopMs,
+    recordingIntervalSec: interval,
+    recordingSec: duration,
+    recordingDifferenceSec: difference,
+    recordingDifferencePercent:
+      interval > 0 ? (100 * difference) / interval : null,
+    sampleRate,
+    recordedSamples: page.samples,
+    sampleCountDifference:
+      stats?.inputSamples == null ? null : stats.inputSamples - page.samples,
+    missingInputSamples: stats?.missingSamples ?? null,
+    contextInterruptedSec: stats?.contextInterruptedSec ?? null,
+    trackMutedSec:
+      (page.mutedMs +
+        (page.mutedAtMs === undefined ? 0 : stopMs - page.mutedAtMs)) /
+      1000,
+  };
 }
 
-// Single-page capture. The caller owns the session and closes it after drain.
-// No audio from device checks or time spent waiting for the page is retained.
+// Only the currently displayed page accepts new input. A completed page may
+// still receive its own tagged worklet tail until its drain is acknowledged.
 export async function preparePageCapture(
   session: MicrophoneSession,
   maxPcmBytes: number,
   onLevel?: (peak: number) => void,
+  reuseSource = false,
+  onAvailabilityChange?: (available: boolean) => void,
 ) {
   const { sampleRate } = session;
   if (
@@ -39,79 +66,129 @@ export async function preparePageCapture(
     sampleRate <= 0
   )
     throw new RangeError("Invalid capture configuration.");
-  const chunks: ArrayBuffer[] = [];
-  let samples = 0;
-  let active = false;
-  let stopped = false;
-  let failure: "captureGap" | "captureLimit" | undefined;
-  function invalidate(status: "captureGap" | "captureLimit") {
-    failure ??= status;
-    chunks.length = 0;
+
+  let nextId = 0;
+  let active: Segment | undefined;
+  let disposed = false;
+  const segments = new Map<number, Segment>();
+
+  function invalidate(page: Segment, status: "captureGap" | "captureLimit") {
+    if (page.failure) return;
+    page.failure = status;
+    page.chunks.length = 0;
+    if (active === page) {
+      source.stop();
+      onAvailabilityChange?.(false);
+    }
   }
+
   const source = await session.subscribeToAudioFrames((frame) => {
-    if (!active || failure) return;
-    if (
-      frame.sampleRate !== sampleRate ||
-      session.getHealth().state !== "ready"
-    )
-      return invalidate("captureGap");
-    if ((samples + frame.samples.length) * 2 > maxPcmBytes)
-      return invalidate("captureLimit");
+    const page = reuseSource
+      ? segments.get(frame.segmentId ?? -1)
+      : segments.get(1);
+    if (!page || page.failure) return;
+    if (frame.sampleRate !== sampleRate) return invalidate(page, "captureGap");
+    if ((page.samples + frame.samples.length) * 2 > maxPcmBytes)
+      return invalidate(page, "captureLimit");
     let peak = 0;
     for (const sample of frame.samples) {
-      if (!Number.isFinite(sample)) return invalidate("captureGap");
-      peak = Math.max(peak, Math.abs(sample));
+      if (!Number.isFinite(sample)) return invalidate(page, "captureGap");
+      if (onLevel) peak = Math.max(peak, Math.abs(sample));
     }
     const pcm = float32ToPcm16(frame.samples);
     const bytes = new DataView(new ArrayBuffer(pcm.byteLength));
     for (let i = 0; i < pcm.length; i++) bytes.setInt16(i * 2, pcm[i], true);
-    chunks.push(bytes.buffer);
-    samples += pcm.length;
+    page.chunks.push(bytes.buffer);
+    page.samples += pcm.length;
     onLevel?.(peak);
   });
+  if (reuseSource && (!source.stopAndDrain || !source.startSegment)) {
+    source.close();
+    throw new Error("Microphone cannot isolate page audio.");
+  }
   const unsubscribe = session.subscribeToHealth(({ state }) => {
-    if (active && state !== "ready") invalidate("captureGap");
+    if (!active || active.failure) return;
+    if (state === "ended" || state === "closed")
+      return invalidate(active, "captureGap");
+    if (state !== "ready") {
+      active.mutedAtMs ??= performance.now();
+      onAvailabilityChange?.(false);
+    } else if (active.mutedAtMs !== undefined) {
+      active.mutedMs += performance.now() - active.mutedAtMs;
+      active.mutedAtMs = undefined;
+      onAvailabilityChange?.(true);
+    }
   });
 
-  let disposed = false;
+  function discard() {
+    if (!active) return;
+    const page = active;
+    active = undefined;
+    segments.delete(page.id);
+    if (!page.failure) source.stop();
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
-    active = false;
-    stopped = true;
-    chunks.length = 0;
+    active = undefined;
+    for (const page of segments.values()) invalidate(page, "captureGap");
+    segments.clear();
     unsubscribe();
     source.close();
   }
   return {
     start() {
-      if (active || stopped) throw new Error("Capture already used.");
-      active = true;
-      if (session.getHealth().state !== "ready") invalidate("captureGap");
-      if (!failure) source.start();
+      if (active || disposed || (!reuseSource && nextId))
+        throw new Error("Capture already used.");
+      if (session.getHealth().state !== "ready")
+        throw new Error("Microphone unavailable.");
+      const page: Segment = {
+        id: ++nextId,
+        chunks: [],
+        samples: 0,
+        mutedMs: 0,
+        startMs: performance.now(),
+      };
+      if (reuseSource) source.startSegment!(page.id);
+      else source.start();
+      active = page;
+      segments.set(page.id, page);
     },
-    cancel() {
-      invalidate("captureGap");
-      dispose();
-    },
+    discard,
+    cancel: dispose,
     async finish(): Promise<PageAudio> {
-      if (!active || stopped) return { status: "captureGap" };
-      stopped = true;
+      const page = active;
+      if (!page) return { status: "captureGap" };
+      active = undefined;
       try {
-        // Keep accepting the partial final frame until the worklet acknowledges.
-        if (!source.stopAndDrain) invalidate("captureGap");
-        else if (!failure) await source.stopAndDrain();
-        if (failure) return { status: failure };
-        if (!samples || session.getHealth().state !== "ready")
-          return { status: "captureGap" };
-        const wav = new Blob([wavHeader(sampleRate, samples), ...chunks], {
-          type: "audio/wav",
-        });
-        return { status: "captured", wav, sampleRate, samples };
+        if (page.failure) return { status: page.failure };
+        if (!source.stopAndDrain) return { status: "captureGap" };
+        // Freeze the command interval before waiting for this segment's tail.
+        const stopMs = performance.now();
+        const stats = await source.stopAndDrain();
+        if (page.failure) return { status: page.failure };
+        const recording = measureRecording(page, stopMs, sampleRate, stats);
+        if (!page.samples) return { status: "captureGap", recording };
+        const wav = new Blob(
+          [wavHeader(sampleRate, page.samples), ...page.chunks],
+          {
+            type: "audio/wav",
+          },
+        );
+        return {
+          status: "captured",
+          wav,
+          sampleRate,
+          samples: page.samples,
+          recording,
+        };
       } catch {
         return { status: "captureGap" };
       } finally {
-        dispose();
+        // A timeout retires the ID, even if its last frame arrives much later.
+        segments.delete(page.id);
+        if (!reuseSource) dispose();
       }
     },
   };

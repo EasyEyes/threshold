@@ -8,6 +8,7 @@ import {
   scribePageTranscriber,
   type PageTranscriber,
 } from "../components/speech/batch/transcribers";
+import { wavHeader } from "../components/readingSpeech/readingSpeechWav";
 
 const page = {
   pageId: "block1-page1",
@@ -39,6 +40,89 @@ const mock = (
 const run = (provider: PageTranscriber, clip: PageAudio = audio) =>
   estimateReadingSpeech(page, clip, provider, new AbortController().signal);
 
+function longPage(samples = 48000 * 100) {
+  const pcm = Buffer.alloc(samples * 2, 1);
+  // Quietest 40 ms are centered at 50.2 s, not the midpoint.
+  pcm.fill(0, 50180 * 96, 50220 * 96);
+  pcm.writeInt16LE(1234, pcm.length - 2);
+  return {
+    status: "captured" as const,
+    sampleRate: 48000,
+    samples,
+    wav: new Blob([wavHeader(48000, samples), new Uint8Array(pcm)], {
+      type: "audio/wav",
+    }),
+  };
+}
+
+test("large Gemini pages preserve every sample and the pause between parts", async () => {
+  const recording = longPage();
+  const parts: Buffer[] = [];
+  const transcribe = jest.fn(async (wav: Blob) => {
+    expect(wav.type).toBe("audio/wav");
+    expect(wav.size).toBeLessThanOrEqual(8 * 1024 * 1024);
+    const bytes = Buffer.from(await wav.arrayBuffer());
+    expect(bytes.readUInt32LE(4)).toBe(wav.size - 8);
+    expect(bytes.readUInt32LE(24)).toBe(48000);
+    expect(bytes.readUInt32LE(40)).toBe(wav.size - 44);
+    parts.push(bytes.subarray(44));
+    return parts.length === 1
+      ? gemini([geminiPart("1s", "48s")])
+      : gemini([geminiPart("2s", "48.8s")]);
+  });
+  const result = await estimateReadingSpeech(
+    { ...page, readingPageWords: 200, pageDurationSec: 100 },
+    recording,
+    { model: "gemini-transcribe-1", transcribe },
+    new AbortController().signal,
+  );
+  expect(parts).toHaveLength(2);
+  const original = Buffer.from(await recording.wav.arrayBuffer()).subarray(44);
+  expect(Buffer.concat(parts).equals(original)).toBe(true);
+  expect(result).toMatchObject({
+    status: "estimated",
+    words: [
+      { startSec: 1, endSec: 48 },
+      { startSec: 52.2, endSec: 99 },
+    ],
+    speechDurationSec: 98,
+    speechWpm: (200 * 60) / 98,
+  });
+});
+
+test("the relay limit does not split a direct ElevenLabs upload", async () => {
+  const recording = longPage();
+  const provider = mock({ words: [scribeWord(1, 99)] });
+  expect(await run(provider, recording)).toMatchObject({ status: "estimated" });
+  expect(provider.transcribe).toHaveBeenCalledTimes(1);
+  expect(provider.transcribe).toHaveBeenCalledWith(
+    recording.wav,
+    expect.anything(),
+  );
+});
+
+test.each(["noWords", "invalidTiming", "providerFailed"])(
+  "never estimate from an incomplete large page: %s in the second part",
+  async (status) => {
+    const transcribe = jest
+      .fn()
+      .mockResolvedValueOnce(gemini([geminiPart("1s", "2s")]));
+    if (status === "providerFailed")
+      transcribe.mockRejectedValueOnce(new Error());
+    else
+      transcribe.mockResolvedValueOnce(
+        gemini([
+          status === "noWords"
+            ? { audioTranscription: { words: [] } }
+            : geminiPart("1s", "50s"),
+        ]),
+      );
+    expect(
+      await run({ model: "gemini-transcribe-1", transcribe }, longPage()),
+    ).toEqual({ status, speechWpm: null });
+  },
+);
+
 test("the page numerator, interior silence and final word times survive late delivery", async () => {
   expect(pageWpm(page)).toBe(50);
   let deliver!: (value: unknown) => void;
@@ -59,6 +143,7 @@ test("the page numerator, interior silence and final word times survive late del
     status: "estimated",
     firstStartSec: 1,
     lastEndSec: 11,
+    afterSpeechSec: 1,
     speechDurationSec: 10,
     speechWpm: 60,
   });
@@ -80,10 +165,50 @@ test("Gemini combines finalized parts in order; offset zero is valid", async () 
 });
 
 test.each([
+  mock({ words: [scribeWord(1, 2), scribeWord(1.9, 3)] }),
+  mock({ words: [scribeWord(1, 2.95), scribeWord(1.2, 3)] }),
+  mock({
+    words: [
+      scribeWord(1, 2),
+      { type: "word", text: "middle" },
+      scribeWord(2, 3),
+    ],
+  }),
+  mock(
+    gemini([
+      geminiPart("1s", "2s"),
+      geminiPart("1s", "?"),
+      geminiPart("2s", "3s"),
+    ]),
+    "gemini-transcribe-1",
+  ),
+])(
+  "only the outside word boundaries determine page speed %#",
+  async (provider) => {
+    const result = await run(provider);
+    expect(result).toMatchObject({
+      status: "estimated",
+      firstStartSec: 1,
+      lastEndSec: 3,
+      speechWpm: 300,
+    });
+  },
+);
+
+test("speech estimation does not depend on the display clock", async () => {
+  const result = await estimateReadingSpeech(
+    { ...page, pageDurationSec: 0 },
+    audio,
+    mock({ words: [scribeWord(1, 2), scribeWord(10, 11)] }),
+    new AbortController().signal,
+  );
+  expect(result).toMatchObject({ status: "estimated", speechWpm: 60 });
+});
+
+test.each([
   mock({ words: [scribeWord(-1, 1)] }),
   mock({ words: [scribeWord(1, 1)] }),
   mock({ words: [scribeWord(3, 4), scribeWord(1, 2)] }),
-  mock({ words: [scribeWord(1, 2), scribeWord(1.9, 3)] }),
   mock({ words: [scribeWord(1, 2), scribeWord(3, 12.001)] }),
   mock({ words: [scribeWord(NaN, 1)] }),
   mock({ words: [{ type: "word", text: "first" }, scribeWord(2, 3)] }),
@@ -145,6 +270,29 @@ test("a late success after cancellation cannot publish a speed", async () => {
 });
 
 describe("file transports", () => {
+  test("Gemini takes a new scoped ticket per page and sends it outside the URL", async () => {
+    const uploadUrl = "https://relay.run.app/v1/gemini/reading";
+    const issue = jest.fn(async () => ({ token: "test-ticket", uploadUrl }));
+    const send = jest
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json(gemini([geminiPart("1s", "11s")])),
+      );
+    const provider = geminiPageTranscriber(issue, "fa-IR");
+    expect(await run(provider)).toMatchObject({ speechWpm: 60 });
+    await run(provider);
+    expect(issue).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledWith(
+      uploadUrl,
+      expect.objectContaining({
+        body: audio.wav,
+        headers: {
+          "X-Speech-Ticket": "test-ticket",
+          "Content-Language": "fa-IR",
+        },
+      }),
+    );
+  });
   afterEach(() => jest.restoreAllMocks());
   test("Scribe obtains a fresh batch token and sends a file without targets", async () => {
     const fetchMock = jest

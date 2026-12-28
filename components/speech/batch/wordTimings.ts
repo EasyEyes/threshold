@@ -1,8 +1,8 @@
 // Times are relative to the beginning of the uploaded page, never receipt time.
 export interface TimedWord {
   readonly text: string;
-  readonly startSec: number;
-  readonly endSec: number;
+  readonly startSec: number | null;
+  readonly endSec: number | null;
 }
 
 export type PageModel = "scribe_v3" | "gemini-transcribe-1";
@@ -14,22 +14,21 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function word(text: unknown, start: unknown, end: unknown): TimedWord {
-  if (
-    typeof text !== "string" ||
-    !text.trim() ||
-    typeof start !== "number" ||
-    typeof end !== "number" ||
-    !Number.isFinite(start) ||
-    !Number.isFinite(end)
-  )
-    throw new Error("Missing word or word offsets.");
-  return { text, startSec: start, endSec: end };
+  if (typeof text !== "string" || !text.trim())
+    throw new Error("Missing word.");
+  // Keep the original word order. An untimed word must not shift a page edge.
+  return {
+    text,
+    startSec:
+      typeof start === "number" && Number.isFinite(start) ? start : null,
+    endSec: typeof end === "number" && Number.isFinite(end) ? end : null,
+  };
 }
 
 function duration(value: unknown) {
   // Google REST uses protobuf Duration, including for offsets of zero.
   if (typeof value !== "string" || !/^\d+(?:\.\d{1,9})?s$/.test(value))
-    throw new Error("Invalid duration.");
+    return null;
   return Number(value.slice(0, -1));
 }
 
