@@ -116,3 +116,74 @@ describe("vocoderPhraseSetupClickableCategory response header", () => {
     expect(header.innerHTML).toContain("<strong>Ready</strong>");
   });
 });
+
+describe("vocoder response grid lifetime", () => {
+  it("removes only its own grid and ignores stale input after a repeated cleanup", async () => {
+    const {
+      vocoderPhraseSetupClickableCategory: open,
+      vocoderPhraseRemoveClickableCategory: close,
+    } = await import("../components/vocoderPhrase");
+    const register = { current: [], onsetTime: 1, clickTime: [] };
+    const categories = { chosen: {}, all: { Color: ["Blue"] } };
+    open(categories, register);
+    const oldItem = document.querySelector<HTMLElement>(
+      ".vocoder-phrase-category-item",
+    )!;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { createElement } = await import("react");
+    const { flushSync } = await import("react-dom");
+    const { mountParticipantApp } = await import("../src/app/bootstrap");
+    const app = mountParticipantApp(host)!;
+    const clicked = jest.fn();
+    flushSync(() =>
+      app.render(
+        createElement(
+          "button",
+          { className: "responseScreen", onClick: clicked },
+          "Next response",
+        ),
+      ),
+    );
+    const next = host.querySelector("button")!;
+    oldItem.click();
+    expect(register.current).toEqual(["Color_Blue"]);
+    close(register);
+    expect(register).toEqual({ current: [], onsetTime: 0, clickTime: [] });
+    expect(oldItem.isConnected).toBe(false);
+    register.onsetTime = 2;
+    close(register);
+    expect(register.onsetTime).toBe(2);
+    expect(next.isConnected).toBe(true);
+    next.click();
+    expect(clicked).toHaveBeenCalledTimes(1);
+    app.unmount();
+    open(categories, register);
+    oldItem.click();
+    expect(register.clickTime).toHaveLength(0);
+    document
+      .querySelector<HTMLElement>(".vocoder-phrase-category-item")!
+      .click();
+    expect(register.clickTime).toHaveLength(1);
+  });
+
+  it("disposes the current grid on termination and leaves other responses intact", async () => {
+    const { vocoderPhraseSetupClickableCategory: open } = await import(
+      "../components/vocoderPhrase"
+    );
+    const { disposeStudyInteractions } = await import(
+      "../components/interaction/termination"
+    );
+    const register = { current: [], onsetTime: 0, clickTime: [] };
+    open({ chosen: {}, all: { Color: ["Blue"] } }, register);
+    const stale = document.querySelector<HTMLElement>(
+      ".vocoder-phrase-category-item",
+    )!;
+    open({ chosen: {}, all: { Color: ["Green"] } }, register);
+    expect(stale.isConnected).toBe(false);
+    stale.click();
+    expect(register.clickTime).toHaveLength(0);
+    disposeStudyInteractions();
+    expect(document.querySelector("#responseScreen")).toBeNull();
+  });
+});

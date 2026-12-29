@@ -38,6 +38,8 @@ import {
   shuffle,
 } from "./utils";
 import { isFontLTR, readFontDirection } from "./fontDirection.js";
+import { onStudyTermination } from "./interaction/termination";
+import { interactionInputIsBlocked } from "./interaction/inputGate";
 
 export const _responseTypes = {
   // [click, type, keypad, speak]
@@ -215,6 +217,7 @@ export const setupPhraseIdentification = (categories, reader, BC, fontSize) => {
 
       // Register clicked response
       categoryItem.onclick = async () => {
+        if (!responseScreen.isConnected || interactionInputIsBlocked()) return;
         if (
           !phraseIdentificationResponse.categoriesResponded.includes(
             categoryNum,
@@ -253,11 +256,30 @@ export const setupPhraseIdentification = (categories, reader, BC, fontSize) => {
   return responseScreen;
 };
 
+let disposePhraseGrid;
+
+export const removePhraseIdentification = () => {
+  disposePhraseGrid?.();
+};
+
 export const showPhraseIdentification = (responseScreen) => {
   // One response screen at a time: each trial builds a fresh screen and
   // replaces rsvpReadingResponse.screen wholesale — without this, old
   // screens accumulated in the DOM for the whole session.
+  removePhraseIdentification();
   document.getElementById("phrase-identification-response-screen")?.remove();
+  const previousOverflow = document.body.style.overflow;
+  let appliedOverflow;
+  const dispose = () => {
+    if (disposePhraseGrid !== dispose) return;
+    disposePhraseGrid = undefined;
+    unregister();
+    responseScreen.remove();
+    if (appliedOverflow && document.body.style.overflow === appliedOverflow)
+      document.body.style.overflow = previousOverflow;
+  };
+  disposePhraseGrid = dispose;
+  const unregister = onStudyTermination(dispose);
   document.body.appendChild(responseScreen);
   const windowWidth = document.body.offsetWidth;
   const responseWidth = responseScreen.offsetWidth;
@@ -271,17 +293,10 @@ export const showPhraseIdentification = (responseScreen) => {
       "resize-fontSize-to-fit",
       0.85,
     );
-    if (fontSize === getMinFontSize()) {
-      // document.body.style.overflow = "hidden";
-      // responseScreen.style.overflowX = "scroll";
-      // responseScreen.style.backgroundColor = "#ccc";
-      // responseScreen.style.justifyContent = "left";
-      document.body.style.overflow = "scroll";
-    } else {
-      document.body.style.overflow = "visible";
-    }
-    document
-      .getElementById("phrase-identification-grid")
+    appliedOverflow = fontSize === getMinFontSize() ? "scroll" : "visible";
+    document.body.style.overflow = appliedOverflow;
+    responseScreen
+      .querySelector("#phrase-identification-grid")
       .style.setProperty("--font-size", `${fontSize}px`);
     const stopTime = performance.now();
     const timeSpentScaling = stopTime - startTime;

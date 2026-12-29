@@ -17,6 +17,10 @@ const ROOT = "/repo";
 describe("shouldInstrument", () => {
   test("accepts runtime sources served to the browser", () => {
     expect(shouldInstrument(`${ROOT}/components/global.js`, ROOT)).toBe(true);
+    expect(shouldInstrument(`${ROOT}/src/app/bootstrap.tsx`, ROOT)).toBe(true);
+    expect(shouldInstrument(`${ROOT}/src/engine/participantUI.ts`, ROOT)).toBe(
+      true,
+    );
     expect(
       shouldInstrument(`${ROOT}/components/simulationModel.ts`, ROOT),
     ).toBe(true);

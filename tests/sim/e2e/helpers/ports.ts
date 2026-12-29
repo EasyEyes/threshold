@@ -65,6 +65,7 @@ export const SIM_E2E_PORT_NEEDS = {
   qaViewingDistance: 2,
   /** Reading invalid block-start distance replay: dev server + backend stub. */
   readingBlockDistance: 2,
+  repeatedBreaks: 1,
 } as const;
 
 export type SimE2ESuite = keyof typeof SIM_E2E_PORT_NEEDS;

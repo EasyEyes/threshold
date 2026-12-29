@@ -24,9 +24,13 @@ export function shouldInstrument(id: string, root: string): boolean {
   if (normalized.includes("?")) return false;
   if (!normalized.startsWith(rootPrefix)) return false;
   const rel = normalized.slice(rootPrefix.length);
-  if (!/\.(js|ts)$/.test(rel)) return false;
+  if (!/\.(js|tsx?)$/.test(rel)) return false;
   if (EXCLUDED.some((re) => re.test(rel))) return false;
-  return rel.startsWith("components/") || RUNTIME_ENTRIES.has(rel);
+  return (
+    rel.startsWith("components/") ||
+    rel.startsWith("src/") ||
+    RUNTIME_ENTRIES.has(rel)
+  );
 }
 
 export interface CoveragePluginOptions {

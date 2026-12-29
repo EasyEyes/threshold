@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { resolve } from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
+import react from "@vitejs/plugin-react";
 import wasm from "vite-plugin-wasm";
 import topLevelAwait from "vite-plugin-top-level-await";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
@@ -121,7 +122,7 @@ export default defineConfig(({ mode }) => {
           proxy: netlifyFunctionsProxy,
         },
     resolve: {
-      extensions: [".ts", ".js"],
+      extensions: [".ts", ".tsx", ".js"],
     },
     define: {
       "process.env.debug": JSON.stringify(isDev),
@@ -171,6 +172,7 @@ export default defineConfig(({ mode }) => {
       // Per-source-file coverage of the simulated participant's real run.
       // Opt in with EE_COVERAGE=1 (see server/coverage/).
       coveragePlugin({ root: __dirname }),
+      react({ include: /\.tsx$/ }),
       wasm(),
       topLevelAwait(),
 

@@ -867,7 +867,8 @@ export const runDeviceCompatibilityFlow = async ({
   // watch then guards the routed device for the rest of the session.
   if (status.terminated) return rejectionResult();
   if (reportResult.proceedBool) {
-    await runSoundOutputBlock0Page({ paramReader, rc });
+    const proceeded = await runSoundOutputBlock0Page({ paramReader, rc });
+    if (status.terminated || !proceeded) return rejectionResult();
     startSoundOutputReconnectWatch({ paramReader, rc, quitPsychoJS });
   }
 

@@ -1,0 +1,35 @@
+_about,"Take a Break device check with keyboard, mixed and keypad-only blocks"
+_authors,Test
+_needBrowser,all
+_online1Title,Take a Break device check
+block,,1,2,3
+calibrateDistanceBool,,TRUE,TRUE,TRUE
+conditionName,,keyboard-only,click-and-type,keypad-only
+conditionTrials,,4,4,4
+font,,Roboto Mono,Roboto Mono,Roboto Mono
+fontCharacterSet,,abcd,abcd,abcd
+fontSource,,google,google,google
+markingShowCursorBool,,FALSE,TRUE,FALSE
+needKeypadBeyondCm,,70,70,40
+responseClickedBool,,FALSE,TRUE,FALSE
+responseTypedBool,,TRUE,TRUE,FALSE
+showPercentCorrectBool,,TRUE,TRUE,TRUE
+showTimingBarsBool,,TRUE,TRUE,TRUE
+simulateParticipantBool,,FALSE,FALSE,FALSE
+spacingDirection,,radial,radial,radial
+spacingOverSizeRatio,,1.4,1.4,1.4
+spacingRelationToSize,,typographic,typographic,typographic
+takeABreakMinimumDurationSec,,0.5,0.5,0.5
+takeABreakTrialCredit,,0.5,0.5,0.5
+targetDurationSec,,0.3,0.3,0.3
+targetEccentricityXDeg,,-10,-10,-10
+targetEccentricityYDeg,,0,0,0
+targetKind,,letter,letter,letter
+targetMinPhysicalPx,,8,8,8
+targetTask,,identify,identify,identify
+thresholdBeta,,2.3,2.3,2.3
+thresholdDelta,,0.01,0.01,0.01
+thresholdGuess,,2,2,2
+thresholdGuessLogSd,,3,3,3
+thresholdParameter,,spacingDeg,spacingDeg,spacingDeg
+viewingDistanceDesiredCm,,50,50,50

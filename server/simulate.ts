@@ -108,6 +108,8 @@ export interface SimulateResult {
   sweetAlertPopups: string[];
   /** Title texts of custom EasyEyes popups (#threshold-container) seen. */
   eePopupTitles: string[];
+  /** One record per popup, including repeated titles and interrupted visits. */
+  eePopupVisits: import("../components/interaction/popupVisit").PopupVisitRecord[];
   /** Visible compatibility-report ✓/✗ checklist contents (report page). */
   compatFactTexts: string[];
   /** Full texts of Swal popups, recorded in-page by the simulated participant. */
@@ -378,6 +380,7 @@ export async function simulate(
     consoleErrors,
     sweetAlertPopups,
     eePopupTitles,
+    eePopupVisits: [],
     compatFactTexts,
     swalPopupTexts,
     instructionTexts,
@@ -854,6 +857,9 @@ export async function simulate(
     // Authoritative popup record: written in-page by the simulated
     // participant, which sees every popup regardless of observer polling.
     try {
+      result.eePopupVisits = await page.evaluate(
+        () => (window as any).__simEePopupVisits ?? [],
+      );
       const titles: string[] = await page.evaluate(
         () => (window as any).__simEePopupTitles ?? [],
       );

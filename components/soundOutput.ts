@@ -14,6 +14,8 @@
  */
 
 import { ParamReader } from "../parameters/paramReader";
+import { onStudyTermination } from "./interaction/termination";
+import { interactionInputIsBlocked } from "./interaction/inputGate";
 import { renderMarkdown } from "./markdownInline.js";
 import {
   fillPhrase,
@@ -795,8 +797,10 @@ export const registerSoundOutputTarget = (t: unknown): void => {
 /** setSinkId every registered live target (dead entries ignored). */
 export const applySinkToLiveTargets = async (
   sel: SoundOutputSelection | null,
+  signal?: AbortSignal,
 ): Promise<void> => {
   for (const t of liveTargets) {
+    if (signal?.aborted) return;
     if (t && typeof (t as { setSinkId?: unknown }).setSinkId === "function") {
       await applySinkToNewContext(
         t as { setSinkId: (id: string) => Promise<void> },
@@ -845,7 +849,24 @@ export const runSoundOutputBlock0Page = async ({
   if (selection) {
     setCurrentDesiredSink(selection);
     armAudioContextSinkPatch();
-    await applySinkToLiveTargets(selection);
+    // setSinkId cannot be interrupted. Stop waiting immediately on quit and
+    // prevent its late result from routing another target or opening the page.
+    const routing = new AbortController();
+    const unregister = onStudyTermination(() => routing.abort());
+    try {
+      const cancelled = new Promise<void>((resolve) => {
+        routing.signal.addEventListener("abort", () => resolve(), {
+          once: true,
+        });
+      });
+      await Promise.race([
+        applySinkToLiveTargets(selection, routing.signal),
+        cancelled,
+      ]);
+      if (routing.signal.aborted) return false;
+    } finally {
+      unregister();
+    }
     setLastAppliedSoundOutputKind(block0RoutedKind(paramReader));
   }
 
@@ -924,12 +945,18 @@ export const runSoundOutputBlock0Page = async ({
     };
 
     let done = false;
-    proceedButton.onclick = () => {
+    const finish = (proceeded: boolean) => {
       if (done) return;
       done = true;
+      unregister();
+      proceedButton.onclick = null;
       page.remove();
       chrome.unmount();
-      resolve(true);
+      resolve(proceeded);
+    };
+    const unregister = onStudyTermination(() => finish(false));
+    proceedButton.onclick = () => {
+      if (!interactionInputIsBlocked()) finish(true);
     };
 
     translateBody();
@@ -975,7 +1002,16 @@ export const startSoundOutputReconnectWatch = ({
     root: HTMLDivElement;
     message: HTMLParagraphElement;
     proceed: HTMLButtonElement;
+    quit: HTMLButtonElement;
   } | null = null;
+
+  const closeOverlay = () => {
+    if (!overlay) return;
+    overlay.proceed.onclick = null;
+    overlay.quit.onclick = null;
+    overlay.root.remove();
+    overlay = null;
+  };
 
   const buildOverlay = () => {
     const root = document.createElement("div");
@@ -1014,10 +1050,8 @@ export const startSoundOutputReconnectWatch = ({
     proceed.style.fontWeight = "bold";
     proceed.style.display = "none";
     proceed.onclick = () => {
-      if (overlay) {
-        overlay.root.remove();
-        overlay = null;
-      }
+      if (overlay?.root === root && root.dataset.state === "restored")
+        closeOverlay();
     };
     buttons.appendChild(proceed);
 
@@ -1026,7 +1060,8 @@ export const startSoundOutputReconnectWatch = ({
     quit.classList.add("btn", "btn-danger");
     quit.style.padding = "10px";
     quit.style.minWidth = "9rem";
-    quit.onclick = () =>
+    quit.onclick = () => {
+      if (overlay?.root !== root) return;
       quitPsychoJS(
         "",
         false,
@@ -1034,13 +1069,14 @@ export const startSoundOutputReconnectWatch = ({
         true,
         false,
         "soundOutputDisconnected",
-      ) as unknown as void;
+      );
+    };
     buttons.appendChild(quit);
 
     root.appendChild(buttons);
     document.body.appendChild(root);
 
-    const o = { root, message, proceed };
+    const o = { root, message, proceed, quit };
     overlay = o;
     translate();
     return o;
@@ -1071,26 +1107,34 @@ export const startSoundOutputReconnectWatch = ({
     if (quitBtn) quitBtn.textContent = tryReadPhrase("RC_Quit", l) || "Quit";
   };
 
-  const markRestored = async () => {
-    if (!overlay) return;
-    overlay.root.dataset.state = "restored";
-    overlay.proceed.style.display = "";
-    // Re-apply the sink — the browser may have dropped the route while the
-    // device was away.
-    setCurrentDesiredSink(selection);
-    await applySinkToLiveTargets(selection);
-    translate();
-  };
-
+  const watch = new AbortController();
+  let latestCheck = 0;
   const onDeviceChange = async () => {
-    if (await devicePresent()) {
-      if (overlay) await markRestored();
-    } else if (!overlay) {
-      buildOverlay();
+    const check = ++latestCheck;
+    const present = await devicePresent();
+    if (watch.signal.aborted || check !== latestCheck) return;
+    if (!present) {
+      const current = overlay ?? buildOverlay();
+      current.root.dataset.state = "missing";
+      current.proceed.style.display = "none";
+    } else if (overlay) {
+      // The browser may have dropped the route while the device was away.
+      setCurrentDesiredSink(selection);
+      await applySinkToLiveTargets(selection, watch.signal);
+      if (watch.signal.aborted || check !== latestCheck || !overlay) return;
+      overlay.root.dataset.state = "restored";
+      overlay.proceed.style.display = "";
+      translate();
     }
   };
 
-  navigator.mediaDevices.addEventListener("devicechange", onDeviceChange);
+  const devices = navigator.mediaDevices;
+  devices.addEventListener("devicechange", onDeviceChange);
+  onStudyTermination(() => {
+    watch.abort();
+    devices.removeEventListener("devicechange", onDeviceChange);
+    closeOverlay();
+  });
   // Initial check: catches a device that vanished before the watch started.
   onDeviceChange();
 };
