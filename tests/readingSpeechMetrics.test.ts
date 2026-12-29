@@ -114,7 +114,7 @@ test.each(["noWords", "invalidTiming", "providerFailed"])(
         gemini([
           status === "noWords"
             ? { audioTranscription: { words: [] } }
-            : geminiPart("1s", "50s"),
+            : geminiPart("1s", "missing"),
         ]),
       );
     expect(
@@ -195,6 +195,36 @@ test.each([
   },
 );
 
+test("keeps a final offset past the last Gemini part without trimming it", async () => {
+  const transcribe = jest
+    .fn()
+    .mockResolvedValueOnce(gemini([geminiPart("1s", "2s")]))
+    .mockResolvedValueOnce(gemini([geminiPart("1s", "50s")]));
+  const result = await run(
+    { model: "gemini-transcribe-1", transcribe },
+    longPage(),
+  );
+  expect(result).toMatchObject({ status: "success", lastEndSec: 100.2 });
+});
+
+test.each([
+  mock({ words: [scribeWord(1, 2), scribeWord(3, 12.001)] }),
+  mock(
+    gemini([geminiPart("1s", "2s"), geminiPart("3s", "12.001s")]),
+    "gemini-transcribe-1",
+  ),
+])(
+  "keeps the signed difference when the last word ends past the WAV %#",
+  async (provider) => {
+    const result = await run(provider);
+    expect(result).toMatchObject({ status: "success", lastEndSec: 12.001 });
+    if (result.status === "success") {
+      expect(result.afterSpeechSec).toBeCloseTo(-0.001, 6);
+      expect(result.speechWpm).toBeCloseTo(600 / 11.001, 6);
+    }
+  },
+);
+
 test("speech estimation does not depend on the display clock", async () => {
   const result = await estimateReadingSpeech(
     { ...page, pageDurationSec: 0 },
@@ -209,7 +239,6 @@ test.each([
   mock({ words: [scribeWord(-1, 1)] }),
   mock({ words: [scribeWord(1, 1)] }),
   mock({ words: [scribeWord(3, 4), scribeWord(1, 2)] }),
-  mock({ words: [scribeWord(1, 2), scribeWord(3, 12.001)] }),
   mock({ words: [scribeWord(NaN, 1)] }),
   mock({ words: [{ type: "word", text: "first" }, scribeWord(2, 3)] }),
   mock({ text: "missing timestamps", words: [] }),

@@ -1024,6 +1024,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
 
   //variables
   var readingParagraph;
+  const readingSpeechCheck = {};
   var updateReadingParagraphForQuestionAndAnswer = true;
 
   var key_resp;
@@ -5547,8 +5548,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           },
         });
       } else if (readingSpeechSettings) {
-        mountReadingSpeech({
+        await mountReadingSpeech({
           ...readingSpeechSettings,
+          microphoneCheck: readingSpeechCheck,
           requestContext: () => ({
             experimentFullPath: psychoJS.config?.experiment?.fullpath ?? "",
             pavloviaSessionToken: psychoJS.config?.session?.token ?? "",

@@ -123,10 +123,8 @@ export async function estimateReadingSpeech(
     const duration = part.samples / audio.sampleRate;
     if (part === parts[0] && (first === null || first < 0 || first >= duration))
       return invalid;
-    if (
-      part === parts[parts.length - 1] &&
-      (last === null || last <= 0 || last > duration)
-    )
+    // Keep the provider's final offset even if it rounds past the WAV end.
+    if (part === parts[parts.length - 1] && (last === null || last <= 0))
       return invalid;
     for (const word of local) {
       const { startSec, endSec } = word;

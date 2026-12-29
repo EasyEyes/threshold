@@ -20,6 +20,7 @@ import {
   OBSOLETE_PARAMETER,
 } from "./alerts";
 import { ExperimentTable } from "./experimentTable";
+import { readingSpeechConditions } from "./readingSpeech";
 import {
   conditionIndexToColumnName,
   getNoncontiguousValues,
@@ -2473,6 +2474,106 @@ const checkReadingQuestionsAreAnswerable = (t: ExperimentTable): Alert[] => {
     }),
   ];
 };
+const checkReadingSpeech = (t: ExperimentTable): Alert[] => {
+  const conditions = readingSpeechConditions(t);
+  if (!conditions.length) return [];
+  const questions = t.params.filter(isQuestionParam);
+  const tasks: number[] = [];
+  const providers: number[] = [];
+  const languages: number[] = [];
+  for (const ci of conditions) {
+    if (
+      t.effectiveValue("targetKind", ci) !== "reading" ||
+      t.effectiveValue("targetTask", ci) !== "identify" ||
+      questions.some((name) => t.effectiveValue(name, ci))
+    ) {
+      tasks.push(ci);
+      continue;
+    }
+
+    // Leave invalid glossary categories to checkParameterTypes. Even legal
+    // categories can be unusable here (lists, empty defaults, symbol fonts).
+    const needsCheck = (name: string) => {
+      const entry = t.glossary(name);
+      return (
+        !entry ||
+        !t.params.includes(name) ||
+        _typeCheck(entry)(t.effectiveValue(name, ci))
+      );
+    };
+    const provider = t.effectiveValue("readingSTTProvider", ci);
+    if (
+      needsCheck("readingSTTProvider") &&
+      provider !== "geminiTranscribe" &&
+      provider !== "elevenLabs"
+    )
+      providers.push(ci);
+    if (needsCheck("fontLanguage")) {
+      try {
+        new Intl.Locale(
+          t.effectiveValue("fontLanguage", ci).replace(/_/g, "-"),
+        );
+      } catch {
+        languages.push(ci);
+      }
+    }
+  }
+  const errors: Alert[] = [];
+  if (tasks.length)
+    errors.push(
+      makeAlert({
+        name: "Incompatible reading speech task",
+        message: `${alertParameter(
+          "readingSpeechBool",
+        )} requires ${alertParameter("targetKind")} ${alertValue(
+          "reading",
+        )} and ${alertParameter("targetTask")} ${alertValue(
+          "identify",
+        )} without a question on the page. Questions after reading are allowed.`,
+        hint: `${columnsHint(tasks)}. Correct the task or set ${alertParameter(
+          "readingSpeechBool",
+        )} to ${alertValue("FALSE")}.`,
+        parameters: [
+          "readingSpeechBool",
+          "targetKind",
+          "targetTask",
+          ...questions.filter((name) =>
+            tasks.some((ci) => t.effectiveValue(name, ci)),
+          ),
+        ],
+      }),
+    );
+  if (providers.length)
+    errors.push(
+      makeAlert({
+        name: "Invalid reading speech provider",
+        message: `${alertParameter(
+          "readingSpeechBool",
+        )} requires one speech recognition provider.`,
+        hint: `${columnsHint(providers)}. Set ${alertParameter(
+          "readingSTTProvider",
+        )} to ${alertValue("geminiTranscribe")} or ${alertValue(
+          "elevenLabs",
+        )}.`,
+        parameters: ["readingSpeechBool", "readingSTTProvider"],
+      }),
+    );
+  if (languages.length)
+    errors.push(
+      makeAlert({
+        name: "Missing or invalid reading speech language",
+        message: `${alertParameter(
+          "fontLanguage",
+        )} must specify one spoken language for reading aloud.`,
+        hint: `${columnsHint(
+          languages,
+        )}. Use the language of the text, not necessarily the language of the instructions.`,
+        parameters: ["readingSpeechBool", "fontLanguage"],
+      }),
+    );
+  return errors;
+};
+
 const checkCorpusSpecifiedForReadingTasks = (t: ExperimentTable): Alert[] => {
   const tk = t.effectiveValues("targetKind"),
     rc = t.effectiveValues("readingCorpus");
@@ -3874,6 +3975,7 @@ export const TABLE_CHECKS: ReadonlyArray<TableCheck> = [
   checkFlankerTypeDefinedAtLocation,
   checkCorpusSpecifiedForReadingTasks,
   checkReadingQuestionsAreAnswerable,
+  checkReadingSpeech,
   checkReadingPagesValid,
   checkMarkingOffsetZeroForPeripheralTarget,
   checkFontWeightAndWghtConflict,

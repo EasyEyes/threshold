@@ -96,6 +96,8 @@ export interface MicrophoneSession {
 }
 
 export interface OpenMicrophoneOptions {
+  /** Cancels setup only. Once open, the caller owns the session. */
+  openSignal?: AbortSignal;
   audioConstraints?: boolean | MediaTrackConstraints;
   analyserFftSize?: number;
   permissionTimeoutMs?: number;
@@ -670,6 +672,8 @@ class BrowserMicrophoneSession implements MicrophoneSession {
 export const openMicrophone = async (
   options: OpenMicrophoneOptions = {},
 ): Promise<MicrophoneSession> => {
+  const { openSignal } = options;
+  if (openSignal?.aborted) throw openSignal.reason;
   const fftSize = options.analyserFftSize ?? DEFAULT_ANALYSER_FFT_SIZE;
   validateAnalyserFftSize(fftSize);
   validatePermissionTimeout(options.permissionTimeoutMs);
@@ -755,10 +759,25 @@ export const openMicrophone = async (
   }
 
   // Start both before the first await so transient user activation is preserved.
-  const [resumeResult, streamResult] = await Promise.allSettled([
-    resumePromise,
-    streamPromise,
-  ]);
+  const opening = Promise.allSettled([resumePromise, streamPromise]);
+  // AudioContext.resume() can wait indefinitely for a gesture even after
+  // getUserMedia succeeds. Release both resources on cancellation.
+  let pending = opening;
+  if (openSignal) {
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => {
+        void streamPromise.then(stopAllTracks, () => {});
+        void closeAudioContext(audioContext);
+        reject(openSignal.reason);
+      };
+      openSignal.addEventListener("abort", abort, { once: true });
+    });
+    pending = Promise.race([opening, cancelled]).finally(() =>
+      openSignal.removeEventListener("abort", abort),
+    );
+  }
+  const [resumeResult, streamResult] = await pending;
 
   if (streamResult.status === "rejected") {
     await closeAudioContext(audioContext);

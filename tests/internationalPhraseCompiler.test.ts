@@ -4,6 +4,10 @@ import * as os from "os";
 import * as path from "path";
 import Papa from "papaparse";
 import { loadGlossaryForTests } from "./helpers/glossary";
+import {
+  mockReadingSpeechGlossary,
+  readingSpeechPhraseKeys,
+} from "./helpers/readingSpeechGlossary";
 import { loadPhrasesForTests } from "./helpers/phrases";
 import { glossaryAuditFixture } from "./helpers/glossaryAudit";
 import { getPhrases, initPhrases } from "../parameters/phrasesRegistry";
@@ -136,6 +140,41 @@ it("blocks an explicit key absent from the phrase catalog", async () => {
       }),
     ]),
   );
+});
+it("blocks missing Reading speech translations before generating a study", async () => {
+  mockReadingSpeechGlossary();
+  const overrides = {
+    font: "Arial",
+    fontSource: "browser",
+    fontLanguage: "en",
+    readingCorpus: "passage.txt",
+    readingNumberOfQuestions: "0",
+    readingSpeechBool: "TRUE",
+    targetKind: "reading",
+    thresholdParameter: "targetDurationSec",
+  };
+  fs.mkdirSync(path.join(root, "texts"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "texts", overrides.readingCorpus),
+    "Read this passage aloud.",
+  );
+  const catalog = { ...phrases };
+  for (const key of readingSpeechPhraseKeys()) catalog[key] = { fa: "متن" };
+  catalog.T_readingSpeechInstruction.fa = "";
+  initPhrases({ version: "test", phrases: catalog });
+  const run = () => compile("EE_Translator", "fa", sourceIndex, { overrides });
+  const blocked = await run();
+  expect(blocked.blockingErrors).toContainEqual(
+    expect.objectContaining({
+      name: "Missing reading speech translations",
+      message: expect.stringContaining("T_readingSpeechInstruction"),
+    }),
+  );
+  expect(blocked.fileStringList).toHaveLength(0);
+  catalog.T_readingSpeechInstruction.fa = "متن را بلند بخوانید.";
+  const compiled = await run();
+  expect(compiled.blockingErrors).toEqual([]);
+  expect(compiled.fileStringList.length).toBeGreaterThan(0);
 });
 it.each(["not-a-language", "en,fr"])(
   "still blocks invalid _language=%s",
