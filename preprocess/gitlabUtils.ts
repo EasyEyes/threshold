@@ -1649,6 +1649,26 @@ export const getdataFolder = async (
     `/projects/${project.id}/repository/tree/?path=data`,
     dataFolderClient,
   ).catch((error: unknown) => {
+    const apiError = error as {
+      status?: number;
+      responseMessage?: string;
+      endpoint?: string;
+    };
+    if (
+      apiError?.status === 404 &&
+      apiError.responseMessage === "404 Tree Not Found"
+    ) {
+      const page = apiError.endpoint
+        ? new URL(
+            apiError.endpoint,
+            "https://gitlab.pavlovia.org",
+          ).searchParams.get("page")
+        : null;
+      // Only the initial missing-tree response proves that the data folder is
+      // absent. A later-page failure makes the listing incomplete; it must not
+      // erase CSV entries already returned and masquerade as an empty folder.
+      if (page === null || page === "1") return [] as Response[];
+    }
     sentry.captureError(error, "Error fetching data:");
     if (options.throwOnError) throw error;
     return [] as Response[];
