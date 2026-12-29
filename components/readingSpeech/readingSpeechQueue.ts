@@ -17,6 +17,13 @@ type Job = {
 
 const cancelled = { status: "cancelled", speechWpm: null } as const;
 
+// Budget each actual request: a Gemini part or the full ElevenLabs WAV.
+// Allow 15 s beyond the upload and transcription budget for credentials and transit.
+function uploadTimeoutMs(wavBytes: number) {
+  const mib = Math.ceil(wavBytes / (1024 * 1024));
+  return 30000 + 5000 * mib + 15000;
+}
+
 // A page enters pending before its worklet tail arrives. Ready WAVs then
 // take upload slots in FIFO order, independent of the current block.
 export class ReadingSpeechQueue {
@@ -90,15 +97,16 @@ export class ReadingSpeechQueue {
     const controller = new AbortController();
     // Waiting for a slot must not consume this page's request timeout.
     let timeout: ReturnType<typeof setTimeout>;
-    const armTimeout = (delayMs: number) => {
-      if (delayMs > 2147483647 - 35000)
+    const armTimeout = (delayMs: number, wavBytes: number) => {
+      const limitMs = uploadTimeoutMs(wavBytes);
+      if (delayMs > 2147483647 - limitMs)
         throw new RangeError("Invalid retry delay");
       clearTimeout(timeout);
       timeout = setTimeout(() => {
         job.finish({ status: "providerFailed", speechWpm: null }, true);
-      }, delayMs + 35000);
+      }, delayMs + limitMs);
     };
-    armTimeout(0);
+    armTimeout(0, job.size);
     job.release = (abort) => {
       clearTimeout(timeout);
       if (abort) controller.abort();

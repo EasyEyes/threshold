@@ -28,10 +28,15 @@ export function readingSpeechPhraseKeys() {
     "T_readingSpeechInstruction",
     "T_readingSpeechQuestionsInstruction",
   ]);
-  const read = jest.spyOn(copy, "readi18nPhrases").mockImplementation((key) => {
-    keys.add(String(key));
-    return "text";
-  });
+  const phrases: {
+    readi18nPhrases(key: string, language: string): string;
+  } = copy;
+  const read = jest
+    .spyOn(phrases, "readi18nPhrases")
+    .mockImplementation((key) => {
+      keys.add(key);
+      return "text";
+    });
   try {
     readMicrophonePreflightCopy("en");
   } finally {
