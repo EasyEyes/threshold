@@ -4,6 +4,10 @@ import { readReadingSpeechSettings } from "../components/readingSpeech/readingSp
 
 jest.mock("../components/readPhrases", () => ({ readi18nPhrases: jest.fn() }));
 
+// Reading uses the overload that returns one translation, not the language map.
+const mockPhrase =
+  jest.mocked<(name: string, language: string) => string>(readi18nPhrases);
+
 const block = {
   targetKind: "reading",
   targetTask: "identify",
@@ -34,11 +38,9 @@ function setup(overrides: Record<string, unknown> = {}) {
     readNumber: read,
     has: (name: string) => name in values,
   } as unknown as ParamReader;
-  jest
-    .mocked(readi18nPhrases)
-    .mockImplementation(
-      (name: string, language?: string) => language + ":" + name + " [[N11]]",
-    );
+  mockPhrase.mockImplementation(
+    (name, language) => language + ":" + name + " [[N11]]",
+  );
   return { reader, read, values };
 }
 afterEach(() => {
@@ -114,7 +116,7 @@ test("unknown provider, invalid language or missing task instructions cannot ope
     expect(readReadingSpeechSettings(reader, block)).toBeUndefined();
   }
   const { reader } = setup();
-  jest.mocked(readi18nPhrases).mockReturnValue("");
+  mockPhrase.mockReturnValue("");
   expect(readReadingSpeechSettings(reader, block)).toBeUndefined();
 });
 test("page questions prevent capture even in a mislabeled reading row", () => {
