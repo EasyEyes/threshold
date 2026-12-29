@@ -8,7 +8,10 @@ import {
   scribePageTranscriber,
   type PageTranscriber,
 } from "../components/speech/batch/transcribers";
-import { wavHeader } from "../components/readingSpeech/readingSpeechWav";
+import {
+  WAV_HEADER_BYTES,
+  wavHeader,
+} from "../components/readingSpeech/readingSpeechWav";
 
 const page = {
   pageId: "block1-page1",
@@ -40,38 +43,61 @@ const mock = (
 const run = (provider: PageTranscriber, clip: PageAudio = audio) =>
   estimateReadingSpeech(page, clip, provider, new AbortController().signal);
 
-function longPage(samples = 48000 * 100) {
-  const pcm = Buffer.alloc(samples * 2, 1);
-  // Quietest 40 ms are centered at 50.2 s, not the midpoint.
-  pcm.fill(0, 50180 * 96, 50220 * 96);
-  pcm.writeInt16LE(1234, pcm.length - 2);
+const relayLimit = 30 * 1024 * 1024;
+function makeLongPage() {
+  const samples = 48000 * 340;
+  const pcm = new Uint8Array(samples * 2).fill(1);
+  // Quietest 40 ms are centered at 170.2 s, not the midpoint.
+  pcm.fill(0, 170180 * 96, 170220 * 96);
+  pcm[pcm.length - 1] = 123;
   return {
     status: "captured" as const,
     sampleRate: 48000,
     samples,
-    wav: new Blob([wavHeader(48000, samples), new Uint8Array(pcm)], {
+    wav: new Blob([wavHeader(48000, samples), pcm], {
       type: "audio/wav",
     }),
   };
 }
+const longPage = makeLongPage();
+
+test.each([
+  [relayLimit, 1],
+  [relayLimit + 2, 2],
+])("Gemini sends a %i-byte WAV in %i request(s)", async (bytes, requests) => {
+  const samples = (bytes - WAV_HEADER_BYTES) / 2;
+  const wav = new Blob(
+    [wavHeader(48000, samples), longPage.wav.slice(WAV_HEADER_BYTES, bytes)],
+    { type: "audio/wav" },
+  );
+  const provider = mock(
+    gemini([geminiPart("1s", "2s")]),
+    "gemini-transcribe-1",
+  );
+  const result = await run(provider, { ...longPage, samples, wav });
+  expect(result.status).toBe("success");
+  expect(provider.transcribe).toHaveBeenCalledTimes(requests);
+  if (requests === 1)
+    expect(jest.mocked(provider.transcribe).mock.calls[0][0]).toBe(wav);
+});
 
 test("large Gemini pages preserve every sample and the pause between parts", async () => {
-  const recording = longPage();
+  const recording = longPage;
   const parts: Buffer[] = [];
   const transcribe = jest.fn(async (wav: Blob) => {
     expect(wav.type).toBe("audio/wav");
-    expect(wav.size).toBeLessThanOrEqual(8 * 1024 * 1024);
+    expect(wav.size).toBeLessThanOrEqual(relayLimit);
     const bytes = Buffer.from(await wav.arrayBuffer());
     expect(bytes.readUInt32LE(4)).toBe(wav.size - 8);
     expect(bytes.readUInt32LE(24)).toBe(48000);
     expect(bytes.readUInt32LE(40)).toBe(wav.size - 44);
     parts.push(bytes.subarray(44));
     return parts.length === 1
-      ? gemini([geminiPart("1s", "48s")])
-      : gemini([geminiPart("2s", "48.8s")]);
+      ? gemini([geminiPart("1s", "168s")])
+      : gemini([geminiPart("2s", "168.8s")]);
   });
   const result = await estimateReadingSpeech(
-    { ...page, readingPageWords: 200, pageDurationSec: 100 },
+    { ...page, readingPageWords: 200, pageDurationSec: 340 },
     recording,
     { model: "gemini-transcribe-1", transcribe },
     new AbortController().signal,
@@ -82,16 +108,16 @@ test("large Gemini pages preserve every sample and the pause between parts", asy
   expect(result).toMatchObject({
     status: "success",
     words: [
-      { startSec: 1, endSec: 48 },
-      { startSec: 52.2, endSec: 99 },
+      { startSec: 1, endSec: 168 },
+      { startSec: 172.2, endSec: 339 },
     ],
-    speechDurationSec: 98,
-    speechWpm: (200 * 60) / 98,
+    speechDurationSec: 338,
+    speechWpm: (200 * 60) / 338,
   });
 });
 
 test("the relay limit does not split a direct ElevenLabs upload", async () => {
-  const recording = longPage();
+  const recording = longPage;
   const provider = mock({ words: [scribeWord(1, 99)] });
   expect(await run(provider, recording)).toMatchObject({ status: "success" });
   expect(provider.transcribe).toHaveBeenCalledTimes(1);
@@ -118,7 +144,7 @@ test.each(["noWords", "invalidTiming", "providerFailed"])(
         ]),
       );
     expect(
-      await run({ model: "gemini-transcribe-1", transcribe }, longPage()),
+      await run({ model: "gemini-transcribe-1", transcribe }, longPage),
     ).toEqual({ status, speechWpm: null });
   },
 );
@@ -199,12 +225,12 @@ test("keeps a final offset past the last Gemini part without trimming it", async
   const transcribe = jest
     .fn()
     .mockResolvedValueOnce(gemini([geminiPart("1s", "2s")]))
-    .mockResolvedValueOnce(gemini([geminiPart("1s", "50s")]));
+    .mockResolvedValueOnce(gemini([geminiPart("1s", "170s")]));
   const result = await run(
     { model: "gemini-transcribe-1", transcribe },
-    longPage(),
+    longPage,
   );
-  expect(result).toMatchObject({ status: "success", lastEndSec: 100.2 });
+  expect(result).toMatchObject({ status: "success", lastEndSec: 340.2 });
 });
 
 test.each([

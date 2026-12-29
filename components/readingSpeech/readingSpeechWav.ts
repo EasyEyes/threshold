@@ -2,7 +2,7 @@
 // applies to each HTTP body (including its WAV header), not to recording.
 export const READING_AUDIO_BYTES = 64 * 1024 * 1024;
 export const WAV_HEADER_BYTES = 44;
-export const GEMINI_WAV_BYTES = 8 * 1024 * 1024;
+export const GEMINI_WAV_BYTES = 30 * 1024 * 1024;
 const maxPartSamples = (GEMINI_WAV_BYTES - WAV_HEADER_BYTES) / 2;
 
 export interface PageRecording {

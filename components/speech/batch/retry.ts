@@ -33,13 +33,13 @@ function pause(ms: number, signal: AbortSignal) {
 // failure after posting audio does not tell us whether it was processed.
 export function withPageRetries(
   provider: PageTranscriber,
-  armTimeout: (delayMs: number) => void,
+  armTimeout: (delayMs: number, wavBytes: number) => void,
 ): PageTranscriber {
   return {
     model: provider.model,
     async transcribe(wav, signal) {
       // A page may need several sequential requests. Only retry this WAV.
-      if (!signal.aborted) armTimeout(0);
+      if (!signal.aborted) armTimeout(0, wav.size);
       for (let attempt = 0; ; attempt++) {
         if (signal.aborted) throw new Error("Reading upload cancelled.");
         try {
@@ -60,7 +60,7 @@ export function withPageRetries(
             500 * 2 ** attempt,
             error instanceof PageRateLimitError ? error.delayMs : 0,
           );
-          armTimeout(delay);
+          armTimeout(delay, wav.size);
           await pause(delay, signal);
         }
       }
