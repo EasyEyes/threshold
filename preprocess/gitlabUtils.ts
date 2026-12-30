@@ -1631,6 +1631,8 @@ const preprocessDataframe = (df: any) => {
 type DataFolderOptions = {
   /** Distinguish a failed listing from a genuinely empty data folder. */
   throwOnError?: boolean;
+  /** Share one token-refresh path across concurrent study counts. */
+  client?: GitLabOAuthClient | null;
 };
 
 export const getdataFolder = async (
@@ -1638,36 +1640,64 @@ export const getdataFolder = async (
   project: any,
   options: DataFolderOptions = {},
 ) => {
-  const dataFolderClient = GitLabOAuthClient.loadFromStorage(
-    getAuthConfig().clientId,
-    getAuthConfig().redirectUri,
-  );
+  const dataFolderClient =
+    options.client === undefined
+      ? GitLabOAuthClient.loadFromStorage(
+          getAuthConfig().clientId,
+          getAuthConfig().redirectUri,
+        )
+      : options.client;
   if (!dataFolderClient) throw new Error("Not authenticated");
   user.accessToken = dataFolderClient.getAccessToken();
 
   const responses = await fetchAllPages(
     `/projects/${project.id}/repository/tree/?path=data`,
     dataFolderClient,
-  ).catch((error: unknown) => {
+  ).catch(async (error: unknown) => {
     const apiError = error as {
       status?: number;
       responseMessage?: string;
       endpoint?: string;
     };
-    if (
-      apiError?.status === 404 &&
-      apiError.responseMessage === "404 Tree Not Found"
-    ) {
+    if (apiError?.status === 404) {
       const page = apiError.endpoint
         ? new URL(
             apiError.endpoint,
             "https://gitlab.pavlovia.org",
           ).searchParams.get("page")
         : null;
+      const initialPage = page === null || page === "1";
       // Only the initial missing-tree response proves that the data folder is
       // absent. A later-page failure makes the listing incomplete; it must not
       // erase CSV entries already returned and masquerade as an empty folder.
-      if (page === null || page === "1") return [] as Response[];
+      if (initialPage) {
+        if (apiError.responseMessage === "404 Tree Not Found")
+          return [] as Response[];
+
+        // Pavlovia can return a 404 without GitLab's usual message. A readable
+        // repository root without a data tree independently proves zero CSVs.
+        try {
+          const rootResponses = await fetchAllPages(
+            `/projects/${project.id}/repository/tree/`,
+            dataFolderClient,
+          );
+          const rootPages = await Promise.all(
+            rootResponses.map((response) => response.json()),
+          );
+          const hasDataFolder = rootPages
+            .flat()
+            .some((entry) => entry?.type === "tree" && entry?.name === "data");
+          if (!hasDataFolder) return [] as Response[];
+          return await fetchAllPages(
+            `/projects/${project.id}/repository/tree/?path=data`,
+            dataFolderClient,
+          );
+        } catch (rootError) {
+          sentry.captureError(rootError, "Error confirming data folder:");
+          if (options.throwOnError) throw rootError;
+          return [] as Response[];
+        }
+      }
     }
     sentry.captureError(error, "Error fetching data:");
     if (options.throwOnError) throw error;
