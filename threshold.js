@@ -8795,11 +8795,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             "condition",
           );
           readingParagraph.setHeight(readingConfig.height);
+          // A trial skipped before text selection advances PsychoJS but not
+          // the page cursor. Keep the selected index for this trial's data.
+          snapshot.readingPageIndex = readingPageIndex.current;
+
           // TEXT. A missing page (index past the end) is treated like the
           // blank page that marks a depleted corpus, and skipped below.
           const thisReadingPage =
             readingThisBlockPages.get(status.block_condition)[
-              readingPageIndex.current
+              snapshot.readingPageIndex
             ] ?? "";
           readingParagraph.setText(thisReadingPage);
           readingParagraph._spawnStims();
@@ -9116,12 +9120,12 @@ const experiment = (howManyBlocksAreThereInTotal) => {
             if (
               readingSpeech &&
               readingThisBlockPages.get(status.block_condition)?.[
-                readingPageIndex.current - 1
+                snapshot.readingPageIndex
               ]
             )
               readingSpeech.start(
                 status.block_condition,
-                readingPageIndex.current - 1,
+                snapshot.readingPageIndex,
               );
             // VERIFY if we actually need "space" also included. Including here to be conservative?
             const spaceStrs = [
@@ -11060,9 +11064,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         if (readingSpeech && targetKind.current === "reading")
           readingSpeech.finish(
             status.block_condition,
-            trials.thisRepN,
+            snapshot.readingPageIndex,
             readingPageStats.readingPageWords.get(status.block_condition)[
-              trials.thisRepN
+              snapshot.readingPageIndex
             ],
             timing.stimulusOnsetToOffset,
           );
@@ -11185,7 +11189,9 @@ const experiment = (howManyBlocksAreThereInTotal) => {
           },
           reading: () => {
             addReadingStatsToOutput(
-              trials.thisRepN,
+              targetTask.current === "identify"
+                ? snapshot.readingPageIndex
+                : trials.thisRepN,
               psychoJS,
               status.block_condition,
             );
