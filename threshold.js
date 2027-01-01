@@ -8763,11 +8763,15 @@ const experiment = (howManyBlocksAreThereInTotal) => {
       // set up in trialInstructionRoutineBegin) and persist through the trial;
       // the DOM instructions overlay is always hidden here.
       instructions.setAutoDraw(false);
-      // An adjustment: the patch and the slider appear now, and the
+      // An adjustment: the patch and the controls appear now, and the
       // instructions stay up while the participant adjusts.
       const adjustment = adjustmentOfKind(targetKind.current);
       if (adjustment) {
-        adjustment.beginTrial(paramReader, status.block_condition);
+        adjustment.beginTrial(
+          paramReader,
+          status.block_condition,
+          rc.language.value,
+        );
         instructions.setAutoDraw(true);
       }
 
@@ -10545,7 +10549,7 @@ const experiment = (howManyBlocksAreThereInTotal) => {
         hideRsvpSpeechTrialUi();
       }
       endSoundBackground();
-      // An adjustment: take down the patch, the slider and the instructions,
+      // An adjustment: take down the patch, the controls and the instructions,
       // however the trial ended.
       endAdjustmentTrial();
       if (adjustmentOfKind(targetKind.current)) instructions.setAutoDraw(false);

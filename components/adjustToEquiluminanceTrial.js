@@ -4,7 +4,7 @@
  * adjustToEquiluminance.ts.
  *
  * THE PATCH is the disk of adjustmentStimulus.js, which also makes the
- * slider.
+ * controls.
  *
  * THE FLICKER alternates the patch with nothing. The screen behind the
  * patch already has the condition's screenColorRGBA, so hiding the patch
@@ -12,14 +12,20 @@
  * a whole number of frames (framesPerColorOf), counted in frames of the
  * experiment's own animation loop.
  *
- * THE SLIDER sets a, in proportion to its position, from 0 at the left to
- * aMax at the right. It has no ticks or numbers and starts each trial at a
- * random position. The participant drags it, or presses ◀ ▶, and presses
- * Space when the flicker is weakest. As in targetTask=adjust, ▶
- * multiplies the setting by thresholdParameterScaleUp (with Shift, by
- * thresholdParameterScaleUpMore) and ◀ divides by it, so the keys give the
- * same proportional step anywhere on the slider. The slider is gray so
- * that it adds no color to the screen.
+ * THE SETTING is a, in proportion to its position (0…1) in the range from
+ * 0 to aMax. It starts each trial at a random position. The participant
+ * adjusts it with the controls that the condition's adjustWith lists (see
+ * adjustWith.ts), and presses Space when the flicker is weakest.
+ *
+ * THE SLIDER has 0 at the left and aMax at the right, and no ticks or
+ * numbers. The participant drags it. It is gray so that it adds no color to
+ * the screen.
+ *
+ * THE ARROW KEYS. As in targetTask=adjust, ▶ multiplies the setting by
+ * thresholdParameterScaleUp (with Shift, by thresholdParameterScaleUpMore)
+ * and ◀ divides by it, so the keys give the same proportional step
+ * anywhere in the range (positionAfterArrowKey). Without a slider, a
+ * message says which of the two keys still moves the setting.
  *
  * A TRIAL begins with a moment of plain screen. It separates the trial from
  * the one before, it is when the frame rate is measured, and a press of
@@ -37,19 +43,23 @@ import { fullscreenPauseIsActive } from "./fullscreenPause.js";
 import { onStudyTermination } from "./interaction/termination";
 import { readi18nPhrases } from "./readPhrases.js";
 import { fontColorOf } from "./colorVariables.ts";
+import { arrowKeysThatMove } from "./adjustWith.ts";
 import {
   colorOf,
+  makeControls,
   makePatch,
-  makeSlider,
   patchGeometryPx,
   removePatch,
   setPatchVisible,
+  showPosition,
 } from "./adjustmentStimulus.js";
 import {
+  LOWEST_KEY_POSITION,
   actualFlickerHz,
   frameRateHzOfIntervals,
   framesPerColorOf,
   maxScaleOfColorRGBA,
+  positionAfterArrowKey,
   readFlickerHz,
   recordEquiluminanceSetting,
   scaledColorRGBA,
@@ -71,8 +81,6 @@ const PAUSE_MS = 250;
 // greater than 1.
 const SCALE_UP = 1.05;
 const SCALE_UP_MORE = 1.2;
-// ▶ treats a lower slider position as this one, so that it can leave zero.
-const LOWEST_POSITION_TO_SCALE = 0.001;
 
 /**
  * What to tell the participant, before the block and during each trial.
@@ -95,12 +103,22 @@ let trial = null;
 /** The result of a trial the participant completed, until it is saved. */
 let completed = null;
 
-/** Move the slider to `position` (0…1) and give the patch that color. */
-const setSliderPosition = (position) => {
+/**
+ * Show where the setting is: on the slider, or by the arrow keys that still
+ * move it.
+ */
+const showSetting = () =>
+  showPosition(
+    trial,
+    trial.position,
+    arrowKeysThatMove(trial.position, LOWEST_KEY_POSITION),
+  );
+
+/** Move the setting to `position` (0…1) and give the patch that color. */
+const setPosition = (position) => {
   trial.position = Math.min(1, Math.max(0, position));
   trial.a = trial.position * trial.aMax;
-  if (Number(trial.slider.value) !== trial.position)
-    trial.slider.value = String(trial.position);
+  showSetting();
   trial.stim.setColor(colorOf(scaledColorRGBA(trial.fontColorRGBA, trial.a)));
 };
 
@@ -119,12 +137,10 @@ const onKeyDown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   // The slider itself must not also act on the key.
   event.preventDefault();
+  // The condition may leave the arrow keys out (adjustWith).
+  if (!trial.arrowKeys) return;
   const scale = event.shiftKey ? trial.scaleUpMore : trial.scaleUp;
-  setSliderPosition(
-    up
-      ? Math.max(trial.position, LOWEST_POSITION_TO_SCALE) * scale
-      : trial.position / scale,
-  );
+  setPosition(positionAfterArrowKey(trial.position, up, scale));
 };
 
 /** The condition's value if it is a factor greater than 1, or else `fallback`. */
@@ -134,12 +150,16 @@ const scaleOf = (value, fallback) => {
 };
 
 /**
- * Start a trial of this condition: make the patch and the slider, at a
+ * Start a trial of this condition: make the patch and the controls, at a
  * random setting. Call once the screen has the condition's screenColorRGBA.
  * If the condition's font color cannot be scaled, the trial is skipped,
- * with a warning.
+ * with a warning. `language` is that of the participant.
  */
-export const beginAdjustToEquiluminanceTrial = (reader, blockCondition) => {
+export const beginAdjustToEquiluminanceTrial = (
+  reader,
+  blockCondition,
+  language,
+) => {
   endAdjustToEquiluminanceTrial();
   completed = null;
   const { name: fontColorName, colorRGBA: fontColorRGBA } = fontColorOf(
@@ -189,13 +209,14 @@ export const beginAdjustToEquiluminanceTrial = (reader, blockCondition) => {
       diameterPx,
       colorOf(scaledColorRGBA(fontColorRGBA, position * aMax)),
     ),
-    ...makeSlider(position, setSliderPosition),
+    ...makeControls(reader, blockCondition, language, position, setPosition),
     stopWatchingTermination: onStudyTermination(endAdjustToEquiluminanceTrial),
   };
+  showSetting();
   setPatchVisible(trial, false);
   window.addEventListener("keydown", onKeyDown);
-  // The slider needs the pointer, which a trial otherwise hides.
-  showCursor();
+  // A slider needs the pointer, which a trial otherwise hides.
+  if (trial.slider) showCursor();
 };
 
 /**
@@ -247,7 +268,7 @@ export const resumeAdjustToEquiluminance = () => {
 };
 
 /**
- * Remove the patch and the slider, however the trial ended. If the
+ * Remove the patch and the controls, however the trial ended. If the
  * participant completed the trial, its result is kept for
  * saveAdjustToEquiluminanceTrial. Does nothing if no trial is in progress.
  */

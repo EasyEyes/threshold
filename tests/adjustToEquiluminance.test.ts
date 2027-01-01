@@ -4,7 +4,8 @@
  * The participant sets the intensity of a color so that it has the
  * luminance of the screen, by minimizing flicker. A patch alternates between
  * screenColorRGBA and a test color, which is fontColorRGBA with its light
- * multiplied by a. The slider sets a, from 0 to aMax = 1 / max(light(font)).
+ * multiplied by a. The participant sets a, with a slider or the arrow keys,
+ * from 0 to aMax = 1 / max(light(font)).
  * Each color lasts framesPerColor frames. A block yields, per condition, the
  * geometric mean of the a's and the color that it gives. If the font color
  * has a name, that color is saved under the name plus "Eq" (see
@@ -18,6 +19,7 @@ import type { GlossaryData } from "../../source/components/types";
 import { srgbToLinear } from "../components/fontTransparency";
 import {
   ADJUST_TO_EQUILUMINANCE,
+  LOWEST_KEY_POSITION,
   actualFlickerHz,
   beginEquiluminanceBlock,
   colorRGBACell,
@@ -26,6 +28,7 @@ import {
   geometricMean,
   isAdjustToEquiluminanceTask,
   maxScaleOfColorRGBA,
+  positionAfterArrowKey,
   readFlickerHz,
   recordEquiluminanceSetting,
   resetEquiluminanceForTests,
@@ -359,6 +362,84 @@ describe("colorRGBACell", () => {
     expect(colorRGBACell([0.1234567891, 0.5, 0, 1])).toBe(
       "0.123457, 0.5, 0, 1",
     );
+  });
+});
+
+describe("positionAfterArrowKey (the arrow keys)", () => {
+  const SCALE = 1.05;
+  const MORE = 1.2;
+  /** The position after `presses` of ▶ (`up`) or of ◀. */
+  const after = (position: number, up: boolean, presses: number) => {
+    for (let i = 0; i < presses; i++)
+      position = positionAfterArrowKey(position, up, SCALE);
+    return position;
+  };
+
+  test("▶ multiplies the setting by the scale, and ◀ divides by it", () => {
+    expect(positionAfterArrowKey(0.4, true, SCALE)).toBeCloseTo(0.42, 12);
+    expect(positionAfterArrowKey(0.42, false, SCALE)).toBeCloseTo(0.4, 12);
+    expect(positionAfterArrowKey(0.4, true, MORE)).toBeCloseTo(0.48, 12);
+    expect(positionAfterArrowKey(0.48, false, MORE)).toBeCloseTo(0.4, 12);
+  });
+
+  test("so a press is the same proportional step anywhere in the range", () => {
+    for (const position of [0.002, 0.05, 0.3, 0.9])
+      expect(
+        positionAfterArrowKey(position, true, SCALE) / position,
+      ).toBeCloseTo(SCALE, 12);
+  });
+
+  test("▶ stops at the high end of the range", () => {
+    expect(positionAfterArrowKey(0.99, true, SCALE)).toBe(1);
+    expect(positionAfterArrowKey(1, true, SCALE)).toBe(1);
+    expect(after(0.3, true, 1000)).toBe(1);
+  });
+
+  test("◀ stops at the lowest position that the keys reach", () => {
+    expect(LOWEST_KEY_POSITION).toBe(0.001);
+    expect(positionAfterArrowKey(0.00101, false, SCALE)).toBe(
+      LOWEST_KEY_POSITION,
+    );
+    expect(positionAfterArrowKey(LOWEST_KEY_POSITION, false, SCALE)).toBe(
+      LOWEST_KEY_POSITION,
+    );
+    expect(after(0.3, false, 1000)).toBe(LOWEST_KEY_POSITION);
+  });
+
+  test("each end is reached in a finite number of presses, and left in one", () => {
+    // From the middle of the range: 15 presses up, 128 down.
+    expect(after(0.5, true, 14)).toBeLessThan(1);
+    expect(after(0.5, true, 15)).toBe(1);
+    expect(after(0.5, false, 127)).toBeGreaterThan(LOWEST_KEY_POSITION);
+    expect(after(0.5, false, 128)).toBe(LOWEST_KEY_POSITION);
+    expect(positionAfterArrowKey(1, false, SCALE)).toBeLessThan(1);
+    expect(
+      positionAfterArrowKey(LOWEST_KEY_POSITION, true, SCALE),
+    ).toBeGreaterThan(LOWEST_KEY_POSITION);
+  });
+
+  test("a slider can set a lower position: ◀ leaves it, and ▶ can leave zero", () => {
+    expect(positionAfterArrowKey(0, false, SCALE)).toBe(0);
+    expect(positionAfterArrowKey(0.0004, false, SCALE)).toBe(0.0004);
+    // ▶ treats it as the lowest position, as it must to leave zero.
+    for (const below of [0, 0.0004])
+      expect(positionAfterArrowKey(below, true, SCALE)).toBeCloseTo(
+        LOWEST_KEY_POSITION * SCALE,
+        12,
+      );
+  });
+
+  test("the keys never take the setting out of the range", () => {
+    for (const position of [0, 0.0005, 0.001, 0.5, 0.999, 1])
+      for (const up of [true, false])
+        for (const scale of [SCALE, MORE, 3]) {
+          const next = positionAfterArrowKey(position, up, scale);
+          expect(next).toBeGreaterThanOrEqual(0);
+          expect(next).toBeLessThanOrEqual(1);
+          // ▶ never lowers the setting, and ◀ never raises it.
+          if (up) expect(next).toBeGreaterThanOrEqual(position);
+          else expect(next).toBeLessThanOrEqual(position);
+        }
   });
 });
 

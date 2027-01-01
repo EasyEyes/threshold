@@ -50,7 +50,7 @@ const ADJUSTMENTS = new Map([
         adjustToEquiluminanceInstruction(language),
       /** What showTargetSpecsBool shows: (reader, blockCondition). */
       specs: adjustToEquiluminanceSpecs,
-      /** Start a trial: (reader, blockCondition). */
+      /** Start a trial: (reader, blockCondition, language). */
       beginTrial: beginAdjustToEquiluminanceTrial,
       /** Prepare the coming frame. True once the trial is over. */
       eachFrame: adjustToEquiluminanceEachFrame,

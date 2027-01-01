@@ -1,7 +1,7 @@
 /**
- * adjustmentStimulus — the patch and the slider of the trials in which the
- * participant adjusts a color with a slider: adjustToEquiluminanceTrial.js
- * and adjustToUniqueHueTrial.js.
+ * adjustmentStimulus — the patch and the controls of the trials in which
+ * the participant adjusts a color: adjustToEquiluminanceTrial.js and
+ * adjustToUniqueHueTrial.js.
  *
  * THE PATCH is a disk, targetSizeDeg in diameter (default 2 deg), centered
  * at the target eccentricity (default: at fixation, the screen center). It
@@ -12,16 +12,31 @@
  * condition. A single large glyph is solid; an array of small ones leaves
  * hairlines where the glyphs meet.
  *
- * THE SLIDER has no ticks or numbers, so the only cue to the setting is
- * the patch. It is gray so that it adds no color to the screen
- * (css/adjustmentSlider.css).
+ * THE CONTROLS are those that the condition's adjustWith lists: a slider,
+ * the arrow keys ◀ ▶, or both (adjustWith.ts). The trial itself listens to
+ * the keys.
+ *
+ * THE SLIDER has no ticks or numbers, so the only cues to the setting are
+ * the patch and where the thumb is. It is gray so that it adds no color to
+ * the screen (css/adjustmentSlider.css).
+ *
+ * THE MESSAGE stands in for the slider when the condition has none. It
+ * says which arrow keys adjust: "Adjust by pressing ◀ or ▶." At an end of
+ * the range it names only the key that still moves the setting, which is
+ * how the participant knows that the setting is at that end. It is just
+ * above where the slider would be, in the font, size and color of the
+ * instructions.
  */
 import "./css/adjustmentSlider.css";
 import * as visual from "../psychojs/src/visual/index.js";
 import * as util from "../psychojs/src/util/index.js";
 import { psychoJS } from "./globalPsychoJS.js";
-import { targetEccentricityDeg } from "./global.js";
+import { instructionFont, targetEccentricityDeg } from "./global.js";
 import { XYPxOfDeg } from "./multiple-displays/utils.ts";
+import { getInstructionColor } from "./color.js";
+import { renderInstructionMarkdown } from "./markdownInline.js";
+import { readi18nPhrases } from "./readPhrases.js";
+import { readAdjustWith } from "./adjustWith.ts";
 
 const BLOCK_CHARACTER = "█";
 const PATCH_FONT = "Arial, Helvetica, sans-serif";
@@ -123,12 +138,24 @@ export const removePatch = ({ stim, mask }) => {
   mask.destroy();
 };
 
+// The keys with which a browser moves a slider that has the focus.
+const SLIDER_KEYS = [
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+];
+
 /**
  * The slider, at `position` (0…1). Whenever the participant moves it,
  * `onMove` gets its new position. Returns the slider and the element that
  * holds it, which is the one to remove.
  */
-export const makeSlider = (position, onMove) => {
+const makeSlider = (position, onMove, withArrowKeys) => {
   const holder = document.createElement("div");
   holder.className = "adjustment-slider";
   const slider = document.createElement("input");
@@ -140,7 +167,89 @@ export const makeSlider = (position, onMove) => {
   // Left is always the low end, whatever the language's direction.
   slider.dir = "ltr";
   slider.addEventListener("input", () => onMove(Number(slider.value)));
+  // A slider that was clicked has the focus, and the browser then moves it
+  // with the keyboard too. A condition without the arrow keys has a slider
+  // for the pointer alone.
+  if (!withArrowKeys)
+    slider.addEventListener("keydown", (event) => {
+      if (SLIDER_KEYS.includes(event.key)) event.preventDefault();
+    });
   holder.appendChild(slider);
   document.body.appendChild(holder);
   return { holder, slider };
+};
+
+/**
+ * What the message says: which of the arrow keys adjust. Each phrase is
+ * read directly, as other instructions are, so that the compiler's phrase
+ * analysis sees which phrases this uses.
+ */
+const arrowKeysPhrase = ({ left, right }, language) =>
+  left && right
+    ? readi18nPhrases("EE_AdjustByPressingLeftOrRightArrow", language)
+    : left
+    ? readi18nPhrases("EE_AdjustByPressingLeftArrow", language)
+    : right
+    ? readi18nPhrases("EE_AdjustByPressingRightArrow", language)
+    : "";
+
+/**
+ * The message, for a condition without a slider. It is instruction text,
+ * so it has the font, size and color of the condition's instructions, and
+ * the direction of their language. `show` has it name the arrow keys that
+ * adjust. Returns that and the element, which is the one to remove.
+ */
+const makeMessage = (reader, blockCondition, language) => {
+  const element = document.createElement("div");
+  element.className = "adjustment-message";
+  element.dir =
+    readi18nPhrases("EE_LanguageDirection", language) === "RTL" ? "rtl" : "ltr";
+  element.lang = language;
+  element.style.fontFamily = instructionFont.current;
+  element.style.fontSize = `${reader.read(
+    "instructionFontSizePt",
+    blockCondition,
+  )}pt`;
+  element.style.color = getInstructionColor(blockCondition).hex;
+  let shown;
+  const show = (keysThatMove) => {
+    const phrase = arrowKeysPhrase(keysThatMove, language);
+    if (phrase === shown) return;
+    shown = phrase;
+    element.innerHTML = renderInstructionMarkdown(phrase);
+  };
+  document.body.appendChild(element);
+  return { element, show };
+};
+
+/**
+ * The controls of a trial of this condition, for a setting that starts at
+ * `position` (0…1): the slider, if the condition's adjustWith lists one, or
+ * else the message that says which arrow keys adjust. Whenever the
+ * participant moves the slider, `onMove` gets its new position. Returns
+ * the slider or the message; the element that holds it, which is the one
+ * to remove; and whether the arrow keys adjust (`arrowKeys`).
+ */
+export const makeControls = (
+  reader,
+  blockCondition,
+  language,
+  position,
+  onMove,
+) => {
+  const { slider, arrowKeys } = readAdjustWith(reader, blockCondition);
+  if (slider) return { ...makeSlider(position, onMove, arrowKeys), arrowKeys };
+  const message = makeMessage(reader, blockCondition, language);
+  return { holder: message.element, message, arrowKeys };
+};
+
+/**
+ * Show where the setting is: at `position` (0…1) of the slider, or, in the
+ * message, by the arrow keys that still move it (`keysThatMove`, from
+ * arrowKeysThatMove).
+ */
+export const showPosition = ({ slider, message }, position, keysThatMove) => {
+  if (slider && Number(slider.value) !== position)
+    slider.value = String(position);
+  message?.show(keysThatMove);
 };

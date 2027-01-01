@@ -5,15 +5,21 @@
  * adjustToUniqueHue.ts.
  *
  * THE DISK is the patch of adjustmentStimulus.js, which also makes the
- * slider. The disk does not move or flicker: it shows one color, steadily,
- * while the participant adjusts it.
+ * controls. The disk does not move or flicker: it shows one color,
+ * steadily, while the participant adjusts it.
  *
- * THE SLIDER sets the hue angle of the disk, in proportion to its position,
- * from the arc's hueMinDeg at the left to its hueMaxDeg at the right. It
- * starts each trial at a random position. The participant drags it, or
- * presses ◀ ▶ for a fine adjustment: each press moves the hue by
- * HUE_STEP_DEG (with Shift, by HUE_STEP_MORE_DEG). The participant presses
- * Space when the disk has the hue that the instructions ask for.
+ * THE SETTING is the hue angle of the disk, in proportion to its position
+ * (0…1) in the range from the arc's hueMinDeg to its hueMaxDeg. It starts
+ * each trial at a random position. The participant adjusts it with the
+ * controls that the condition's adjustWith lists (see adjustWith.ts), and
+ * presses Space when the disk has the hue that the instructions ask for.
+ *
+ * THE SLIDER has hueMinDeg at the left and hueMaxDeg at the right. The
+ * participant drags it.
+ *
+ * THE ARROW KEYS ◀ ▶ are for a fine adjustment: each press moves the hue
+ * by HUE_STEP_DEG (with Shift, by HUE_STEP_MORE_DEG). Without a slider, a
+ * message says which of the two keys still moves the setting.
  *
  * A TRIAL begins with a moment of plain screen. It separates the trial from
  * the one before, whose disk had another color, and a press of Space during
@@ -29,13 +35,15 @@ import { isRecalibrationActive } from "./recalibration";
 import { fullscreenPauseIsActive } from "./fullscreenPause.js";
 import { onStudyTermination } from "./interaction/termination";
 import { readi18nPhrases } from "./readPhrases.js";
+import { arrowKeysThatMove } from "./adjustWith.ts";
 import {
   colorOf,
+  makeControls,
   makePatch,
-  makeSlider,
   patchGeometryPx,
   removePatch,
   setPatchVisible,
+  showPosition,
 } from "./adjustmentStimulus.js";
 import {
   D65_WHITE_XYZ,
@@ -107,12 +115,19 @@ let trial = null;
 let completed = null;
 
 /**
- * Move the slider to `position` (0…1) and give the disk that hue. A color
+ * Show where the setting is: on the slider, or by the arrow keys that still
+ * move it.
+ */
+const showSetting = () =>
+  showPosition(trial, trial.position, arrowKeysThatMove(trial.position));
+
+/**
+ * Move the setting to `position` (0…1) and give the disk that hue. A color
  * outside the gamut is never shown, so if that position's color is outside
- * it (the chroma of the arc is chosen so that none is), the slider stays
+ * it (the chroma of the arc is chosen so that none is), the setting stays
  * where it was.
  */
-const setSliderPosition = (position) => {
+const setPosition = (position) => {
   const wanted = Math.min(1, Math.max(0, position));
   const hueDeg = hueAtPosition(trial.arc, wanted);
   const color = colorAtHue(trial.arc, hueDeg);
@@ -127,8 +142,7 @@ const setSliderPosition = (position) => {
       `adjustToUniqueHue: did not show hue ${hueDeg} deg because its color is outside the sRGB gamut (L* ${trial.arc.lightness}, chroma ${trial.arc.chroma}).`,
     );
   }
-  if (Number(trial.slider.value) !== trial.position)
-    trial.slider.value = String(trial.position);
+  showSetting();
 };
 
 const onKeyDown = (event) => {
@@ -146,18 +160,24 @@ const onKeyDown = (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   // The slider itself must not also act on the key.
   event.preventDefault();
+  // The condition may leave the arrow keys out (adjustWith).
+  if (!trial.arrowKeys) return;
   const stepDeg = event.shiftKey ? HUE_STEP_MORE_DEG : HUE_STEP_DEG;
   const arcDeg = trial.arc.hueMaxDeg - trial.arc.hueMinDeg;
-  setSliderPosition(trial.position + ((up ? 1 : -1) * stepDeg) / arcDeg);
+  setPosition(trial.position + ((up ? 1 : -1) * stepDeg) / arcDeg);
 };
 
 /**
- * Start a trial of this condition: make the disk and the slider, at a
+ * Start a trial of this condition: make the disk and the controls, at a
  * random hue. Call once the screen has the condition's screenColorRGBA. If
  * that screen leaves the disk too little chroma, the trial is skipped, with
- * a warning.
+ * a warning. `language` is that of the participant.
  */
-export const beginAdjustToUniqueHueTrial = (reader, blockCondition) => {
+export const beginAdjustToUniqueHueTrial = (
+  reader,
+  blockCondition,
+  language,
+) => {
   endAdjustToUniqueHueTrial();
   completed = null;
   const screenColorRGBA = reader.read("screenColorRGBA", blockCondition);
@@ -191,13 +211,14 @@ export const beginAdjustToUniqueHueTrial = (reader, blockCondition) => {
     ending: false,
     warnedOutsideGamut: false,
     ...makePatch("adjustToUniqueHuePatch", center, diameterPx, colorOf(color)),
-    ...makeSlider(position, setSliderPosition),
+    ...makeControls(reader, blockCondition, language, position, setPosition),
     stopWatchingTermination: onStudyTermination(endAdjustToUniqueHueTrial),
   };
+  showSetting();
   setPatchVisible(trial, false);
   window.addEventListener("keydown", onKeyDown);
-  // The slider needs the pointer, which a trial otherwise hides.
-  showCursor();
+  // A slider needs the pointer, which a trial otherwise hides.
+  if (trial.slider) showCursor();
 };
 
 /**
@@ -223,7 +244,7 @@ export const resumeAdjustToUniqueHue = () => {
 };
 
 /**
- * Remove the disk and the slider, however the trial ended. If the
+ * Remove the disk and the controls, however the trial ended. If the
  * participant completed the trial, its result is kept for
  * saveAdjustToUniqueHueTrial. Does nothing if no trial is in progress.
  */

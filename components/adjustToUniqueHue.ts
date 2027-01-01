@@ -12,9 +12,10 @@
  * hues, interleaved.
  *
  * THE DISK has one steady color, on a screen of the condition's
- * screenColorRGBA. The participant moves a slider, which changes the hue of
- * the disk and nothing else, until the disk has the unique hue, then
- * presses Space.
+ * screenColorRGBA. The participant changes the hue of the disk, and nothing
+ * else, until the disk has the unique hue, then presses Space. The
+ * condition's adjustWith says what the participant adjusts with: a slider,
+ * the arrow keys, or both (see adjustWith.ts).
  *
  * THE COLOR of the disk is given in CIELAB (white: D65) by its lightness
  * L*, its chroma C* and its hue angle h:
@@ -22,9 +23,9 @@
  *   a* = C* cos(h),   b* = C* sin(h)
  *
  * h goes from red (about 25 deg) through yellow (90 deg) and green (160
- * deg) to blue (250 deg). The slider sets h, in proportion to its position,
- * along an arc of 90 deg around the hue the task asks for (UNIQUE_HUES).
- * L* and C* are the same all along the arc:
+ * deg) to blue (250 deg). The participant sets h along an arc of 90 deg
+ * around the hue the task asks for (UNIQUE_HUES); a slider sets it in
+ * proportion to its position. L* and C* are the same all along the arc:
  *
  *   L* is that of the screen color, so the disk has the nominal luminance
  *      of the screen;

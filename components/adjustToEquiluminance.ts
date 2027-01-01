@@ -7,8 +7,10 @@
  * color, about adjustToEquiluminanceDesiredHz times a second (default 15).
  * At that rate vision follows luminance flicker much better than color
  * flicker, so the flicker looks weakest when the two colors have the same
- * luminance. The participant moves a slider to make the flicker as weak as
- * possible, then presses Space.
+ * luminance. The participant adjusts the test color to make the flicker as
+ * weak as possible, then presses Space. The condition's adjustWith says
+ * what the participant adjusts with: a slider, the arrow keys, or both (see
+ * adjustWith.ts).
  *
  * A condition is such a trial when its targetTask is adjustToEquiluminance.
  * conditionTrials is the number of settings. A block of such conditions is
@@ -16,7 +18,7 @@
  *
  * THE TEST COLOR is the condition's font color (the numbers in
  * fontColorRGBA, or the color that it names) with its light multiplied by
- * "a", which is what the slider sets:
+ * "a", which is what the participant sets:
  *
  *   light(test) = a * light(font),   a from 0 to aMax = 1 / max(light(font))
  *
@@ -181,6 +183,33 @@ export const scaledColorRGBA = (
 /** The color as an "R, G, B, A" cell, like fontColorRGBA. */
 export const colorRGBACell = (colorRGBA: RGBA): string =>
   colorRGBA.map((x) => Number(x.toFixed(6))).join(", ");
+
+/* ---------------------------- the arrow keys ---------------------------- */
+
+/**
+ * The lowest position that the arrow keys reach, where a position is a as
+ * a fraction of aMax (0…1). The keys take proportional steps, which could
+ * neither reach zero nor leave it. Below this position the test color is
+ * all but black.
+ */
+export const LOWEST_KEY_POSITION = 0.001;
+
+/**
+ * The position after a press of ▶ (`up`) or of ◀. As in targetTask=adjust,
+ * ▶ multiplies the setting by `scale` and ◀ divides by it, so a press is
+ * the same proportional step anywhere in the range. The keys stop at the
+ * ends of their range, LOWEST_KEY_POSITION and 1. A slider can set a lower
+ * position: ◀ leaves it there, and ▶ treats it as the lowest, so that it
+ * can leave zero.
+ */
+export const positionAfterArrowKey = (
+  position: number,
+  up: boolean,
+  scale: number,
+): number =>
+  up
+    ? Math.min(1, Math.max(position, LOWEST_KEY_POSITION) * scale)
+    : Math.min(position, Math.max(LOWEST_KEY_POSITION, position / scale));
 
 /* -------------------------------- results -------------------------------- */
 

@@ -1072,7 +1072,8 @@ export function act(
       // prepareImageAdjust's keydown handler, and onKeyDown in
       // adjustToEquiluminanceTrial.js and adjustToUniqueHueTrial.js). Do a
       // couple of adjustments so there is a pending adjustment on record,
-      // then finish.
+      // then finish. (A condition whose adjustWith leaves the arrow keys
+      // out ignores them, and SPACE finishes it all the same.)
       if (
         state.targetTask === "adjust" ||
         adjustmentKindOfTask(state.targetTask)

@@ -1,11 +1,12 @@
 /*
- * The slider of a trial in which the participant adjusts a color
+ * The slider of a trial in which the participant adjusts a color, and the
+ * message that stands in for it when the condition has no slider
  * (components/adjustmentStimulus.js).
  *
- * It is all gray, so it adds no color to the screen. Each part is a light
- * gray outlined in dark gray, so it shows on a screen of any color. The
- * track looks the same on both sides of the thumb, so the only cue to the
- * setting is where the thumb is.
+ * The slider is all gray, so it adds no color to the screen. Each part is a
+ * light gray outlined in dark gray, so it shows on a screen of any color.
+ * The track looks the same on both sides of the thumb, so the only cue to
+ * the setting is where the thumb is.
  */
 .adjustment-slider {
   position: fixed;
@@ -65,4 +66,26 @@
   border-radius: 50%;
   background: #d0d0d0;
   border: 1px solid #404040;
+}
+
+/*
+ * The message says which arrow keys adjust. It is just above where the
+ * slider would be. Its font, size and color are those of the instructions,
+ * which adjustmentStimulus.js gives it.
+ */
+.adjustment-message {
+  position: fixed;
+  left: 50%;
+  /* The slider's distance from the bottom, its height, and a gap. */
+  bottom: calc(12% + 28px + 0.5em);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  text-align: center;
+  /* It is not a control: the pointer does nothing to it. */
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  /* Above the canvas and the instructions, below any dialog. */
+  z-index: 11;
 }
